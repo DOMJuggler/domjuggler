@@ -1,0 +1,812 @@
+# domjuggler Plan
+
+## Goal
+
+Build `domjuggler` as a tiny, TypeScript-only, browser-first library for:
+
+- fine-grained reactivity
+- DOM-first progressive enhancement
+- many small client entry points
+- future islands architecture in static sites
+
+It should feel closer to Solid's reactive model than to a VDOM framework, but stay smaller, more direct, and more HTML-first.
+
+## Current Status
+
+This document now reflects the actual early implementation state of the repository.
+
+What already exists in the repo:
+
+- `package.json` with ESM-only package metadata, manual `exports`, and npm-oriented scripts
+- project `.npmrc` with `min-release-age=4`
+- `tsconfig.json` and `tsconfig.build.json` with strict TypeScript settings
+- `tsdown.config.ts` with multi-entry ESM library output targeting the browser
+- `vitest.config.ts` with separate unit and browser projects
+- `biome.json` with unified formatting and linting rules
+- public source entry points under `src/core`, `src/dom`, and `src/islands`
+- starter docs under `docs/`
+- starter examples under `examples/`
+- lightweight unit and browser coverage for exports, basic cleanup scoping, and islands lifecycle smoke cases
+- generated `dist/` output verified against the manual export map
+
+Important state note:
+
+- the repo has been verified locally on April 10, 2026 with `npm install`, `npm run build`, `npm run lint`, `npm run typecheck`, `npm run test`, `npm run test:browser`, `npm run lint:package`, and `npm run lint:types`
+- most runtime modules are intentionally placeholders or thin starter implementations
+- the main missing work is the actual fine-grained reactive graph and the DOM runtime built on top of it
+- `enhance` now establishes a disposable root cleanup scope, and the islands runtime now has basic cancel/retry guards, but neither change alters the fact that the core reactivity is still the main unfinished layer
+
+## Product Definition
+
+`domjuggler` is not a framework-specific runtime and not a site generator adapter.
+
+It will:
+
+- ship as ESM
+- target modern browsers
+- expose small, tree-shakeable subpath exports
+- work well when enhancing existing HTML
+- support self-rendered islands where needed
+- support shared state across multiple entry points through standard ESM imports
+
+It will not, in v1:
+
+- include Harold-specific helpers
+- include Handlebars integration
+- require JSX
+- require a compiler
+- use a VDOM
+- include routing
+- include SSR-specific hydration logic beyond generic island bootstrapping
+
+## 2026 Tooling Decision
+
+### Recommendation
+
+Use this stack:
+
+- package manager for this repo: `npm`
+- code style: `Biome`
+- library build tool: `tsdown`
+- type checking: `typescript`
+- tests: `vitest`
+- browser smoke tests: `vitest` Browser Mode
+- package validation: `publint`
+- type export validation: `@arethetypeswrong/cli`
+- publishing: `npm publish` via npm trusted publishing
+
+### Why `tsdown`
+
+After checking current official docs, `tsdown` is the best fit for this library:
+
+- it is explicitly built for libraries, not apps
+- it is powered by Rolldown and positioned as the future foundation for Vite library mode
+- it handles declaration generation, multiple output formats, multiple entry points, package validation hooks, and library-oriented configuration
+- it has starter templates, but we should scaffold manually because `domjuggler` has a very specific public API shape
+
+This is a better fit than Vite for `domjuggler` because we are not building an app shell or depending on a dev server as the center of the workflow.
+
+### Why not `tsup`
+
+`tsup` still exists, but its own GitHub README now warns that it is not actively maintained and recommends `tsdown`. That makes it a poor choice for a new library in 2026.
+
+### Why not Vite library mode as the primary tool
+
+Vite library mode is still good for browser-oriented libraries, but Vite's own docs now say that for advanced build flows or non-trivial library work you can use `tsdown` or Rolldown directly.
+
+`domjuggler` needs:
+
+- multiple public entry points
+- careful export maps
+- small runtime-focused outputs
+- tight package validation
+- a library-first build, not an app-first build
+
+That points to `tsdown` as the better primary choice.
+
+### Important caveat
+
+`tsdown` docs still describe Rolldown as beta. My recommendation is:
+
+- use `tsdown` now
+- keep the build config simple
+- avoid experimental auto-generated exports at first
+- keep a clean fallback path to Rollup/Vite if a beta issue blocks release
+
+This is an inference from the current docs: the direction is clearly toward `tsdown`, but the safest setup is still the least magical one.
+
+## Package Strategy
+
+### Format
+
+Publish `domjuggler` as:
+
+- ESM only
+- `"type": "module"`
+- manual `exports` map
+- no CommonJS in v1
+
+Reason:
+
+- the library is browser-first
+- ESM is the natural format for modern static sites and island entry points
+- avoiding CJS keeps the package smaller and the API surface cleaner
+
+### Public entry points
+
+Expose these subpaths:
+
+- `domjuggler`
+- `domjuggler/core`
+- `domjuggler/dom`
+- `domjuggler/islands`
+
+Do not expose internal modules in v1.
+
+### Build output policy
+
+Use bundled-per-entry ESM output first, not unbundle mode.
+
+Reason:
+
+- the public surface is small and intentional
+- bundled public entries keep package shape stable
+- internals stay private
+- we can switch to unbundle mode later if we want to expose deeper module structure
+
+### Supply-chain guard
+
+Use npm's package age gate in project config:
+
+- set `min-release-age=4` in `.npmrc`
+
+Reason:
+
+- it reduces exposure to brand-new registry publishes during local install
+- it is small, explicit, and enforced by npm itself
+
+### Browser target
+
+Do not let the build target accidentally follow Node defaults.
+
+Instead:
+
+- set `platform: "browser"`
+- set an explicit modern target in `tsdown`
+
+Recommended initial target:
+
+- `es2022`
+
+That is modern enough for module-based static sites and conservative enough for direct browser use.
+
+## Repo Structure
+
+```text
+domjuggler/
+  src/
+    core/
+      index.ts
+      signal.ts
+      memo.ts
+      effect.ts
+      batch.ts
+      root.ts
+      cleanup.ts
+      untrack.ts
+    dom/
+      index.ts
+      enhance.ts
+      mount.ts
+      text.ts
+      attr.ts
+      prop.ts
+      class-list.ts
+      style.ts
+      on.ts
+      when.ts
+      each.ts
+    islands/
+      index.ts
+      runtime.ts
+      strategies.ts
+      props.ts
+      scan.ts
+      types.ts
+    internal/
+      graph.ts
+      owner.ts
+      scheduler.ts
+      utils.ts
+    index.ts
+  tests/
+    unit/
+      exports.test.ts
+    browser/
+      smoke.browser.test.ts
+  examples/
+    enhance-basic/
+    islands-basic/
+    multi-entry-shared-state/
+  docs/
+    architecture.md
+    api.md
+    islands.md
+  package.json
+  tsconfig.json
+  tsconfig.build.json
+  tsdown.config.ts
+  vitest.config.ts
+  README.md
+```
+
+## Current Scaffold Review
+
+The current scaffold is aligned with the intended package boundary:
+
+- `src/core` is isolated from browser-specific APIs
+- `src/dom` contains DOM-first helpers
+- `src/islands` is host-agnostic and based on generic data attributes
+- `package.json` exports only the public entry points
+- the root entry point now uses curated named exports instead of `export *`
+- islands internals are no longer exported from the public islands entry point
+
+The current scaffold is intentionally incomplete in these ways:
+
+- `signal`, `memo`, `effect`, `batch`, and `root` are not yet backed by a real dependency graph
+- DOM helpers still mostly perform one-shot updates instead of reactive subscriptions, even though `enhance` now creates a disposable scope
+- islands runtime now covers basic scheduling cancellation, explicit disposal, and retry-after-failure behavior, but it still needs clearer error handling and broader integration tests
+- internal files such as `graph.ts` and `owner.ts` are placeholders
+
+This is acceptable for the current stopping point because the repository now has the right publish-oriented shape, while the actual runtime behavior is still clearly marked as the next milestone.
+
+## API Design
+
+## `core`
+
+Primary primitives:
+
+- `signal<T>(initial)`
+- `memo<T>(fn)`
+- `effect(fn)`
+- `batch(fn)`
+- `root(fn)`
+- `onCleanup(fn)`
+- `untrack(fn)`
+
+Shape:
+
+```ts
+const [count, setCount] = signal(0)
+const doubled = memo(() => count() * 2)
+
+effect(() => {
+  console.log(doubled())
+})
+```
+
+Design rules:
+
+- reads register dependencies automatically
+- writes notify only affected computations
+- memo values are lazy and cached
+- batching coalesces downstream work
+- owner scopes handle disposal and cleanup
+
+### Reactive execution model
+
+Use a hybrid push-pull graph in v1:
+
+- signal writes synchronously mark downstream computations dirty
+- memos stay lazy and recompute on next read
+- effects rerun synchronously when the outermost batch flushes
+- the core runtime should not depend on microtask scheduling for correctness
+
+Additional rules:
+
+- `batch()` flushes synchronously when the outermost batch exits
+- `signal` equality uses `Object.is`, so setting the same value is a no-op
+- memo recomputation must collapse diamond dependencies so each memo recomputes at most once per flush
+- circular reactive updates are user error; the runtime should guard direct re-entrant execution and fail loudly
+- function-valued signals use the Solid-style setter convention: `setValue(() => nextFn)`
+
+## `dom`
+
+This layer must be enhancement-first.
+
+Primary APIs:
+
+- `enhance(root, setup)`
+- `mount(root, render)`
+- `text(node, value)`
+- `attr(node, name, value)`
+- `prop(node, name, value)`
+- `classList(node, value)`
+- `style(node, value)`
+- `on(node, type, handler, options?)`
+- `when(condition, render, fallback?)`
+- `each(list, key, render)`
+
+Example:
+
+```ts
+enhance(root, () => {
+  text(label, () => String(count()))
+  on(button, "click", () => setCount((value) => value + 1))
+})
+```
+
+Design rules:
+
+- no VDOM
+- no full-subtree rerender on simple state changes
+- preserve existing server-rendered HTML wherever possible
+- prefer anchored DOM updates for conditionals and lists
+- every mount/enhancement scope must be disposable
+
+### `enhance` vs `mount`
+
+Treat these as distinct concepts even if the early implementation shares internals:
+
+- `enhance(root, setup)` preserves existing server-rendered DOM and attaches behavior to it
+- `mount(root, render)` is reserved for roots that the client runtime owns
+- once self-rendered DOM insertion exists, `mount` may clear or replace container children while `enhance` must not do that implicitly
+
+### DOM update strategy
+
+When the reactive DOM layer is implemented:
+
+- `text`, `attr`, `prop`, `classList`, and `style` should wrap dynamic accessors in effects
+- `when` should use comment anchors so branches can insert and remove DOM without rerendering a whole root
+- `each` should use keyed reconciliation with DOM moves where possible
+- conditionals and lists should update within an existing enhancement scope rather than returning inert arrays
+
+## `islands`
+
+This layer must stay host-agnostic so Harold or any other static-site tool can consume it.
+
+Primary API:
+
+```ts
+createIslandRuntime({
+  selector: "[data-island]",
+  resolve: (name) => import(`/assets/islands/${name}.js`),
+  getProps: (el) => JSON.parse(el.getAttribute("data-props") ?? "{}"),
+}).start()
+```
+
+Island module contract:
+
+```ts
+export function init(el: Element, props: unknown): void | (() => void)
+```
+
+Supported activation strategies in v1:
+
+- `load`
+- `idle`
+- `visible`
+- `media`
+
+Recommended generic DOM contract:
+
+- `data-island="accordion"`
+- `data-client="visible"`
+- `data-props='{"open":0}'`
+
+Design rules:
+
+- one island must not block another
+- repeated scans must not double-init the same island
+- island modules may return cleanup functions
+- cleanup should run when an island is explicitly disposed
+- runtime should be small and optional
+
+### Islands lifecycle and errors
+
+Keep the public islands surface intentionally small:
+
+- expose `createIslandRuntime` and public types
+- keep prop parsing, scanning, and scheduling helpers internal
+
+Lifecycle rules:
+
+- `load` strategy scheduling must be cancelable
+- failed hydration attempts must not poison future retries
+- explicit scan cleanup or `destroy()` must dispose active cleanup if hydration already completed
+- direct `hydrate()` calls may reject on failure
+- scheduled background hydration should eventually flow through a dedicated runtime error policy instead of unhandled rejections
+
+## Shared State Model
+
+Do not build a separate global store system in v1.
+
+Use normal ESM imports for shared state:
+
+```ts
+// counter-store.ts
+export const [count, setCount] = signal(0)
+```
+
+If two entry points import the same module URL, they share the same state.
+
+This is enough to support:
+
+- many entry points on one page
+- multiple islands sharing state
+- future static-site integration
+
+## TypeScript Rules
+
+Use strict TypeScript from the start.
+
+Recommended compiler settings:
+
+- `strict: true`
+- `noUncheckedIndexedAccess: true`
+- `exactOptionalPropertyTypes: true`
+- `verbatimModuleSyntax: true`
+- `isolatedDeclarations: true`
+- declaration output enabled through the build
+
+`isolatedDeclarations` is worth enabling early because it forces cleaner public typings and matches how modern declaration tooling wants libraries to behave.
+
+## Size and Performance Targets
+
+Use these as scope guardrails for v1, not as hard release blockers until the build is fully verified:
+
+- `core` should aim to stay under roughly `2 KB` gzipped
+- `dom` should aim to stay under roughly `3 KB` gzipped
+- `islands` should aim to stay under roughly `2 KB` gzipped
+
+Performance focus areas:
+
+- avoid double recomputation through diamond dependency graphs
+- keep signal-to-effect propagation synchronous and small
+- keep keyed list reconciliation linear in the common case
+- validate these claims with targeted benchmarks before calling the package release-ready
+
+## Current Tooling Configuration
+
+The scaffold currently uses:
+
+- `@biomejs/biome` `2.4.10`
+- `tsdown` `0.21.7`
+- `typescript` `6.0.2`
+- `vitest` `4.1.2`
+- `@vitest/browser-playwright` `4.1.2`
+- `playwright` `1.59.1`
+- `publint` `0.3.18`
+- `@arethetypeswrong/cli` `0.18.2`
+
+Current package scripts:
+
+- `build`
+- `dev`
+- `lint`
+- `lint:fix`
+- `typecheck`
+- `test`
+- `test:watch`
+- `test:browser`
+- `lint:package`
+- `lint:types`
+- `check`
+- `check:ci`
+- `prepublishOnly`
+
+Current export map:
+
+- `.`
+- `./core`
+- `./dom`
+- `./islands`
+- `./package.json`
+
+## Testing Strategy
+
+### Unit tests
+
+Use `vitest` for:
+
+- reactive graph behavior
+- batching semantics
+- memo invalidation
+- cleanup/disposal behavior
+- DOM binding logic
+- list reconciliation
+- island runtime logic
+
+### Browser tests
+
+Use Vitest Browser Mode for a few high-value smoke tests:
+
+- `load` strategy cancellation and cleanup
+- retry-after-failure hydration behavior
+- dynamic import island loading
+- `IntersectionObserver` strategy
+- `matchMedia` strategy
+- DOM enhancement in a real browser environment
+
+## Benchmarking Strategy
+
+After the core graph is stable, add a small benchmark harness that measures:
+
+- single-signal fan-out into many effects
+- diamond memo graphs
+- nested batch behavior
+- keyed list reconciliation against common append, remove, and reorder cases
+
+### Package tests
+
+Before publish, always run:
+
+- build
+- unit tests
+- browser smoke tests
+- `publint`
+- `attw --pack .`
+
+## Package Quality Gates
+
+### `publint`
+
+Use `publint` to validate:
+
+- `exports`
+- `types`
+- `files`
+- published package structure
+
+### `attw`
+
+Use `@arethetypeswrong/cli` to validate:
+
+- ESM type resolution
+- subpath export typings
+- consumer-facing package type correctness
+
+### Why manual exports first
+
+`tsdown` can auto-generate package exports, but its docs label that feature experimental.
+
+Recommendation:
+
+- write `exports` manually in v1
+- validate them with `publint` and `attw`
+- only revisit auto-generation after the package layout stabilizes
+
+## Publishing Strategy
+
+For a public npm package in 2026, prefer npm trusted publishing over long-lived tokens.
+
+Recommended release path:
+
+1. Run CI on tags.
+2. Build and test the package.
+3. Publish from GitHub Actions with npm trusted publishing.
+4. Let npm generate provenance automatically.
+
+For first publish of a scoped public package, use public access.
+
+Because this is a single-package repo, do not add Changesets on day one.
+
+Use:
+
+- `npm version` for releases in v1
+- conventional release notes in Git tags/GitHub releases
+
+Add Changesets only if `domjuggler` later becomes a multi-package workspace.
+
+## Milestones
+
+## Milestone 0: Scaffolding
+
+Create:
+
+- `package.json`
+- `tsconfig.json`
+- `tsdown.config.ts`
+- `vitest.config.ts`
+- repo directories
+- README skeleton
+
+Status:
+
+- scaffolded and locally verified
+
+Definition of done:
+
+- `npm run build` produces `dist/`
+- subpath exports resolve locally
+- local quality gates pass
+
+## Milestone 1: Reactive Core
+
+Implement:
+
+- dependency tracking graph
+- signals
+- effects
+- memos
+- batching
+- owners and cleanups
+- `Object.is` equality guards
+- synchronous outer-batch flushing
+
+Status:
+
+- started structurally
+- not implemented behaviorally
+
+Definition of done:
+
+- tests cover nested effects, memo caching, diamond dependencies, equality no-ops, disposal, and batched writes
+
+## Milestone 2: DOM Bindings
+
+Implement:
+
+- `enhance`
+- text/attr/prop/class/style bindings
+- event helpers
+- `when`
+- keyed `each`
+- anchored DOM updates
+
+Status:
+
+- API surface scaffolded
+- `enhance` now creates a disposable scope, but bindings are still one-shot rather than reactive
+
+Definition of done:
+
+- existing HTML can be enhanced without rerendering full roots, and `mount` has a documented owned-root behavior distinct from `enhance`
+
+## Milestone 3: Islands Runtime
+
+Implement:
+
+- runtime scanning
+- strategy dispatch
+- dynamic module loading
+- safe props parsing
+- cleanup registration
+- error reporting policy
+
+Status:
+
+- initial runtime scaffolded
+- basic cancel/dispose/retry guards now exist, but error handling and broader strategy-driven browser tests still need work
+
+Definition of done:
+
+- multiple islands can initialize independently on one static page, and dispose/retry behavior is covered by tests
+
+## Milestone 4: Shared State Example
+
+Implement:
+
+- two separate entry points importing one shared signal module
+
+Status:
+
+- not started
+
+Definition of done:
+
+- state changes in one entry are reflected in the other
+
+## Milestone 5: Hardening
+
+Implement:
+
+- duplicate-init guards
+- clearer runtime warnings
+- package validation scripts
+- browser smoke tests
+- benchmark coverage
+
+Status:
+
+- partially started through Biome, browser smoke coverage, and local package-quality verification
+
+Definition of done:
+
+- release candidate package passes build, tests, `publint`, and `attw`
+
+## Risks and Mitigations
+
+### Risk: `tsdown` beta rough edges
+
+Mitigation:
+
+- keep config minimal
+- avoid experimental auto-exports
+- keep public entry structure simple
+- keep fallback migration path to Rollup/Vite documented
+
+### Risk: reactive internals become too clever
+
+Mitigation:
+
+- keep `core` very small
+- prefer explicit owner/disposal mechanics over hidden magic
+- test graph behavior aggressively
+
+### Risk: DOM utilities grow into a framework
+
+Mitigation:
+
+- optimize for existing HTML first
+- avoid component abstractions in v1
+- avoid template DSLs until the runtime proves itself
+
+### Risk: islands API becomes tied to one host
+
+Mitigation:
+
+- keep DOM contract generic
+- use data attributes or user-defined selectors
+- keep path resolution and server markup outside the package
+
+## Immediate Next Steps
+
+The next working session should focus on turning the scaffold into a real runtime, in this order:
+
+1. Replace the placeholder reactive core with a synchronous push-pull signal graph.
+2. Rebuild `signal`, `memo`, `effect`, `batch`, and `root` on top of real graph and owner internals.
+3. Add focused unit coverage for dependency tracking, equality no-ops, nested effects, cleanup order, and diamond dependencies.
+4. Rewrite DOM helpers to subscribe to signals and use anchored updates instead of one-shot assignments.
+5. Add a dedicated islands runtime error hook once the core and DOM layers are no longer placeholders.
+
+## Next Session Checklist
+
+Use this checklist when resuming work:
+
+- implement dependency tracking internals in `src/internal/graph.ts`
+- implement owner and cleanup handling in `src/internal/owner.ts`
+- rebuild `signal.ts`, `memo.ts`, `effect.ts`, `batch.ts`, and `root.ts` on top of those internals
+- add unit tests for dependency tracking, nested effects, cleanup order, equality no-ops, diamond dependencies, and batching
+- only after that, rework `text`, `attr`, `prop`, `classList`, and `style` to react to accessors
+- implement anchored DOM behavior for `when` and keyed `each`
+- define the islands runtime error hook before expanding strategy-specific behavior
+
+## Practical Build Order
+
+The implementation order from this point should be:
+
+1. implement real `core`
+2. add focused core tests
+3. implement reactive `dom`
+4. add one enhancement example
+5. harden `islands`
+6. add shared-state example
+7. add publish workflow
+
+That keeps us moving toward a publishable package instead of drifting into a large design-only prototype.
+
+## Stop Point
+
+This is a good stop point for now because:
+
+- the repo shape is now decided
+- the package tooling is chosen
+- the public entry points are established
+- the remaining work is implementation-heavy rather than architecture-heavy
+
+When work resumes, the reactive core should be the very next priority. Everything else depends on getting that layer right first.
+
+## Research Notes
+
+Current recommendation is based on these official sources:
+
+- tsdown introduction: https://tsdown.dev/guide/getting-started and https://main.tsdown.dev/guide/
+- tsdown entry points, targets, unbundle mode, and package validation: https://tsdown.dev/options/entry , https://tsdown.dev/options/target , https://tsdown.dev/options/unbundle , https://tsdown.dev/options/lint
+- Vite library mode guidance: https://vite.dev/guide/build
+- tsup maintenance warning: https://github.com/egoist/tsup
+- publint docs: https://publint.dev/docs/
+- Are the Types Wrong project: https://github.com/arethetypeswrong/arethetypeswrong.github.io and CLI package usage on npm
+- npm package publishing and trusted publishing docs: https://docs.npmjs.com/cli/v11/configuring-npm/package-json , https://docs.npmjs.com/creating-and-publishing-scoped-public-packages , https://docs.npmjs.com/trusted-publishers/
+- TypeScript `isolatedDeclarations`: https://www.typescriptlang.org/tsconfig/isolatedDeclarations.html
+- Vitest Browser Mode: https://vitest.dev/guide/browser/
