@@ -193,6 +193,7 @@ domjuggler/
       batch.ts
       root.ts
       cleanup.ts
+      types.ts
       untrack.ts
     dom/
       index.ts
@@ -305,10 +306,67 @@ Use a hybrid push-pull graph in v1:
 Additional rules:
 
 - `batch()` flushes synchronously when the outermost batch exits
+- signal writes outside `batch()` flush pending downstream effects synchronously before the setter returns
 - `signal` equality uses `Object.is`, so setting the same value is a no-op
 - memo recomputation must collapse diamond dependencies so each memo recomputes at most once per flush
 - circular reactive updates are user error; the runtime should guard direct re-entrant execution and fail loudly
 - function-valued signals use the Solid-style setter convention: `setValue(() => nextFn)`
+
+### Internal graph design
+
+Define the internal runtime around three node families before coding behavior:
+
+- `SignalNode<T>` stores the current value plus downstream subscribers
+- `MemoNode<T>` stores a cached value, its compute function, upstream sources, downstream subscribers, and owner linkage
+- `EffectNode` stores its effect function, upstream sources, owner linkage, current cleanup list, and queue state
+
+Core graph rules:
+
+- computations track bidirectional source/subscriber edges so re-execution can fully unsubscribe and resubscribe on each run
+- node state should distinguish at least `clean`, `check`, `dirty`, `running`, and `disposed`
+- signal writes mark downstream memos and effects dirty synchronously
+- memos do not eagerly recompute on write; they transition to dirty and pull lazily on next read
+- effects are the only nodes that enter the synchronous flush queue
+- the synchronous flush queue must deduplicate scheduled effects so a downstream effect runs at most once per flush
+- circular self-triggered execution should throw instead of silently recursing
+
+This keeps the implementation small while still supporting lazy memos, eager effects, and predictable disposal.
+
+State semantics:
+
+- `clean` means the node is known up to date
+- `dirty` means the node itself is definitely stale and must recompute before it can be read or executed again
+- `check` means an upstream memo may have changed, so the node must verify upstream state before deciding whether it actually needs to recompute
+- `running` means the node is currently executing and should reject direct re-entrant execution
+- `disposed` means the node has been torn down and should not participate in tracking or scheduling
+
+For diamond graphs, prefer `check` over eager `dirty` propagation through memo-to-memo edges:
+
+- direct signal writes can mark immediate memo subscribers dirty
+- downstream memo and effect subscribers of those memos should usually move to `check`
+- when a `check` node is read or flushed, it first brings upstream memos current and only recomputes if an upstream value actually changed
+- this is the mechanism that avoids duplicate recomputation across shared memo branches
+
+### Ownership and disposal model
+
+The owner tree should be real, not just an implementation detail:
+
+- every `root`, `memo`, and `effect` executes under an owner
+- owners form a parent-child tree when created inside an existing owner
+- disposing an owner disposes child owners depth-first and then runs its own cleanups in reverse registration order
+- nested `root()` calls are allowed and become child owners of the current owner unless there is no active owner
+- an inner root's returned dispose function may tear it down early; later parent disposal must treat that subtree as already disposed
+
+### Effect lifecycle
+
+Keep the current public shape of `effect(fn)` returning a dispose function, and make its runtime semantics explicit:
+
+- `effect(fn)` runs immediately once when created
+- before each rerun, the runtime unsubscribes previous dependencies and runs the previous execution's cleanups
+- batching coalesces reruns, but does not defer cleanup beyond the moment an effect actually reruns
+- `onCleanup()` remains the primary per-run cleanup hook
+- the returned dispose function unsubscribes the effect from the graph, disposes owned children, and runs the latest cleanups
+- `untrack()` temporarily suppresses dependency collection without changing owner context
 
 ## `dom`
 
@@ -317,7 +375,7 @@ This layer must be enhancement-first.
 Primary APIs:
 
 - `enhance(root, setup)`
-- `mount(root, render)`
+- `mount(root, setup)`
 - `text(node, value)`
 - `attr(node, name, value)`
 - `prop(node, name, value)`
@@ -349,17 +407,28 @@ Design rules:
 Treat these as distinct concepts even if the early implementation shares internals:
 
 - `enhance(root, setup)` preserves existing server-rendered DOM and attaches behavior to it
-- `mount(root, render)` is reserved for roots that the client runtime owns
-- once self-rendered DOM insertion exists, `mount` may clear or replace container children while `enhance` must not do that implicitly
+- `mount(root, setup)` is reserved for roots that the client runtime owns
+- `mount` should clear existing container children synchronously before `setup` runs
+- `enhance` must never clear or replace a container implicitly; it only mutates nodes the setup targets directly
+- both APIs still create a disposable root scope and should share ownership internals where possible
 
 ### DOM update strategy
 
 When the reactive DOM layer is implemented:
 
 - `text`, `attr`, `prop`, `classList`, and `style` should wrap dynamic accessors in effects
-- `when` should use comment anchors so branches can insert and remove DOM without rerendering a whole root
-- `each` should use keyed reconciliation with DOM moves where possible
+- `when` should use paired comment anchors to own a precise DOM region for branch swaps
+- `each` should use the same anchored region model plus keyed reconciliation with DOM moves where possible
 - conditionals and lists should update within an existing enhancement scope rather than returning inert arrays
+- static values should remain one-shot writes and avoid effect allocation
+- dynamic list and conditional regions should dispose child owners when DOM leaves the anchored region
+
+Initial `each` reconciliation strategy:
+
+- use a small keyed algorithm built around forward/backward head-tail matching plus a keyed lookup fallback
+- prefer correctness and common-case linear performance over a more complex LIS-based move minimization pass
+- arbitrary reorders should still be correct, even if the first implementation performs more DOM moves than an LIS-based reconciler
+- revisit LIS only if benchmarks show reorder-heavy workloads justify the extra bytes and complexity
 
 ## `islands`
 
@@ -379,6 +448,12 @@ Island module contract:
 
 ```ts
 export function init(el: Element, props: unknown): void | (() => void)
+```
+
+Runtime option addition planned before Milestone 3 implementation:
+
+```ts
+onError?: (error: unknown, element: Element, name: string) => void
 ```
 
 Supported activation strategies in v1:
@@ -415,7 +490,8 @@ Lifecycle rules:
 - failed hydration attempts must not poison future retries
 - explicit scan cleanup or `destroy()` must dispose active cleanup if hydration already completed
 - direct `hydrate()` calls may reject on failure
-- scheduled background hydration should eventually flow through a dedicated runtime error policy instead of unhandled rejections
+- scheduled background hydration should flow through `onError`, defaulting to `console.error`
+- `onError` should receive the thrown value, host element, and resolved island name when available
 
 ## Shared State Model
 
@@ -515,7 +591,12 @@ Use `vitest` for:
 - cleanup/disposal behavior
 - DOM binding logic
 - list reconciliation
+- conditional and list region disposal behavior
 - island runtime logic
+- equality no-op writes
+- `untrack()` subscription suppression
+- circular update detection
+- nested owner disposal and cleanup ordering
 
 ### Browser tests
 
@@ -527,6 +608,7 @@ Use Vitest Browser Mode for a few high-value smoke tests:
 - `IntersectionObserver` strategy
 - `matchMedia` strategy
 - DOM enhancement in a real browser environment
+- default islands error reporting and custom `onError` override behavior
 
 ## Benchmarking Strategy
 
@@ -641,7 +723,7 @@ Status:
 
 Definition of done:
 
-- tests cover nested effects, memo caching, diamond dependencies, equality no-ops, disposal, and batched writes
+- tests cover signal dependency tracking, nested effects, memo caching, diamond dependencies, equality no-ops, `untrack`, circular-update failure, disposal, and batched writes
 
 ## Milestone 2: DOM Bindings
 
@@ -661,7 +743,7 @@ Status:
 
 Definition of done:
 
-- existing HTML can be enhanced without rerendering full roots, and `mount` has a documented owned-root behavior distinct from `enhance`
+- existing HTML can be enhanced without rerendering full roots, `mount` has a documented owned-root behavior distinct from `enhance`, and removed conditional/list regions reliably dispose child owners and cleanups
 
 ## Milestone 3: Islands Runtime
 
@@ -681,13 +763,15 @@ Status:
 
 Definition of done:
 
-- multiple islands can initialize independently on one static page, and dispose/retry behavior is covered by tests
+- multiple islands can initialize independently on one static page, dispose/retry behavior is covered by tests, and `visible` plus `media` strategies have browser coverage
 
-## Milestone 4: Shared State Example
+## Milestone 4: Examples and Shared State
 
 Implement:
 
-- two separate entry points importing one shared signal module
+- `examples/enhance-basic` with reactive bindings attached to existing HTML
+- `examples/islands-basic` with static HTML and island activation attributes
+- `examples/multi-entry-shared-state` with two separate entry points importing one shared signal module
 
 Status:
 
@@ -695,7 +779,7 @@ Status:
 
 Definition of done:
 
-- state changes in one entry are reflected in the other
+- all three examples run, and the shared-state example reflects updates across entry points
 
 ## Milestone 5: Hardening
 
@@ -754,34 +838,37 @@ Mitigation:
 
 The next working session should focus on turning the scaffold into a real runtime, in this order:
 
-1. Replace the placeholder reactive core with a synchronous push-pull signal graph.
-2. Rebuild `signal`, `memo`, `effect`, `batch`, and `root` on top of real graph and owner internals.
-3. Add focused unit coverage for dependency tracking, equality no-ops, nested effects, cleanup order, and diamond dependencies.
-4. Rewrite DOM helpers to subscribe to signals and use anchored updates instead of one-shot assignments.
-5. Add a dedicated islands runtime error hook once the core and DOM layers are no longer placeholders.
+1. Lock the internal graph node types, owner semantics, and synchronous flush rules in code comments or docs before writing behavior.
+2. Replace the placeholder reactive core with a synchronous push-pull signal graph.
+3. Rebuild `signal`, `memo`, `effect`, `batch`, and `root` on top of real graph and owner internals.
+4. Add focused unit coverage for dependency tracking, equality no-ops, nested effects, cleanup order, `untrack`, and diamond dependencies.
+5. Rewrite DOM helpers to subscribe to signals and use anchored updates instead of one-shot assignments.
+6. Add the islands runtime `onError` hook once the core and DOM layers are no longer placeholders.
 
 ## Next Session Checklist
 
 Use this checklist when resuming work:
 
+- lock down the concrete `SignalNode` / `MemoNode` / `EffectNode` shape and node state transitions
 - implement dependency tracking internals in `src/internal/graph.ts`
 - implement owner and cleanup handling in `src/internal/owner.ts`
 - rebuild `signal.ts`, `memo.ts`, `effect.ts`, `batch.ts`, and `root.ts` on top of those internals
-- add unit tests for dependency tracking, nested effects, cleanup order, equality no-ops, diamond dependencies, and batching
+- add unit tests for dependency tracking, nested effects, cleanup order, equality no-ops, `untrack`, circular-update failure, diamond dependencies, and batching
 - only after that, rework `text`, `attr`, `prop`, `classList`, and `style` to react to accessors
-- implement anchored DOM behavior for `when` and keyed `each`
+- implement paired-comment anchored DOM behavior for `when` and keyed `each`
+- add tests that branch swaps and list removals dispose anchored child owners correctly
 - define the islands runtime error hook before expanding strategy-specific behavior
 
 ## Practical Build Order
 
 The implementation order from this point should be:
 
-1. implement real `core`
-2. add focused core tests
-3. implement reactive `dom`
-4. add one enhancement example
-5. harden `islands`
-6. add shared-state example
+1. lock down graph and owner design
+2. implement real `core`
+3. add focused core tests
+4. implement reactive `dom`
+5. add working examples
+6. harden `islands`
 7. add publish workflow
 
 That keeps us moving toward a publishable package instead of drifting into a large design-only prototype.
