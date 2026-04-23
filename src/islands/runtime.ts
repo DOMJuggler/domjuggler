@@ -55,11 +55,11 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
   options: IslandRuntimeOptions<Props>,
 ): IslandRuntime {
   const selector = options.selector ?? '[data-island]';
-  const hydrated = new Set<Element>();       // Elements that have been fully initialised
+  const hydrated = new Set<Element>(); // Elements that have been fully initialised
   const active = new Map<Element, Cleanup>(); // Cleanup functions for hydrated islands
   const pending = new Map<Element, Promise<void>>(); // In-flight hydration promises
-  const scheduled = new Map<Element, Cleanup>();     // Cancellation functions for deferred activations
-  const tokens = new Map<Element, number>();  // Monotonic tokens to detect stale operations
+  const scheduled = new Map<Element, Cleanup>(); // Cancellation functions for deferred activations
+  const tokens = new Map<Element, number>(); // Monotonic tokens to detect stale operations
   let nextToken = 0;
 
   // Resolve island name from element — defaults to the data-island attribute.

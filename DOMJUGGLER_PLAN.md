@@ -31,10 +31,23 @@ What already exists in the repo:
 
 Important state note:
 
-- the repo has been verified locally on April 10, 2026 with `npm install`, `npm run build`, `npm run lint`, `npm run typecheck`, `npm run test`, `npm run test:browser`, `npm run lint:package`, and `npm run lint:types`
+- the repo was re-verified locally on April 23, 2026 with `npm run build`, `npm run typecheck`, `npm run test`, `npm run test:browser`, `npm run lint:package`, and `npm run lint:types`
+- `npm run lint` currently fails on a small Biome formatting issue in `src/islands/runtime.ts`, so the docs should not currently describe the full check suite as green
 - most runtime modules are intentionally placeholders or thin starter implementations
 - the main missing work is the actual fine-grained reactive graph and the DOM runtime built on top of it
 - `enhance` now establishes a disposable root cleanup scope, and the islands runtime now has basic cancel/retry guards, but neither change alters the fact that the core reactivity is still the main unfinished layer
+
+### Review update: April 23, 2026
+
+The latest code review produced these concrete planning notes:
+
+- the package surface and build/publish setup are in good shape, and the build, tests, `publint`, and `attw` checks are still healthy
+- the current `root()` and `effect()` scaffolds do not yet provide real owner-linked disposal, so effect-owned cleanup is not actually owned by a surrounding root yet
+- scheduled island hydration still needs an `onError` or equivalent catch path so background failures do not escape as unhandled promise rejections
+- `prop()` needs a more practical DOM-facing type shape before the reactive DOM layer is expanded
+- README and plan-adjacent status notes need to stay aligned with the actual check results and current milestone state
+- the stabilization items above are small enough to be folded into the first Milestone 1 implementation PR rather than treated as a separate phase
+- the graph design notes are a target, not a docs-first gate; code and focused tests should be allowed to refine the final internal shape
 
 ## Product Definition
 
@@ -367,6 +380,12 @@ Keep the current public shape of `effect(fn)` returning a dispose function, and 
 - `onCleanup()` remains the primary per-run cleanup hook
 - the returned dispose function unsubscribes the effect from the graph, disposes owned children, and runs the latest cleanups
 - `untrack()` temporarily suppresses dependency collection without changing owner context
+
+Re-entrancy and execution context notes:
+
+- use a global active-computation / owner stack for dependency collection and owner context
+- use a per-node `running` flag for direct re-entrant execution and cycle detection
+- keep those responsibilities separate so nested effects and nested owners remain easy to reason about
 
 ## `dom`
 
@@ -720,6 +739,7 @@ Status:
 
 - started structurally
 - not implemented behaviorally
+- current cleanup scaffolding is useful, but it still does not provide real owner-linked effect disposal
 
 Definition of done:
 
@@ -759,7 +779,7 @@ Implement:
 Status:
 
 - initial runtime scaffolded
-- basic cancel/dispose/retry guards now exist, but error handling and broader strategy-driven browser tests still need work
+- basic cancel/dispose/retry guards now exist, but scheduled background failures still need an `onError` path and broader strategy-driven browser tests still need work
 
 Definition of done:
 
@@ -838,23 +858,28 @@ Mitigation:
 
 The next working session should focus on turning the scaffold into a real runtime, in this order:
 
-1. Lock the internal graph node types, owner semantics, and synchronous flush rules in code comments or docs before writing behavior.
-2. Replace the placeholder reactive core with a synchronous push-pull signal graph.
-3. Rebuild `signal`, `memo`, `effect`, `batch`, and `root` on top of real graph and owner internals.
-4. Add focused unit coverage for dependency tracking, equality no-ops, nested effects, cleanup order, `untrack`, and diamond dependencies.
-5. Rewrite DOM helpers to subscribe to signals and use anchored updates instead of one-shot assignments.
-6. Add the islands runtime `onError` hook once the core and DOM layers are no longer placeholders.
+1. Start Milestone 1 directly, folding the small stabilization items into the opening work: fix the Biome formatting drift, update stale status wording in docs, and add an `onError` or equivalent catch path for scheduled island hydration.
+2. Keep the graph and owner design notes lightweight: lock only the invariants that the implementation immediately needs, then validate or adjust them through code and focused tests.
+3. Implement `src/internal/owner.ts` and `src/internal/graph.ts` as the real runtime foundation.
+4. Rebuild `signal`, `memo`, `effect`, `batch`, `root`, and `untrack` on top of those internals, with owner-linked disposal as a first-class requirement.
+5. Decide and encode the execution model while writing the graph: global active-computation / owner stack for tracking context, and per-node `running` guards for direct re-entrancy.
+6. Add focused unit coverage for dependency tracking, equality no-ops, nested effects, cleanup order, `untrack`, diamond dependencies, batched writes, and root-owned effect disposal.
+7. Rewrite DOM helpers to subscribe to signals, fix the `prop()` type shape for real DOM elements, separate `mount()` semantics from `enhance()`, and move `when()` / `each()` toward anchored updates.
+8. Expand islands strategy coverage after the core and DOM layers are no longer placeholders.
 
 ## Next Session Checklist
 
 Use this checklist when resuming work:
 
-- lock down the concrete `SignalNode` / `MemoNode` / `EffectNode` shape and node state transitions
+- fold the outstanding Biome formatting issue, stale status wording, and scheduled-hydration error handling into the opening Milestone 1 work
+- lock down only the concrete `SignalNode` / `MemoNode` / `EffectNode` shape and node state transitions that the first implementation actually needs
 - implement dependency tracking internals in `src/internal/graph.ts`
 - implement owner and cleanup handling in `src/internal/owner.ts`
-- rebuild `signal.ts`, `memo.ts`, `effect.ts`, `batch.ts`, and `root.ts` on top of those internals
-- add unit tests for dependency tracking, nested effects, cleanup order, equality no-ops, `untrack`, circular-update failure, diamond dependencies, and batching
+- rebuild `signal.ts`, `memo.ts`, `effect.ts`, `batch.ts`, `root.ts`, and `untrack.ts` on top of those internals
+- use a global active-computation / owner stack for tracking context and a per-node `running` flag for direct re-entrancy
+- add unit tests for dependency tracking, nested effects, cleanup order, equality no-ops, `untrack`, circular-update failure, diamond dependencies, batching, and owner-linked effect disposal
 - only after that, rework `text`, `attr`, `prop`, `classList`, and `style` to react to accessors
+- widen `prop()` typing so real DOM elements like `HTMLInputElement` are accepted naturally
 - implement paired-comment anchored DOM behavior for `when` and keyed `each`
 - add tests that branch swaps and list removals dispose anchored child owners correctly
 - define the islands runtime error hook before expanding strategy-specific behavior
