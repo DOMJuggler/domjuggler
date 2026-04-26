@@ -10,7 +10,7 @@ The main architectural rule is that `core` knows nothing about the DOM, and `isl
 
 Current architectural decisions:
 
-- `core` will use a synchronous push-pull graph with lazy cached memos and outer-batch flushing
+- `core` uses a synchronous push-pull graph with lazy cached memos and outer-batch flushing
 - `dom` will preserve existing HTML by default and use anchored DOM updates for `when` and keyed `each`
 - `enhance()` creates a disposable root scope for cleanup ownership
 - `mount()` is reserved for DOM the client runtime owns, even though the early implementation still shares `enhance()` internals
@@ -20,7 +20,7 @@ Current architectural decisions:
 
 Current gaps:
 
-- the reactive graph internals in `src/internal/graph.ts` and `src/internal/owner.ts` are still placeholders
-- `signal`, `memo`, `effect`, `batch`, and `untrack` still behave like starter implementations rather than a real dependency graph
 - DOM bindings are still mostly one-shot writes
+- `mount()` still shares `enhance()` internals instead of owning and clearing a container
+- `when()` and `each()` are not anchored DOM operators yet
 - islands error handling still needs a dedicated policy beyond basic lifecycle guards and smoke tests

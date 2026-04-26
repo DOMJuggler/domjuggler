@@ -17,16 +17,26 @@ Public primitives:
 Current status:
 
 - the surface exists
-- cleanup ownership through `root()` and `onCleanup()` works for one-shot scopes
-- the real dependency graph does not yet
-- `signal` currently stores values, but dependency tracking, memo caching, effect reruns, and batching semantics still need implementation
+- the real dependency graph now backs `signal`, `memo`, `effect`, `batch`, `root`, `onCleanup`, and `untrack`
+- cleanup ownership through `root()` and `onCleanup()` is owner-linked
+- `signal` tracks dependencies and uses `Object.is` equality
+- `memo` is lazy and cached
+- `effect` runs immediately and reruns when tracked sources change
+- `effect` callbacks may return a cleanup function; `onCleanup()` remains the primary cleanup hook
+- `batch` flushes queued effects when the outermost batch exits
+- `untrack` suppresses dependency collection without changing owner context
 
-Planned behavior:
+Implemented behavior:
 
 - `signal` uses `Object.is` equality
 - `memo` is lazy and cached
 - `batch` flushes synchronously when the outermost batch exits
 - function-valued signals use `setValue(() => nextFn)`
+
+Still intentionally small:
+
+- custom equality options are not exposed in v1
+- owner error boundaries are not part of v1
 
 ## `dom`
 

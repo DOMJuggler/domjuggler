@@ -10,13 +10,14 @@ The current implementation now includes:
 
 - a verified build, typecheck, unit test, browser test, `publint`, and `attw` pass as of April 23, 2026
 - a rechecked `lint`, `typecheck`, and unit test pass as of April 26, 2026
+- a real initial reactive core with signal tracking, lazy memos, automatic effects, batching, owner disposal, and `untrack`
 - `Biome` for unified code style linting and formatting
 - an npm `min-release-age=4` guard in project `.npmrc`
 - a curated public surface for the root and islands entry points
 - a disposable cleanup scope for `enhance()`
 - basic islands lifecycle guards for canceling scheduled load hydration, disposing active islands, and retrying after failed hydration
 
-The main missing work is still the real reactive graph and the reactive DOM bindings built on top of it.
+The main missing work is now the reactive DOM binding layer, anchored conditionals/lists, distinct `mount()` behavior, and the planned islands `onError` path.
 
 ## Planned entry points
 
@@ -52,9 +53,9 @@ npm run check:ci
 
 ## Near-term implementation order
 
-1. Finish the reactive core.
-2. Build DOM-first enhancement helpers.
-3. Add the generic islands runtime.
+1. Build reactive DOM-first enhancement helpers on top of the core graph.
+2. Add anchored conditionals and keyed lists.
+3. Harden the generic islands runtime.
 4. Add shared-state and multi-entry examples.
 
 ## Notes

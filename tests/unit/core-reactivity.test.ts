@@ -1,0 +1,433 @@
+import { describe, expect, test } from 'vitest';
+import {
+  batch,
+  effect,
+  memo,
+  onCleanup,
+  root,
+  signal,
+  untrack,
+} from '../../src/core/index.js';
+
+describe('core reactivity', () => {
+  test('effects rerun when tracked signals change and stop after disposal', () => {
+    const [count, setCount] = signal(0);
+    const values: number[] = [];
+
+    const dispose = effect(() => {
+      values.push(count());
+    });
+
+    setCount(1);
+    setCount(1);
+
+    expect(values).toEqual([0, 1]);
+
+    dispose();
+    setCount(2);
+
+    expect(values).toEqual([0, 1]);
+  });
+
+  test('same-value signal writes do not rerun subscribers', () => {
+    const [count, setCount] = signal(0);
+    let runs = 0;
+
+    effect(() => {
+      count();
+      runs += 1;
+    });
+
+    expect(setCount(0)).toBe(0);
+    expect(runs).toBe(1);
+
+    setCount(1);
+    expect(runs).toBe(2);
+
+    setCount(1);
+    expect(runs).toBe(2);
+  });
+
+  test('function-valued signals use the updater wrapper convention', () => {
+    const initial = (): number => 1;
+    const next = (): number => 2;
+    const [current, setCurrent] = signal(initial);
+
+    expect(current()).toBe(initial);
+    setCurrent(() => next);
+    expect(current()).toBe(next);
+  });
+
+  test('batch coalesces effect reruns until the outer batch exits', () => {
+    const [count, setCount] = signal(0);
+    const values: number[] = [];
+
+    effect(() => {
+      values.push(count());
+    });
+
+    batch(() => {
+      setCount(1);
+      setCount(2);
+    });
+
+    expect(values).toEqual([0, 2]);
+  });
+
+  test('memos are lazy, cached, and recompute on demand', () => {
+    const [count, setCount] = signal(1);
+    let runs = 0;
+
+    const doubled = memo(() => {
+      runs += 1;
+      return count() * 2;
+    });
+
+    expect(runs).toBe(0);
+    expect(doubled()).toBe(2);
+    expect(doubled()).toBe(2);
+    expect(runs).toBe(1);
+
+    setCount(2);
+
+    expect(runs).toBe(1);
+    expect(doubled()).toBe(4);
+    expect(runs).toBe(2);
+  });
+
+  test('memo equality collapses unchanged diamond dependencies', () => {
+    const [count, setCount] = signal(1);
+    let parityRuns = 0;
+    let leftRuns = 0;
+    let rightRuns = 0;
+    let effectRuns = 0;
+
+    const parity = memo(() => {
+      parityRuns += 1;
+      return count() % 2;
+    });
+    const left = memo(() => {
+      leftRuns += 1;
+      return parity();
+    });
+    const right = memo(() => {
+      rightRuns += 1;
+      return parity();
+    });
+
+    effect(() => {
+      effectRuns += 1;
+      left();
+      right();
+    });
+
+    expect([parityRuns, leftRuns, rightRuns, effectRuns]).toEqual([1, 1, 1, 1]);
+
+    setCount(3);
+
+    expect([parityRuns, leftRuns, rightRuns, effectRuns]).toEqual([2, 1, 1, 1]);
+
+    setCount(4);
+
+    expect([parityRuns, leftRuns, rightRuns, effectRuns]).toEqual([3, 2, 2, 2]);
+  });
+
+  test('memos that throw stay dirty and can retry later', () => {
+    const [value, setValue] = signal(1);
+    let runs = 0;
+
+    const guarded = memo(() => {
+      runs += 1;
+
+      if (value() === 2) {
+        throw new Error('memo failed');
+      }
+
+      return value();
+    });
+
+    expect(guarded()).toBe(1);
+
+    setValue(2);
+
+    expect(() => guarded()).toThrow('memo failed');
+    expect(() => guarded()).toThrow('memo failed');
+    expect(runs).toBe(3);
+
+    setValue(3);
+
+    expect(guarded()).toBe(3);
+    expect(runs).toBe(4);
+  });
+
+  test('untrack suppresses dependency collection without hiding current values', () => {
+    const [tracked, setTracked] = signal(0);
+    const [ignored, setIgnored] = signal(0);
+    const values: Array<[number, number]> = [];
+
+    effect(() => {
+      values.push([tracked(), untrack(() => ignored())]);
+    });
+
+    setIgnored(1);
+    expect(values).toEqual([[0, 0]]);
+
+    setTracked(1);
+    expect(values).toEqual([
+      [0, 0],
+      [1, 1],
+    ]);
+  });
+
+  test('effect cleanups run before reruns and on disposal', () => {
+    const [count, setCount] = signal(0);
+    const calls: string[] = [];
+
+    const dispose = effect(() => {
+      const value = count();
+      calls.push(`run ${value}`);
+
+      onCleanup(() => {
+        calls.push(`cleanup ${value}`);
+      });
+    });
+
+    setCount(1);
+    dispose();
+
+    expect(calls).toEqual(['run 0', 'cleanup 0', 'run 1', 'cleanup 1']);
+  });
+
+  test('root disposal tears down owned effects', () => {
+    const [count, setCount] = signal(0);
+    let runs = 0;
+
+    const dispose = root((disposeRoot) => {
+      effect(() => {
+        count();
+        runs += 1;
+      });
+
+      return disposeRoot;
+    });
+
+    setCount(1);
+    expect(runs).toBe(2);
+
+    dispose();
+    setCount(2);
+
+    expect(runs).toBe(2);
+  });
+
+  test('parent root disposal tears down nested child roots', () => {
+    const calls: string[] = [];
+    let disposeParent!: () => void;
+
+    root((dispose) => {
+      disposeParent = dispose;
+
+      onCleanup(() => {
+        calls.push('parent cleanup');
+      });
+
+      root(() => {
+        onCleanup(() => {
+          calls.push('child cleanup');
+        });
+      });
+    });
+
+    disposeParent();
+
+    expect(calls).toEqual(['child cleanup', 'parent cleanup']);
+  });
+
+  test('parent root disposal tolerates an already disposed child root', () => {
+    const calls: string[] = [];
+    let disposeParent!: () => void;
+    let disposeChild!: () => void;
+
+    root((dispose) => {
+      disposeParent = dispose;
+
+      onCleanup(() => {
+        calls.push('parent cleanup');
+      });
+
+      root((disposeInner) => {
+        disposeChild = disposeInner;
+
+        onCleanup(() => {
+          calls.push('child cleanup');
+        });
+      });
+    });
+
+    disposeChild();
+    disposeParent();
+
+    expect(calls).toEqual(['child cleanup', 'parent cleanup']);
+  });
+
+  test('effects that throw on initial run are disposed before propagating', () => {
+    const [count, setCount] = signal(0);
+    let runs = 0;
+
+    expect(() => {
+      effect(() => {
+        count();
+        runs += 1;
+        throw new Error('boom');
+      });
+    }).toThrow('boom');
+
+    setCount(1);
+
+    expect(runs).toBe(1);
+  });
+
+  test('flush keeps draining newly queued effects before rethrowing errors', () => {
+    const [source, setSource] = signal(0);
+    const [next, setNext] = signal(0);
+    const calls: string[] = [];
+
+    effect(() => {
+      if (source() > 0) {
+        calls.push('throwing effect');
+        throw new Error('planned failure');
+      }
+    });
+
+    effect(() => {
+      if (source() > 0) {
+        calls.push('scheduling effect');
+        setNext(1);
+      }
+    });
+
+    effect(() => {
+      if (next() > 0) {
+        calls.push('queued effect');
+      }
+    });
+
+    expect(() => {
+      setSource(1);
+    }).toThrow('planned failure');
+
+    expect(calls).toEqual([
+      'throwing effect',
+      'scheduling effect',
+      'queued effect',
+    ]);
+  });
+
+  test('cleanup errors during rerun are treated as effect errors', () => {
+    const [source, setSource] = signal(0);
+    const [next, setNext] = signal(0);
+    const calls: string[] = [];
+
+    effect(() => {
+      source();
+
+      onCleanup(() => {
+        calls.push('cleanup failed');
+        throw new Error('cleanup failed');
+      });
+    });
+
+    effect(() => {
+      if (source() > 0) {
+        calls.push('scheduling effect');
+        setNext(1);
+      }
+    });
+
+    effect(() => {
+      if (next() > 0) {
+        calls.push('queued effect');
+      }
+    });
+
+    expect(() => {
+      setSource(1);
+    }).toThrow('cleanup failed');
+
+    expect(calls).toEqual([
+      'cleanup failed',
+      'scheduling effect',
+      'queued effect',
+    ]);
+  });
+
+  test('batch flushes queued work before rethrowing callback errors', () => {
+    const [count, setCount] = signal(0);
+    const values: number[] = [];
+
+    effect(() => {
+      values.push(count());
+    });
+
+    expect(() => {
+      batch(() => {
+        setCount(1);
+        throw new Error('batch failed');
+      });
+    }).toThrow('batch failed');
+
+    expect(values).toEqual([0, 1]);
+  });
+
+  test('subscriber snapshots tolerate mid-flush subscription changes', () => {
+    const [source, setSource] = signal(0);
+    const [enabled, setEnabled] = signal(true);
+    const calls: string[] = [];
+
+    effect(() => {
+      calls.push('toggle');
+
+      if (source() > 0) {
+        setEnabled(false);
+      }
+    });
+
+    effect(() => {
+      if (enabled()) {
+        calls.push(`conditional ${source()}`);
+      } else {
+        calls.push('conditional off');
+      }
+    });
+
+    setSource(1);
+    setSource(2);
+
+    expect(calls).toEqual([
+      'toggle',
+      'conditional 0',
+      'toggle',
+      'conditional off',
+      'toggle',
+    ]);
+  });
+
+  test('direct re-entrant memo reads fail loudly', () => {
+    let read!: () => number;
+    read = memo(() => read());
+
+    expect(() => {
+      read();
+    }).toThrow('Circular reactive update detected.');
+  });
+
+  test('self-triggering effects stop at the update-depth limit', () => {
+    const [count, setCount] = signal(0);
+
+    expect(() => {
+      effect(() => {
+        setCount(count() + 1);
+      });
+    }).toThrow('Reactive update depth exceeded.');
+  });
+});

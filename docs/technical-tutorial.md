@@ -5,9 +5,9 @@ This guide is for engineers who want to understand how `domjuggler` is structure
 Important context up front:
 
 - the repository is well scaffolded and build-ready
-- the cleanup scope and islands runtime already have useful partial behavior
-- the real reactive graph is still not implemented
-- several APIs already exist, but some currently behave as one-shot helpers rather than fully reactive bindings
+- the core reactive graph and owner tree now have an initial real implementation
+- the cleanup scope and islands runtime already have useful behavior
+- the DOM helper layer still mostly behaves as one-shot utilities rather than fully reactive bindings
 
 Read this as a "how the system is built and where it is going" tutorial, not as a final consumer API reference.
 
@@ -68,10 +68,11 @@ Validation is spread across a few places:
 
 - [vitest.config.ts](../vitest.config.ts) defines separate `unit` and `browser` projects
 - [tests/unit/exports.test.ts](../tests/unit/exports.test.ts) validates the public surface and cleanup scope basics
+- [tests/unit/core-reactivity.test.ts](../tests/unit/core-reactivity.test.ts) validates initial core graph behavior
 - [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts) validates browser DOM access and parts of the islands lifecycle
 - [package.json](../package.json) wires `publint` and `attw` into the release checks
 
-This means the scaffold is already "package serious" even though some runtime behavior is still placeholder.
+This means the package shape and core runtime are now meaningful, even though the DOM layer is still partly placeholder-like.
 
 ## 3. Source Tree Walkthrough
 
@@ -118,39 +119,35 @@ These types are foundational because both the reactive layer and the DOM layer u
 
 #### Cleanup and scope management
 
-[src/core/cleanup.ts](../src/core/cleanup.ts) is one of the most important "already working" pieces in the repo.
+[src/core/cleanup.ts](../src/core/cleanup.ts) registers cleanup callbacks with the current owner.
 
 It provides:
 
 - `onCleanup(cleanup)`
-- `withCleanupContext(fn)`
 - `runCleanups(cleanups)`
 
 How it works today:
 
-- `withCleanupContext()` pushes a cleanup array onto an internal stack
-- `onCleanup()` appends into the active cleanup array
-- `runCleanups()` drains the array in reverse order
+- `onCleanup()` appends into the active owner cleanup list
+- `runCleanups()` drains an explicit cleanup array in reverse order
+- effect reruns reset owned children and per-run cleanups before executing again
 
-This gives the project working LIFO cleanup behavior even before the real owner tree exists.
+This gives the project owner-linked LIFO cleanup behavior.
 
 #### `root()`
 
-[src/core/root.ts](../src/core/root.ts) currently wraps `withCleanupContext()` and gives you a `dispose()` function for the created scope.
+[src/core/root.ts](../src/core/root.ts) creates an owner boundary and gives you a `dispose()` function for the created scope.
 
 Current behavior:
 
-- it creates a cleanup collection boundary
+- it creates an owner boundary
 - it lets nested code register cleanups via `onCleanup()`
-- calling the returned dispose function tears down the scope
-
-Planned behavior:
-
-- once [src/internal/owner.ts](../src/internal/owner.ts) is implemented, `root()` will be the top of a real owner subtree, not just a cleanup-array wrapper
+- it owns nested effects and memos created inside the root
+- calling the returned dispose function tears down child owners and cleanups
 
 #### `signal()`
 
-[src/core/signal.ts](../src/core/signal.ts) currently stores a value in closure state and returns:
+[src/core/signal.ts](../src/core/signal.ts) creates a tracked source node and returns:
 
 - a getter
 - a setter
@@ -160,9 +157,6 @@ What works today:
 - reading the current value
 - writing a raw value
 - writing with an updater function
-
-What is not implemented yet:
-
 - dependency tracking
 - `Object.is` equality no-op behavior
 - subscriber notification
@@ -170,61 +164,53 @@ What is not implemented yet:
 
 #### `memo()`
 
-[src/core/memo.ts](../src/core/memo.ts) is currently a thin accessor wrapper.
+[src/core/memo.ts](../src/core/memo.ts) creates a lazy cached computation.
 
-Today it behaves like:
+Today it:
 
-- `() => fn()`
-
-It does not yet:
-
-- cache
-- track dependencies
-- become dirty
-- lazily recompute against a graph
+- tracks upstream sources when read
+- caches its value
+- becomes dirty or `check` when upstream sources change
+- recomputes lazily on demand
+- uses `Object.is` to avoid waking downstream subscribers when output is unchanged
 
 #### `effect()`
 
-[src/core/effect.ts](../src/core/effect.ts) is currently a one-shot execution with cleanup capture.
+[src/core/effect.ts](../src/core/effect.ts) creates an eager computation.
 
 What works today:
 
 - `fn` runs once immediately
 - `onCleanup()` calls inside the effect are captured
 - if `fn` returns a cleanup function, that cleanup is captured too
-- the returned dispose function runs those cleanups
-
-What is not implemented yet:
-
-- reruns on signal change
-- unsubscription and resubscription on rerun
-- scheduling through a synchronous effect queue
+- the effect reruns when tracked signals or memos change
+- the runtime unsubscribes and resubscribes on each rerun
+- queued reruns are deduplicated and flushed synchronously outside batches
+- the returned dispose function unsubscribes the effect and runs owned cleanups
 
 #### `batch()` and `untrack()`
 
 - [src/core/batch.ts](../src/core/batch.ts)
 - [src/core/untrack.ts](../src/core/untrack.ts)
 
-Both are currently passthrough scaffolds.
+Implemented behavior:
 
-Planned behavior:
-
-- `batch()` will coalesce downstream effect work and flush synchronously on outermost exit
-- `untrack()` will suppress dependency collection without changing owner context
+- `batch()` coalesces downstream effect work and flushes synchronously on outermost exit
+- `untrack()` suppresses dependency collection without changing owner context
 
 #### Graph and owner internals
 
 - [src/internal/graph.ts](../src/internal/graph.ts)
 - [src/internal/owner.ts](../src/internal/owner.ts)
 
-These are still placeholders, but the current plan in [DOMJUGGLER_PLAN.md](../DOMJUGGLER_PLAN.md) is now specific enough to build against:
+These are now the initial Milestone 1 runtime foundation:
 
 - `SignalNode`, `MemoNode`, and `EffectNode`
 - `clean`, `check`, `dirty`, `running`, and `disposed` states
 - synchronous flush queue with effect deduplication
 - nested owner tree disposal
 
-This is the main unfinished foundation of the project.
+This core is intentionally small, but it is no longer placeholder-only.
 
 ### DOM layer
 
@@ -419,8 +405,9 @@ These parts already provide real value:
 
 - public package shape and exports
 - build and package validation setup
-- `onCleanup()`, `withCleanupContext()`, `runCleanups()`
-- `root()` as a disposable cleanup boundary
+- `signal()`, `memo()`, `effect()`, `batch()`, and `untrack()` backed by the core graph
+- `onCleanup()` and `runCleanups()`
+- `root()` as an owner-linked disposable cleanup boundary
 - `enhance()` as a disposable setup scope
 - `on()` returning listener cleanup
 - islands scanning, scheduling, hydration guards, explicit disposal, and retry-after-failure
@@ -430,15 +417,10 @@ These parts already provide real value:
 
 These parts exist but are not yet the final runtime:
 
-- signal dependency tracking
-- memo caching and invalidation
-- effect reruns
-- batching semantics
-- `untrack()` semantics
-- owner tree disposal propagation
 - anchored `when()` regions
 - keyed `each()` reconciliation
 - reactive DOM bindings
+- distinct `mount()` owned-root behavior
 - islands `onError` hook
 
 This split matters a lot when you choose examples or try to build production behavior on top of the current code.
@@ -624,7 +606,7 @@ enhance(root, () => {
 Important:
 
 - this is the intended model
-- it is not fully reactive yet in the current scaffold
+- the core signal/effect behavior is reactive, but `text()` itself is not yet a live DOM binding
 
 ### Case 6: Conditionals and keyed lists
 
@@ -650,7 +632,7 @@ Planned state:
 - keyed reconciliation
 - child owner disposal when a region is removed
 
-This is one of the biggest upcoming implementation areas after the core graph.
+This is one of the biggest remaining implementation areas now that the core graph exists.
 
 ### Case 7: Self-owned client root
 
@@ -736,9 +718,9 @@ Recommended pattern:
 
 - several browser entry modules
 - each module enhances its own HTML region
-- share state through a normal ESM module once the reactive core is complete
+- share state through a normal ESM module
 
-Planned shared-state pattern:
+Shared-state pattern:
 
 ```ts
 // counter-store.ts
@@ -771,10 +753,10 @@ Here is a useful way to read the current codebase from top to bottom.
 
 1. Consumer imports from [src/index.ts](../src/index.ts) or [src/dom/index.ts](../src/dom/index.ts).
 2. `enhance(root, setup)` in [src/dom/enhance.ts](../src/dom/enhance.ts) creates a root scope via [src/core/root.ts](../src/core/root.ts).
-3. `root()` uses [src/core/cleanup.ts](../src/core/cleanup.ts) to create a cleanup collection boundary.
+3. `root()` uses [src/internal/owner.ts](../src/internal/owner.ts) to create an owner boundary.
 4. The `setup()` callback attaches listeners or writes DOM.
 5. Any `onCleanup()` calls made inside the scope register teardown work.
-6. Calling the returned cleanup first runs the setup cleanup, then drains root cleanups.
+6. Calling the returned cleanup first runs the setup cleanup, then disposes the root owner and its cleanups.
 
 This path is already real and test-covered.
 
@@ -797,11 +779,6 @@ This path is also already real enough to use for simple islands work.
 
 If you are building against the scaffold today, these are the most important limitations:
 
-- `signal()` stores values but does not notify anything
-- `memo()` recomputes on every read
-- `effect()` does not rerun automatically
-- `batch()` does not batch yet
-- `untrack()` does not suppress tracking yet
 - DOM helpers resolve accessors once only
 - `when()` and `each()` are not anchored DOM utilities yet
 - `mount()` is not behaviorally distinct from `enhance()` yet
@@ -811,9 +788,10 @@ The safest way to use the current scaffold is:
 
 - use `enhance()` for setup/cleanup scoping
 - use `on()` for listener lifecycle
+- use `signal()`, `memo()`, and `effect()` for core reactive state and side effects
 - use DOM write helpers for one-shot writes
 - use islands for host-agnostic delayed activation
-- avoid assuming signal-driven DOM updates until the reactive core is completed
+- avoid assuming signal-driven DOM helper updates until the DOM bindings are rebuilt on the core graph
 
 ## 8. How This Fits a Static Site Generator Like Harold
 
@@ -1093,22 +1071,23 @@ That order lets you understand:
 
 - the build is real
 - exports are curated
-- cleanup scopes are real
+- the core reactive graph is real
+- owner-linked cleanup scopes are real
 - the islands runtime is already genuinely useful
 
-The missing centerpiece is the actual reactive graph.
+The next centerpiece is the reactive DOM layer.
 
-Once [src/internal/graph.ts](../src/internal/graph.ts) and [src/internal/owner.ts](../src/internal/owner.ts) are implemented, the rest of the package starts to "click" into place:
+Now that [src/internal/graph.ts](../src/internal/graph.ts) and [src/internal/owner.ts](../src/internal/owner.ts) are implemented, the rest of the package can start to "click" into place:
 
-- `signal()`, `memo()`, and `effect()` become real
-- DOM helpers become live bindings
-- `when()` and `each()` become anchored DOM operators
-- shared state across small browser entries becomes natural
+- DOM helpers can become live bindings
+- `mount()` can become distinct from `enhance()`
+- `when()` and `each()` can become anchored DOM operators
+- shared state across small browser entries can use the real core
 
-Until then, the best current interpretation of the repo is:
+The best current interpretation of the repo is:
 
 - a strong scaffold
-- a working cleanup model
+- a working core and cleanup model
 - a promising islands runtime
 - a clear next implementation path
 

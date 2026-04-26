@@ -27,30 +27,31 @@ What already exists in the repo:
 - starter docs under `docs/`
 - starter examples under `examples/`
 - `AGENTS.md` with short contributor and coding-agent guidance
-- lightweight unit and browser coverage for exports, basic cleanup scoping, and islands lifecycle smoke cases
+- lightweight unit and browser coverage for exports, core reactivity, cleanup ownership, and islands lifecycle smoke cases
 - generated `dist/` output verified against the manual export map
 
 Important state note:
 
 - the repo was re-verified locally on April 23, 2026 with `npm run build`, `npm run typecheck`, `npm run test`, `npm run test:browser`, `npm run lint:package`, and `npm run lint:types`
 - `npm run lint`, `npm run typecheck`, and `npm test` were rechecked on April 26, 2026 and pass
-- most runtime modules are intentionally placeholders or thin starter implementations
-- the main missing work is the actual fine-grained reactive graph and the DOM runtime built on top of it
-- `enhance` now establishes a disposable root cleanup scope, and the islands runtime now has basic cancel/retry guards, but neither change alters the fact that the core reactivity is still the main unfinished layer
+- `npm run build` followed by `npm run check:ci` was rechecked on April 26, 2026 and passes after the Milestone 1 core implementation
+- the core runtime is now backed by `src/internal/graph.ts` and `src/internal/owner.ts`
+- `signal`, `memo`, `effect`, `batch`, `root`, `onCleanup`, and `untrack` now have real dependency tracking, lazy memo caching, effect reruns, batching, owner disposal, and untracked reads
+- the main missing runtime work is now the reactive DOM layer built on top of the core graph
+- `enhance` establishes a disposable root cleanup scope, and the islands runtime has basic cancel/retry guards, but DOM bindings and islands error handling are still incomplete
 
 ### Planning update: April 26, 2026
 
-The latest code review produced these concrete planning notes:
+The latest code review produced these concrete planning notes, which were folded into the Milestone 1 implementation contract:
 
 - the package surface and build/publish setup are in good shape, and the build, tests, `publint`, and `attw` checks are still healthy
-- the current `root()` and `effect()` scaffolds do not yet provide real owner-linked disposal, so effect-owned cleanup is not actually owned by a surrounding root yet
+- the earlier `root()` and `effect()` scaffolds did not yet provide real owner-linked disposal, so effect-owned cleanup needed to become owned by a surrounding root
 - scheduled island hydration still needs an `onError` or equivalent catch path so background failures do not escape as unhandled promise rejections
 - `prop()` needs a more practical DOM-facing type shape before the reactive DOM layer is expanded
 - README and plan-adjacent status notes need to stay aligned with the actual check results and current milestone state
 - core runtime policies for memo equality, re-entrancy, and effect errors should be treated as Milestone 1 inputs, not left to incidental implementation choices
 - DOM API contracts for `mount`, `when`, `each`, `classList`, and first-write text behavior should be decided before examples depend on the current placeholders
-- the stabilization items above are small enough to be folded into the first Milestone 1 implementation PR rather than treated as a separate phase
-- the graph design notes are a target, but the policy decisions below are now the initial contract for implementation and tests
+- the graph design notes are a target, and the policy decisions below are now the implemented baseline for core behavior and tests
 
 ## Product Definition
 
@@ -271,12 +272,18 @@ The current scaffold is aligned with the intended package boundary:
 
 The current scaffold is intentionally incomplete in these ways:
 
-- `signal`, `memo`, `effect`, `batch`, and `root` are not yet backed by a real dependency graph
-- DOM helpers still mostly perform one-shot updates instead of reactive subscriptions, even though `enhance` now creates a disposable scope
+- DOM helpers still mostly perform one-shot updates instead of reactive subscriptions, even though `enhance` creates a disposable scope
+- `mount` is still an alias of `enhance` and does not yet implement owned-root clearing behavior
+- `when` and `each` are still one-shot return-value helpers, not anchored DOM region operators
 - islands runtime now covers basic scheduling cancellation, explicit disposal, and retry-after-failure behavior, but it still needs clearer error handling and broader integration tests
-- internal files such as `graph.ts` and `owner.ts` are placeholders
 
-This is acceptable for the current stopping point because the repository now has the right publish-oriented shape, while the actual runtime behavior is still clearly marked as the next milestone.
+The core runtime is no longer placeholder-only:
+
+- `graph.ts` now implements signal/memo/effect dependency tracking, lazy memo recomputation, effect queue deduplication, batching, `untrack`, equality guards, and re-entrancy/error handling
+- `owner.ts` now implements the owner tree, per-run cleanup reset, child-owner disposal, and graph finalizers
+- focused unit tests now cover the initial core behavior expected for Milestone 1
+
+This is acceptable for the current stopping point because the repository now has the right publish-oriented shape and a real core runtime, while the DOM and islands gaps are still clearly marked as later milestones.
 
 ## API Design
 
@@ -382,6 +389,7 @@ The owner tree should be real, not just an implementation detail:
 - every `root`, `memo`, and `effect` executes under an owner
 - owners form a parent-child tree when created inside an existing owner
 - disposing an owner disposes child owners depth-first and then runs its own cleanups in reverse registration order
+- graph finalizers are an internal exception: they run before child owners and user cleanups so disposed nodes leave dependency sets before cleanup code can trigger more reactive work
 - nested `root()` calls are allowed and become child owners of the current owner unless there is no active owner
 - an inner root's returned dispose function may tear it down early; later parent disposal must treat that subtree as already disposed
 
@@ -393,6 +401,7 @@ Keep the current public shape of `effect(fn)` returning a dispose function, and 
 - before each rerun, the runtime unsubscribes previous dependencies and runs the previous execution's cleanups
 - batching coalesces reruns, but does not defer cleanup beyond the moment an effect actually reruns
 - `onCleanup()` remains the primary per-run cleanup hook
+- if an effect callback returns a function, that function is also registered as a per-run cleanup convenience
 - the returned dispose function unsubscribes the effect from the graph, disposes owned children, and runs the latest cleanups
 - `untrack()` temporarily suppresses dependency collection without changing owner context
 
@@ -822,13 +831,14 @@ Implement:
 
 Status:
 
-- started structurally
-- not implemented behaviorally
-- current cleanup scaffolding is useful, but it still does not provide real owner-linked effect disposal
+- implemented as the initial real core runtime
+- backed by `src/internal/graph.ts` and `src/internal/owner.ts`
+- verified with focused unit tests for tracking, memo caching, diamond equality deduplication, batching, `untrack`, disposal, and error behavior
+- further hardening may still happen as DOM bindings start exercising the graph from browser-facing code
 
 Definition of done:
 
-- tests cover signal dependency tracking, nested effects, memo caching, diamond dependencies, memo equality deduplication, equality no-ops, `untrack`, circular-update failure, effect and memo error behavior, disposal, and batched writes
+- initial tests cover signal dependency tracking, nested effects, memo caching, diamond dependencies, memo equality deduplication, equality no-ops, `untrack`, circular-update failure, effect and memo error behavior, disposal, and batched writes
 
 ## Milestone 2: DOM Bindings
 
@@ -941,30 +951,24 @@ Mitigation:
 
 ## Immediate Next Steps
 
-The next working session should focus on turning the scaffold into a real runtime, in this order:
+The next working session should build on the completed Milestone 1 core runtime, in this order:
 
-1. Start Milestone 1 with the core policies above as the initial implementation contract, especially memo equality, effect errors, and re-entrancy handling.
-2. Keep the graph and owner design notes lightweight beyond those policies: lock only the invariants that the implementation immediately needs, then validate or adjust them through code and focused tests.
-3. Implement `src/internal/owner.ts` and `src/internal/graph.ts` as the real runtime foundation.
-4. Rebuild `signal`, `memo`, `effect`, `batch`, `root`, and `untrack` on top of those internals, with owner-linked disposal as a first-class requirement.
-5. Decide and encode the execution model while writing the graph: global active-computation / owner stack for tracking context, and per-node `running` guards for direct re-entrancy.
-6. Add focused unit coverage for dependency tracking, equality no-ops, nested effects, cleanup order, `untrack`, diamond dependencies, batched writes, and root-owned effect disposal.
-7. Rewrite DOM helpers to subscribe to signals, fix the `prop()` type shape for real DOM elements, separate `mount()` semantics from `enhance()`, and implement `when()` / `each()` as anchored region operators with the signatures described above.
-8. Expand islands strategy coverage after the core and DOM layers are no longer placeholders.
+1. Rewrite `text`, `attr`, `prop`, `classList`, and `style` so accessor values subscribe through effects while static values remain one-shot writes.
+2. Fix the `prop()` type shape so real DOM elements like `HTMLInputElement` are accepted naturally.
+3. Separate `mount()` semantics from `enhance()` by making `mount()` clear owned container children before setup runs.
+4. Implement `when()` and `each()` as anchored region operators with the signatures described above.
+5. Add DOM/browser tests that branch swaps and list removals dispose anchored child owners and cleanups correctly.
+6. Implement the islands runtime `onError` hook and wrap stale async init cleanup in `try` / `catch`.
+7. Expand islands strategy coverage after the DOM layer is no longer placeholder-like.
 
 ## Next Session Checklist
 
 Use this checklist when resuming work:
 
-- treat the memo equality, effect error, and re-entrancy policies in this plan as the starting contract for Milestone 1
-- lock down only the concrete `SignalNode` / `MemoNode` / `EffectNode` shape and node state transitions that the first implementation actually needs
-- implement dependency tracking internals in `src/internal/graph.ts`
-- implement owner and cleanup handling in `src/internal/owner.ts`
-- rebuild `signal.ts`, `memo.ts`, `effect.ts`, `batch.ts`, `root.ts`, and `untrack.ts` on top of those internals
-- use a global active-computation / owner stack for tracking context and a per-node `running` flag for direct re-entrancy
-- add unit tests for dependency tracking, nested effects, cleanup order, equality no-ops, `untrack`, circular-update failure, diamond dependencies, batching, and owner-linked effect disposal
-- only after that, rework `text`, `attr`, `prop`, `classList`, and `style` to react to accessors
+- preserve the Milestone 1 graph and owner semantics unless a failing test or documented plan update justifies changing them
+- rework `text`, `attr`, `prop`, `classList`, and `style` to react to accessors
 - widen `prop()` typing so real DOM elements like `HTMLInputElement` are accepted naturally
+- implement `mount()` as an owned-root setup that clears children before setup runs
 - implement paired-comment anchored DOM behavior for `when` and keyed `each`
 - add tests that branch swaps and list removals dispose anchored child owners correctly
 - implement the islands runtime error hook before expanding strategy-specific behavior
@@ -974,13 +978,11 @@ Use this checklist when resuming work:
 
 The implementation order from this point should be:
 
-1. lock down graph and owner design
-2. implement real `core`
-3. add focused core tests
-4. implement reactive `dom`
-5. add working examples
-6. harden `islands`
-7. add publish workflow
+1. implement reactive `dom`
+2. implement anchored `when()` and keyed `each()`
+3. harden `islands`
+4. add working examples
+5. add publish workflow
 
 That keeps us moving toward a publishable package instead of drifting into a large design-only prototype.
 
@@ -993,7 +995,7 @@ This is a good stop point for now because:
 - the public entry points are established
 - the remaining work is implementation-heavy rather than architecture-heavy
 
-When work resumes, the reactive core should be the very next priority. Everything else depends on getting that layer right first.
+When work resumes, the reactive DOM layer should be the very next priority. The core graph now exists, so the next useful pressure test is making DOM bindings subscribe to it without violating the enhancement-first API.
 
 ## Research Notes
 

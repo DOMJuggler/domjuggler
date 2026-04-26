@@ -46,8 +46,14 @@ Be precise about what works today versus what is planned.
 ### Already real
 
 - build, typecheck, lint, unit tests, browser tests, `publint`, and `attw` setup
-- `onCleanup()`, `withCleanupContext()`, and `runCleanups()`
-- `root()` as a disposable cleanup boundary
+- `src/internal/graph.ts` and `src/internal/owner.ts` as the initial real core runtime foundation
+- `signal()` dependency tracking with `Object.is` equality guards
+- lazy cached `memo()` with memo equality deduplication for unchanged diamond dependencies
+- `effect()` initial runs, automatic reruns, queue deduplication, disposal, and error handling
+- `batch()` synchronous outer-batch flushing
+- `untrack()` subscription suppression without changing owner context
+- `onCleanup()` and `runCleanups()`
+- `root()` as an owner-linked disposable cleanup boundary
 - `enhance()` as a disposable setup scope
 - `on()` returning event-listener cleanup
 - islands scanning, scheduling, hydration guards, explicit disposal, and retry-after-failure
@@ -55,18 +61,12 @@ Be precise about what works today versus what is planned.
 
 ### Still scaffolded or partial
 
-- `signal()` stores values but does not have a real dependency graph yet
-- `memo()` does not cache yet
-- `effect()` does not rerun automatically yet
-- `batch()` is still a passthrough
-- `untrack()` is still a passthrough
-- `graph.ts` and `owner.ts` are still placeholder internals
 - `text()`, `attr()`, `prop()`, `classList()`, and `style()` resolve accessors once only
 - `when()` and `each()` are still one-shot helpers, not anchored DOM operators
 - `mount()` is currently an alias of `enhance()`
 - islands `onError` is planned but not implemented yet
 
-Do not describe the library as if the fine-grained graph is already complete.
+Do not describe signal-driven DOM reactivity as finished yet. The core graph exists, but the DOM helper layer has not been rebuilt on top of it.
 
 ## Architecture Guardrails
 
@@ -83,13 +83,11 @@ Keep these boundaries intact unless there is an explicit architectural decision 
 
 Follow this order unless a task explicitly says otherwise:
 
-1. Implement `src/internal/graph.ts` and `src/internal/owner.ts`
-2. Rebuild `signal`, `memo`, `effect`, `batch`, and `root` on top of real internals
-3. Add focused core tests
-4. Make DOM bindings reactive
-5. Implement anchored `when()` and keyed `each()`
-6. Harden islands error handling and strategy coverage
-7. Expand examples and docs
+1. Make DOM bindings reactive
+2. Implement `mount()` as owned-root setup distinct from `enhance()`
+3. Implement anchored `when()` and keyed `each()`
+4. Harden islands error handling and strategy coverage
+5. Expand examples and docs
 
 When in doubt, prefer correctness of:
 

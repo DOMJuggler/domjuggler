@@ -1,4 +1,4 @@
-import { runCleanups, withCleanupContext } from './cleanup.js';
+import { createOwner, disposeOwner, runWithOwner } from '../internal/owner.js';
 import type { Cleanup } from './types.js';
 
 // Creates a reactive ownership root. The provided function receives a
@@ -7,16 +7,20 @@ import type { Cleanup } from './types.js';
 // This is the top-level boundary that prevents cleanup leaks — every
 // long-lived reactive tree should be wrapped in a root.
 export function root<T>(fn: (dispose: Cleanup) => T): T {
-  // Forward-declared so the inner fn can reference it before it's assigned.
-  let dispose: Cleanup = () => {};
-
-  // Run fn inside a cleanup context; any onCleanup() calls are collected.
-  const { cleanups, value } = withCleanupContext(() => fn(() => dispose()));
-
-  // Wire up dispose to run all collected cleanups.
-  dispose = () => {
-    runCleanups(cleanups);
+  const owner = createOwner();
+  const dispose: Cleanup = () => {
+    disposeOwner(owner);
   };
 
-  return value;
+  try {
+    return runWithOwner(owner, () => fn(dispose));
+  } catch (error) {
+    try {
+      dispose();
+    } catch {
+      // Preserve the root setup error.
+    }
+
+    throw error;
+  }
 }

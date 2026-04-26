@@ -1,10 +1,499 @@
-// Placeholder for the reactive dependency graph that will track signal-to-
-// effect relationships. Marked as "planned" — once implemented, this will
-// enable automatic re-execution of effects when their upstream signals change.
-export interface ReactiveGraphPlaceholder {
-  readonly planned: true;
+import type { Accessor, Cleanup, Setter } from '../core/types.js';
+import {
+  addOwnerCleanup,
+  addOwnerFinalizer,
+  clearOwner,
+  createOwner,
+  disposeOwner,
+  type Owner,
+  runWithOwner,
+} from './owner.js';
+
+type NodeState = 'clean' | 'check' | 'dirty' | 'running' | 'disposed';
+type SourceNode<T = unknown> = SignalNode<T> | MemoNode<T>;
+type ComputationNode = MemoNode<unknown> | EffectNode;
+
+export interface SignalNode<T> {
+  readonly kind: 'signal';
+  readonly subscribers: Set<ComputationNode>;
+  value: T;
+  version: number;
 }
 
-export const graphPlaceholder: ReactiveGraphPlaceholder = {
-  planned: true,
-};
+export interface MemoNode<T> {
+  readonly fn: () => T;
+  readonly kind: 'memo';
+  readonly owner: Owner;
+  readonly sources: Map<SourceNode, number>;
+  readonly subscribers: Set<ComputationNode>;
+  hasValue: boolean;
+  state: NodeState;
+  value: T | undefined;
+  version: number;
+}
+
+export interface EffectNode {
+  readonly fn: () => unknown;
+  readonly kind: 'effect';
+  readonly owner: Owner;
+  readonly sources: Map<SourceNode, number>;
+  queued: boolean;
+  state: NodeState;
+}
+
+const maxUpdateDepth = 1_000;
+
+let activeComputation: ComputationNode | null = null;
+let batchDepth = 0;
+let executionDepth = 0;
+let flushing = false;
+const effectQueue: EffectNode[] = [];
+
+export function createSignal<T>(initial: T): [Accessor<T>, Setter<T>] {
+  const node: SignalNode<T> = {
+    kind: 'signal',
+    subscribers: new Set(),
+    value: initial,
+    version: 0,
+  };
+
+  return [() => readSignal(node), (value) => writeSignal(node, value)];
+}
+
+export function createMemo<T>(fn: () => T): Accessor<T> {
+  const owner = createOwner();
+  const node: MemoNode<T> = {
+    fn,
+    hasValue: false,
+    kind: 'memo',
+    owner,
+    sources: new Map(),
+    state: 'dirty',
+    subscribers: new Set(),
+    value: undefined,
+    version: 0,
+  };
+
+  addOwnerFinalizer(owner, () => {
+    node.state = 'disposed';
+    cleanupSources(node);
+    node.subscribers.clear();
+  });
+
+  return () => readMemo(node);
+}
+
+export function createEffect(fn: () => unknown): Cleanup {
+  const owner = createOwner();
+  const node: EffectNode = {
+    fn,
+    kind: 'effect',
+    owner,
+    queued: false,
+    sources: new Map(),
+    state: 'dirty',
+  };
+
+  addOwnerFinalizer(owner, () => {
+    node.state = 'disposed';
+    node.queued = false;
+    cleanupSources(node);
+  });
+
+  runEffect(node);
+
+  return () => {
+    disposeOwner(owner);
+  };
+}
+
+export function runBatch<T>(fn: () => T): T {
+  batchDepth += 1;
+
+  let result: T | undefined;
+  let firstError: unknown;
+
+  try {
+    result = fn();
+  } catch (error) {
+    firstError = error;
+  } finally {
+    batchDepth -= 1;
+  }
+
+  if (batchDepth === 0 && executionDepth === 0) {
+    try {
+      // Even if the batch body throws, flush already-queued effects before
+      // rethrowing so observers see the batch's completed writes.
+      flushEffects();
+    } catch (error) {
+      firstError ??= error;
+    }
+  }
+
+  if (firstError !== undefined) {
+    throw firstError;
+  }
+
+  return result as T;
+}
+
+export function runUntracked<T>(fn: () => T): T {
+  const previousComputation = activeComputation;
+  activeComputation = null;
+
+  try {
+    return fn();
+  } finally {
+    activeComputation = previousComputation;
+  }
+}
+
+function readSignal<T>(node: SignalNode<T>): T {
+  trackSource(node);
+  return node.value;
+}
+
+function writeSignal<T>(
+  node: SignalNode<T>,
+  value: T | ((current: T) => T),
+): T {
+  const next =
+    typeof value === 'function'
+      ? (value as (current: T) => T)(node.value)
+      : value;
+
+  if (Object.is(node.value, next)) {
+    return node.value;
+  }
+
+  node.value = next;
+  node.version += 1;
+  markSubscribersDirty(node);
+  flushIfNeeded();
+
+  return node.value;
+}
+
+function readMemo<T>(node: MemoNode<T>): T {
+  if (node.state === 'disposed') {
+    if (!node.hasValue) {
+      throw new Error('Cannot read a disposed memo.');
+    }
+
+    return node.value as T;
+  }
+
+  ensureMemo(node);
+  trackSource(node);
+
+  return node.value as T;
+}
+
+function ensureMemo<T>(node: MemoNode<T>): boolean {
+  if (node.state === 'disposed') {
+    return false;
+  }
+
+  if (node.state === 'running') {
+    throw new Error('Circular reactive update detected.');
+  }
+
+  if (node.state === 'clean') {
+    return false;
+  }
+
+  if (node.state === 'check' && !hasSourceChanged(node)) {
+    node.state = 'clean';
+    return false;
+  }
+
+  return recomputeMemo(node);
+}
+
+function recomputeMemo<T>(node: MemoNode<T>): boolean {
+  const previousValue = node.value;
+  const hadValue = node.hasValue;
+
+  try {
+    clearOwner(node.owner);
+    cleanupSources(node);
+    node.state = 'running';
+
+    const nextValue = runComputation(node, node.owner, node.fn);
+    const changed = !hadValue || !Object.is(previousValue, nextValue);
+
+    node.value = nextValue;
+    node.hasValue = true;
+
+    if (changed) {
+      node.version += 1;
+    }
+
+    node.state = 'clean';
+    flushIfNeeded();
+
+    return changed;
+  } catch (error) {
+    cleanupSources(node);
+    clearOwnerAfterError(node.owner);
+    node.state = 'dirty';
+    flushIfNeeded();
+    throw error;
+  }
+}
+
+function runEffect(node: EffectNode): void {
+  if (node.state === 'disposed') {
+    return;
+  }
+
+  if (node.state === 'running') {
+    throw new Error('Circular reactive update detected.');
+  }
+
+  if (node.state === 'check' && !hasSourceChanged(node)) {
+    node.state = 'clean';
+    flushIfNeeded();
+    return;
+  }
+
+  if (node.state === 'clean') {
+    flushIfNeeded();
+    return;
+  }
+
+  try {
+    clearOwner(node.owner);
+    cleanupSources(node);
+    node.state = 'running';
+
+    const cleanup = runComputation(node, node.owner, node.fn);
+
+    if (isCleanup(cleanup)) {
+      // Returning a function is supported as a convenience; onCleanup() is
+      // still the primary hook for registering multiple per-run cleanups.
+      addOwnerCleanup(node.owner, cleanup);
+    }
+
+    if (node.state === 'running') {
+      node.state = 'clean';
+    }
+
+    flushIfNeeded();
+  } catch (error) {
+    cleanupSources(node);
+    disposeOwnerAfterError(node.owner);
+    flushIfNeeded();
+    throw error;
+  }
+}
+
+function hasSourceChanged(node: ComputationNode): boolean {
+  for (const [source, version] of node.sources) {
+    if (source.kind === 'memo') {
+      ensureMemo(source);
+    }
+
+    if (source.version !== version) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function runComputation<T>(
+  node: ComputationNode,
+  owner: Owner,
+  fn: () => T,
+): T {
+  const previousComputation = activeComputation;
+  activeComputation = node;
+  executionDepth += 1;
+
+  try {
+    return runWithOwner(owner, fn);
+  } finally {
+    executionDepth -= 1;
+    activeComputation = previousComputation;
+  }
+}
+
+function trackSource(source: SourceNode): void {
+  if (!activeComputation || activeComputation.state === 'disposed') {
+    return;
+  }
+
+  source.subscribers.add(activeComputation);
+  activeComputation.sources.set(source, source.version);
+}
+
+function cleanupSources(node: ComputationNode): void {
+  for (const source of node.sources.keys()) {
+    source.subscribers.delete(node);
+  }
+
+  node.sources.clear();
+}
+
+function markSubscribersDirty(source: SourceNode): void {
+  for (const subscriber of [...source.subscribers]) {
+    if (subscriber.kind === 'memo') {
+      markMemoDirty(subscriber);
+    } else {
+      markEffectDirty(subscriber);
+    }
+  }
+}
+
+function markMemoDirty(node: MemoNode<unknown>): void {
+  if (node.state === 'disposed') {
+    return;
+  }
+
+  if (node.state === 'running') {
+    throw new Error('Circular reactive update detected.');
+  }
+
+  if (node.state !== 'dirty') {
+    node.state = 'dirty';
+    markMemoSubscribersCheck(node);
+  }
+}
+
+function markMemoSubscribersCheck(node: MemoNode<unknown>): void {
+  for (const subscriber of [...node.subscribers]) {
+    if (subscriber.kind === 'memo') {
+      markMemoCheck(subscriber);
+    } else {
+      markEffectCheck(subscriber);
+    }
+  }
+}
+
+function markMemoCheck(node: MemoNode<unknown>): void {
+  if (node.state === 'disposed') {
+    return;
+  }
+
+  if (node.state === 'running') {
+    throw new Error('Circular reactive update detected.');
+  }
+
+  if (node.state === 'clean') {
+    node.state = 'check';
+    markMemoSubscribersCheck(node);
+  }
+}
+
+function markEffectDirty(node: EffectNode): void {
+  if (node.state === 'disposed') {
+    return;
+  }
+
+  node.state = 'dirty';
+  enqueueEffect(node);
+}
+
+function markEffectCheck(node: EffectNode): void {
+  if (node.state === 'disposed') {
+    return;
+  }
+
+  if (node.state !== 'dirty') {
+    // If an effect writes to a memo dependency while it is running, schedule
+    // a follow-up pass instead of recursively re-entering the same effect.
+    node.state = node.state === 'running' ? 'dirty' : 'check';
+  }
+
+  enqueueEffect(node);
+}
+
+function enqueueEffect(node: EffectNode): void {
+  if (node.queued || node.state === 'disposed') {
+    return;
+  }
+
+  node.queued = true;
+  effectQueue.push(node);
+}
+
+function flushIfNeeded(): void {
+  if (batchDepth === 0 && executionDepth === 0 && !flushing) {
+    flushEffects();
+  }
+}
+
+function flushEffects(): void {
+  if (flushing || batchDepth > 0 || effectQueue.length === 0) {
+    return;
+  }
+
+  flushing = true;
+
+  let firstError: unknown;
+  let updates = 0;
+
+  try {
+    while (effectQueue.length > 0) {
+      updates += 1;
+
+      if (updates > maxUpdateDepth) {
+        firstError ??= new Error('Reactive update depth exceeded.');
+        clearEffectQueue();
+        break;
+      }
+
+      const node = effectQueue.shift();
+
+      if (!node) {
+        continue;
+      }
+
+      node.queued = false;
+
+      try {
+        runEffect(node);
+      } catch (error) {
+        firstError ??= error;
+      }
+    }
+  } finally {
+    flushing = false;
+  }
+
+  if (firstError !== undefined) {
+    throw firstError;
+  }
+}
+
+function clearEffectQueue(): void {
+  while (effectQueue.length > 0) {
+    const node = effectQueue.shift();
+
+    if (node) {
+      node.queued = false;
+    }
+  }
+}
+
+function clearOwnerAfterError(owner: Owner): void {
+  try {
+    clearOwner(owner);
+  } catch {
+    // Preserve the original computation error.
+  }
+}
+
+function disposeOwnerAfterError(owner: Owner): void {
+  try {
+    disposeOwner(owner);
+  } catch {
+    // Preserve the original computation error.
+  }
+}
+
+function isCleanup(value: unknown): value is Cleanup {
+  return typeof value === 'function';
+}
