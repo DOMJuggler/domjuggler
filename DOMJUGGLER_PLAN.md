@@ -860,6 +860,54 @@ Definition of done:
 
 - existing HTML can be enhanced without rerendering full roots, `mount` has owned-root behavior distinct from `enhance`, object-map `classList` preserves unrelated classes, and removed conditional/list regions reliably dispose child owners and cleanups
 
+While implementing this milestone, record short notes — in commit messages, PR descriptions, or this plan — whenever a DOM helper or its tests rely on a specific Milestone 1 reactive contract clause. These notes feed the post-Milestone 2 reactive contract review described below.
+
+## Post-Milestone 2 Reactive Contract Review
+
+This is a planning checkpoint, not a build phase. It sits between Milestone 2 and Milestone 3 so the Milestone 1 reactive contract can be re-examined once a real DOM layer has been built on top of the graph.
+
+Motivation:
+
+- the Milestone 1 contract was drafted by closely modeling SolidJS semantics
+- domjuggler's actual goals are enhancement-first behavior, small islands on static HTML, and many small entry points sharing state through ESM imports
+- those goals may not require the full Solid-grade correctness machinery
+- this review is the deliberate moment to find out, with Milestone 2 as the evidence base
+
+How to run the review:
+
+For each clause listed below, gather two pieces of evidence from the completed Milestone 2 work and answer the questions in order:
+
+1. did Milestone 2 actually rely on this clause? cite a specific DOM helper, a specific test, or a specific user-facing behavior that depends on it
+2. would removing it degrade realistic domjuggler usage? "realistic" means enhancement scripts and small islands, not arbitrary deep reactive graphs
+
+Each clause receives one of three outcomes:
+
+- keep, with rationale recorded in this plan
+- drop, with the plan, code, and tests updated in the same change
+- defer to v2, with a tracking note describing what would force a revisit
+
+Clauses up for review:
+
+- `check` state and the diamond dedup propagation cascade
+- memo equality collapse so equal recomputation does not wake downstream effects
+- memo throws → stay dirty and recompute on the next read
+- error collection across the flush queue (drain-then-rethrow vs. throw-on-first)
+- separate owner finalizer list ordered before child disposal and user cleanups
+- update-depth limit (likely stays — cheap and protective, listed for completeness)
+- function-valued signal setter convention (small, but check whether it pulls its weight)
+
+Deliverables:
+
+- a "kept / dropped / deferred" verdict for each clause, recorded in this plan
+- code, tests, and docs updated to match the kept-clauses set in the same change
+- the plan's reactive contract sections rewritten so they describe the actual v1 behavior rather than the inherited Solid-style starting point
+
+What this section is not:
+
+- it is not a milestone and has no shipping deliverable beyond plan and code consistency
+- it is not committed to cutting anything; "keep all clauses" is a valid outcome with rationale
+- it is not a refactor for size alone; bytes are an input but not the goal
+
 ## Milestone 3: Islands Runtime
 
 Implement:
@@ -958,8 +1006,9 @@ The next working session should build on the completed Milestone 1 core runtime,
 3. Separate `mount()` semantics from `enhance()` by making `mount()` clear owned container children before setup runs.
 4. Implement `when()` and `each()` as anchored region operators with the signatures described above.
 5. Add DOM/browser tests that branch swaps and list removals dispose anchored child owners and cleanups correctly.
-6. Implement the islands runtime `onError` hook and wrap stale async init cleanup in `try` / `catch`.
-7. Expand islands strategy coverage after the DOM layer is no longer placeholder-like.
+6. Run the Post-Milestone 2 Reactive Contract Review before starting on islands work, using the evidence collected during steps 1–5.
+7. Implement the islands runtime `onError` hook and wrap stale async init cleanup in `try` / `catch`.
+8. Expand islands strategy coverage after the DOM layer is no longer placeholder-like.
 
 ## Next Session Checklist
 
@@ -980,9 +1029,10 @@ The implementation order from this point should be:
 
 1. implement reactive `dom`
 2. implement anchored `when()` and keyed `each()`
-3. harden `islands`
-4. add working examples
-5. add publish workflow
+3. run the Post-Milestone 2 Reactive Contract Review checkpoint
+4. harden `islands`
+5. add working examples
+6. add publish workflow
 
 That keeps us moving toward a publishable package instead of drifting into a large design-only prototype.
 
