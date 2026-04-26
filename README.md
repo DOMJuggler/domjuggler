@@ -8,7 +8,8 @@ This repository is publish-oriented and locally validated, but the runtime is st
 
 The current implementation now includes:
 
-- a verified build, typecheck, unit test, browser test, `publint`, and `attw` pass as of April 10, 2026
+- a verified build, typecheck, unit test, browser test, `publint`, and `attw` pass as of April 23, 2026
+- a rechecked `lint`, `typecheck`, and unit test pass as of April 26, 2026
 - `Biome` for unified code style linting and formatting
 - an npm `min-release-age=4` guard in project `.npmrc`
 - a curated public surface for the root and islands entry points

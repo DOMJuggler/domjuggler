@@ -26,18 +26,19 @@ What already exists in the repo:
 - public source entry points under `src/core`, `src/dom`, and `src/islands`
 - starter docs under `docs/`
 - starter examples under `examples/`
+- `AGENTS.md` with short contributor and coding-agent guidance
 - lightweight unit and browser coverage for exports, basic cleanup scoping, and islands lifecycle smoke cases
 - generated `dist/` output verified against the manual export map
 
 Important state note:
 
 - the repo was re-verified locally on April 23, 2026 with `npm run build`, `npm run typecheck`, `npm run test`, `npm run test:browser`, `npm run lint:package`, and `npm run lint:types`
-- `npm run lint` currently fails on a small Biome formatting issue in `src/islands/runtime.ts`, so the docs should not currently describe the full check suite as green
+- `npm run lint`, `npm run typecheck`, and `npm test` were rechecked on April 26, 2026 and pass
 - most runtime modules are intentionally placeholders or thin starter implementations
 - the main missing work is the actual fine-grained reactive graph and the DOM runtime built on top of it
 - `enhance` now establishes a disposable root cleanup scope, and the islands runtime now has basic cancel/retry guards, but neither change alters the fact that the core reactivity is still the main unfinished layer
 
-### Review update: April 23, 2026
+### Planning update: April 26, 2026
 
 The latest code review produced these concrete planning notes:
 
@@ -46,8 +47,10 @@ The latest code review produced these concrete planning notes:
 - scheduled island hydration still needs an `onError` or equivalent catch path so background failures do not escape as unhandled promise rejections
 - `prop()` needs a more practical DOM-facing type shape before the reactive DOM layer is expanded
 - README and plan-adjacent status notes need to stay aligned with the actual check results and current milestone state
+- core runtime policies for memo equality, re-entrancy, and effect errors should be treated as Milestone 1 inputs, not left to incidental implementation choices
+- DOM API contracts for `mount`, `when`, `each`, `classList`, and first-write text behavior should be decided before examples depend on the current placeholders
 - the stabilization items above are small enough to be folded into the first Milestone 1 implementation PR rather than treated as a separate phase
-- the graph design notes are a target, not a docs-first gate; code and focused tests should be allowed to refine the final internal shape
+- the graph design notes are a target, but the policy decisions below are now the initial contract for implementation and tests
 
 ## Product Definition
 
@@ -246,6 +249,7 @@ domjuggler/
     architecture.md
     api.md
     islands.md
+  AGENTS.md
   package.json
   tsconfig.json
   tsconfig.build.json
@@ -299,6 +303,14 @@ effect(() => {
 })
 ```
 
+Naming and public shape:
+
+- v1 intentionally uses short primitive names: `signal`, `memo`, `effect`, `root`, `batch`, and `untrack`
+- do not rename these to Solid-style `createSignal` / `createEffect` forms unless the public API is deliberately revisited
+- `Setter<T>` returns the updated value, matching the current public type shape
+- v1 should not expose custom equality options for `signal()` or `memo()`; both use `Object.is`
+- function-valued signals use the Solid-style setter convention: `setValue(() => nextFn)`
+
 Design rules:
 
 - reads register dependencies automatically
@@ -321,9 +333,11 @@ Additional rules:
 - `batch()` flushes synchronously when the outermost batch exits
 - signal writes outside `batch()` flush pending downstream effects synchronously before the setter returns
 - `signal` equality uses `Object.is`, so setting the same value is a no-op
+- memo recomputation compares the next value with the previous cached value using `Object.is`
+- when a recomputed memo is equal to its previous value, downstream `check` subscribers should not recompute solely because of that memo
 - memo recomputation must collapse diamond dependencies so each memo recomputes at most once per flush
 - circular reactive updates are user error; the runtime should guard direct re-entrant execution and fail loudly
-- function-valued signals use the Solid-style setter convention: `setValue(() => nextFn)`
+- custom equality functions are out of scope for v1; revisit only if real examples need them
 
 ### Internal graph design
 
@@ -339,6 +353,7 @@ Core graph rules:
 - node state should distinguish at least `clean`, `check`, `dirty`, `running`, and `disposed`
 - signal writes mark downstream memos and effects dirty synchronously
 - memos do not eagerly recompute on write; they transition to dirty and pull lazily on next read
+- when a dirty or `check` memo recomputes, equal output must not wake downstream effects
 - effects are the only nodes that enter the synchronous flush queue
 - the synchronous flush queue must deduplicate scheduled effects so a downstream effect runs at most once per flush
 - circular self-triggered execution should throw instead of silently recursing
@@ -386,6 +401,25 @@ Re-entrancy and execution context notes:
 - use a global active-computation / owner stack for dependency collection and owner context
 - use a per-node `running` flag for direct re-entrant execution and cycle detection
 - keep those responsibilities separate so nested effects and nested owners remain easy to reason about
+- direct re-entrant execution of the same memo or effect while it is already `running` must throw immediately
+- an effect that writes to a signal it also reads should be queued for a later pass in the same outer flush, not recursively executed in place
+- self-triggering effects are allowed only if they settle; the outer flush should keep an internal update-depth counter and throw after a fixed limit
+- the depth limit is an internal safety circuit, not a public scheduling API
+
+### Core error policy
+
+Do not add Solid-style owner error boundaries in v1.
+
+Initial v1 behavior:
+
+- errors thrown during `effect()` creation bubble out of `effect()`
+- an effect whose initial run throws is disposed before the error propagates, so the graph never keeps a half-initialized effect
+- errors thrown by effects during a flush are collected while the queue drains, including effects scheduled during that drain, up to the update-depth limit
+- after the flush queue stops draining, the first collected error is rethrown
+- an effect whose callback throws is disposed after clearing partial subscriptions, disposing owned children, and running any cleanups registered before the throw
+- errors thrown by memo computation bubble to the reader
+- when a memo throws, its previous cached value is not replaced and the memo remains dirty so a later read can retry
+- cleanup errors bubble from explicit dispose calls; cleanup errors produced by effect reruns are treated as effect execution errors
 
 ## `dom`
 
@@ -401,8 +435,8 @@ Primary APIs:
 - `classList(node, value)`
 - `style(node, value)`
 - `on(node, type, handler, options?)`
-- `when(condition, render, fallback?)`
-- `each(list, key, render)`
+- `when(parent, condition, render, fallback?, options?)`
+- `each(parent, list, key, render, options?)`
 
 Example:
 
@@ -430,6 +464,7 @@ Treat these as distinct concepts even if the early implementation shares interna
 - `mount` should clear existing container children synchronously before `setup` runs
 - `enhance` must never clear or replace a container implicitly; it only mutates nodes the setup targets directly
 - both APIs still create a disposable root scope and should share ownership internals where possible
+- the current `mount` alias is only a scaffold; do not write examples that depend on alias behavior as the intended API
 
 ### DOM update strategy
 
@@ -441,6 +476,37 @@ When the reactive DOM layer is implemented:
 - conditionals and lists should update within an existing enhancement scope rather than returning inert arrays
 - static values should remain one-shot writes and avoid effect allocation
 - dynamic list and conditional regions should dispose child owners when DOM leaves the anchored region
+
+### DOM API decisions for v1
+
+Anchored regions:
+
+- `when()` and `each()` are DOM operators, not value-returning helpers
+- both helpers should take an explicit parent node and insert paired comment anchors into that parent
+- both helpers return a cleanup function for the owned region
+- `options.before` may specify the child node before which the region is inserted; otherwise append to the parent
+- render callbacks return `Node`, `DocumentFragment`, or a readonly array of `Node`
+- do not use owner-context lookup or an implicit current parent in v1
+
+`classList()` semantics:
+
+- object-map input is the primary enhancement-first shape and should patch only the named classes using `classList.toggle`
+- object-map input must preserve SSR, user-authored, and third-party classes that are not keys in the map
+- string and array input are explicit full-class replacement conveniences for runtime-owned nodes
+- docs and examples should prefer object-map input when enhancing existing HTML
+
+`text()` semantics:
+
+- calling `text(node, value)` is an explicit binding and performs an initial write
+- this may replace SSR-rendered text for that targeted node; this is acceptable in v1
+- preserving existing HTML means `enhance()` does not clear or rerender roots by default, not that every targeted binding skips its first write
+- do not add a `trustInitial` or "skip first paint" option in v1 unless real examples show it is necessary
+
+Other DOM API choices:
+
+- no ref or element-binding helper in v1; query elements inside `enhance(root, setup)` with normal DOM APIs
+- `prop()` should accept real DOM elements naturally, including indexed IDL properties such as `HTMLInputElement['value']`
+- static DOM helper values stay one-shot writes; only accessor values allocate effects
 
 Initial `each` reconciliation strategy:
 
@@ -472,7 +538,7 @@ export function init(el: Element, props: unknown): void | (() => void)
 Runtime option addition planned before Milestone 3 implementation:
 
 ```ts
-onError?: (error: unknown, element: Element, name: string) => void
+onError?: (error: unknown, element: Element, name: string | null) => void
 ```
 
 Supported activation strategies in v1:
@@ -508,9 +574,22 @@ Lifecycle rules:
 - `load` strategy scheduling must be cancelable
 - failed hydration attempts must not poison future retries
 - explicit scan cleanup or `destroy()` must dispose active cleanup if hydration already completed
+- token guards around async hydration are a runtime guarantee: stale async results must not initialize disposed islands, and stale returned cleanups must run promptly
+- `scan(root)` is both discovery and ownership; the cleanup returned by a scan disposes the elements that scan discovered
+- overlapping scans may therefore have overlapping ownership, and either returned cleanup may dispose a shared discovered island
+- repeated scans still must not double-initialize an already hydrated or pending island
 - direct `hydrate()` calls may reject on failure
 - scheduled background hydration should flow through `onError`, defaulting to `console.error`
 - `onError` should receive the thrown value, host element, and resolved island name when available
+
+Error policy:
+
+- direct `hydrate(element)` is caller-owned and should reject or throw directly without invoking `onError`
+- `start()` and `scan()` scheduled paths should report per-island background failures through `onError`
+- background failures include rejected `resolve()`, thrown or rejected `init()`, thrown `getName()`, thrown `getProps()`, thrown `getStrategy()`, thrown `getMediaQuery()`, and cleanup thrown while disposing a stale async init result
+- selector/root collection errors may bubble from `scan()` because they are configuration errors, not per-island hydration failures
+- cleanup errors from caller-invoked scan cleanup or `destroy()` bubble to the caller in v1
+- `onError` runs in the same synchronous turn or promise continuation that observes the error; the runtime should not add an extra reporting delay
 
 ## Shared State Model
 
@@ -553,6 +632,10 @@ Use these as scope guardrails for v1, not as hard release blockers until the bui
 - `core` should aim to stay under roughly `2 KB` gzipped
 - `dom` should aim to stay under roughly `3 KB` gzipped
 - `islands` should aim to stay under roughly `2 KB` gzipped
+
+These targets are advisory until a size-check script exists. Do not describe
+`check:ci` as enforcing package size. If size becomes a release gate, add a
+dedicated size script and wire it into `check:ci` in the same PR.
 
 Performance focus areas:
 
@@ -613,8 +696,10 @@ Use `vitest` for:
 - conditional and list region disposal behavior
 - island runtime logic
 - equality no-op writes
+- memo equality deduplication through diamond graphs
 - `untrack()` subscription suppression
 - circular update detection
+- effect and memo error behavior
 - nested owner disposal and cleanup ordering
 
 ### Browser tests
@@ -743,7 +828,7 @@ Status:
 
 Definition of done:
 
-- tests cover signal dependency tracking, nested effects, memo caching, diamond dependencies, equality no-ops, `untrack`, circular-update failure, disposal, and batched writes
+- tests cover signal dependency tracking, nested effects, memo caching, diamond dependencies, memo equality deduplication, equality no-ops, `untrack`, circular-update failure, effect and memo error behavior, disposal, and batched writes
 
 ## Milestone 2: DOM Bindings
 
@@ -763,7 +848,7 @@ Status:
 
 Definition of done:
 
-- existing HTML can be enhanced without rerendering full roots, `mount` has a documented owned-root behavior distinct from `enhance`, and removed conditional/list regions reliably dispose child owners and cleanups
+- existing HTML can be enhanced without rerendering full roots, `mount` has owned-root behavior distinct from `enhance`, object-map `classList` preserves unrelated classes, and removed conditional/list regions reliably dispose child owners and cleanups
 
 ## Milestone 3: Islands Runtime
 
@@ -783,7 +868,7 @@ Status:
 
 Definition of done:
 
-- multiple islands can initialize independently on one static page, dispose/retry behavior is covered by tests, and `visible` plus `media` strategies have browser coverage
+- multiple islands can initialize independently on one static page, dispose/retry/error-reporting behavior is covered by tests, and `visible` plus `media` strategies have browser coverage
 
 ## Milestone 4: Examples and Shared State
 
@@ -858,20 +943,20 @@ Mitigation:
 
 The next working session should focus on turning the scaffold into a real runtime, in this order:
 
-1. Start Milestone 1 directly, folding the small stabilization items into the opening work: fix the Biome formatting drift, update stale status wording in docs, and add an `onError` or equivalent catch path for scheduled island hydration.
-2. Keep the graph and owner design notes lightweight: lock only the invariants that the implementation immediately needs, then validate or adjust them through code and focused tests.
+1. Start Milestone 1 with the core policies above as the initial implementation contract, especially memo equality, effect errors, and re-entrancy handling.
+2. Keep the graph and owner design notes lightweight beyond those policies: lock only the invariants that the implementation immediately needs, then validate or adjust them through code and focused tests.
 3. Implement `src/internal/owner.ts` and `src/internal/graph.ts` as the real runtime foundation.
 4. Rebuild `signal`, `memo`, `effect`, `batch`, `root`, and `untrack` on top of those internals, with owner-linked disposal as a first-class requirement.
 5. Decide and encode the execution model while writing the graph: global active-computation / owner stack for tracking context, and per-node `running` guards for direct re-entrancy.
 6. Add focused unit coverage for dependency tracking, equality no-ops, nested effects, cleanup order, `untrack`, diamond dependencies, batched writes, and root-owned effect disposal.
-7. Rewrite DOM helpers to subscribe to signals, fix the `prop()` type shape for real DOM elements, separate `mount()` semantics from `enhance()`, and move `when()` / `each()` toward anchored updates.
+7. Rewrite DOM helpers to subscribe to signals, fix the `prop()` type shape for real DOM elements, separate `mount()` semantics from `enhance()`, and implement `when()` / `each()` as anchored region operators with the signatures described above.
 8. Expand islands strategy coverage after the core and DOM layers are no longer placeholders.
 
 ## Next Session Checklist
 
 Use this checklist when resuming work:
 
-- fold the outstanding Biome formatting issue, stale status wording, and scheduled-hydration error handling into the opening Milestone 1 work
+- treat the memo equality, effect error, and re-entrancy policies in this plan as the starting contract for Milestone 1
 - lock down only the concrete `SignalNode` / `MemoNode` / `EffectNode` shape and node state transitions that the first implementation actually needs
 - implement dependency tracking internals in `src/internal/graph.ts`
 - implement owner and cleanup handling in `src/internal/owner.ts`
@@ -882,7 +967,8 @@ Use this checklist when resuming work:
 - widen `prop()` typing so real DOM elements like `HTMLInputElement` are accepted naturally
 - implement paired-comment anchored DOM behavior for `when` and keyed `each`
 - add tests that branch swaps and list removals dispose anchored child owners correctly
-- define the islands runtime error hook before expanding strategy-specific behavior
+- implement the islands runtime error hook before expanding strategy-specific behavior
+- wrap stale async init cleanup in `try` / `catch` and route failures through the scheduled-hydration `onError` path
 
 ## Practical Build Order
 
