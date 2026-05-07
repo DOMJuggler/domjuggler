@@ -3,7 +3,7 @@ export { attr } from './attr.js';
 export type { ClassListValue } from './class-list.js';
 export { classList } from './class-list.js';
 export { each } from './each.js';
-export type { DomSetup } from './enhance.js';
+export type { DomSetup, VoidDomSetup } from './enhance.js';
 export { enhance } from './enhance.js';
 export { mount } from './mount.js';
 export { on } from './on.js';

@@ -24,21 +24,22 @@ What already exists in the repo:
 - `vitest.config.ts` with separate unit and browser projects
 - `biome.json` with unified formatting and linting rules
 - public source entry points under `src/core`, `src/dom`, and `src/islands`
-- starter docs under `docs/`
-- starter examples under `examples/`
+- split learning docs under `docs/`
+- example READMEs under `examples/`
 - `AGENTS.md` with short contributor and coding-agent guidance
 - lightweight unit and browser coverage for exports, core reactivity, cleanup ownership, and islands lifecycle smoke cases
 - generated `dist/` output verified against the manual export map
 
 Important state note:
 
-- the repo was re-verified locally on April 23, 2026 with `npm run build`, `npm run typecheck`, `npm run test`, `npm run test:browser`, `npm run lint:package`, and `npm run lint:types`
-- `npm run lint`, `npm run typecheck`, and `npm test` were rechecked on April 26, 2026 and pass
-- `npm run build` followed by `npm run check:ci` was rechecked on April 26, 2026 and passes after the Milestone 1 core implementation
+- the repo was re-verified locally on May 7, 2026 with `npm run check:ci`
 - the core runtime is now backed by `src/internal/graph.ts` and `src/internal/owner.ts`
 - `signal`, `memo`, `effect`, `batch`, `root`, `onCleanup`, and `untrack` now have real dependency tracking, lazy memo caching, effect reruns, batching, owner disposal, and untracked reads
-- the main missing runtime work is now the reactive DOM layer built on top of the core graph
-- `enhance` establishes a disposable root cleanup scope, and the islands runtime has basic cancel/retry guards, but DOM bindings and islands error handling are still incomplete
+- `text`, `attr`, `prop`, `classList`, and `style` now subscribe through effects when passed accessor values and return cleanup functions
+- `on` now returns event-listener cleanup and registers it with the current owner scope when present
+- `mount` now clears existing children before setup and creates an owned disposable root scope
+- the main missing runtime work is now anchored conditional/list DOM operators and islands error handling
+- `enhance` establishes a disposable root cleanup scope, and the islands runtime has basic cancel/retry guards, but DOM region helpers and islands error handling are still incomplete
 
 ### Planning update: April 26, 2026
 
@@ -47,7 +48,7 @@ The latest code review produced these concrete planning notes, which were folded
 - the package surface and build/publish setup are in good shape, and the build, tests, `publint`, and `attw` checks are still healthy
 - the earlier `root()` and `effect()` scaffolds did not yet provide real owner-linked disposal, so effect-owned cleanup needed to become owned by a surrounding root
 - scheduled island hydration still needs an `onError` or equivalent catch path so background failures do not escape as unhandled promise rejections
-- `prop()` needs a more practical DOM-facing type shape before the reactive DOM layer is expanded
+- `prop()` needed a more practical DOM-facing type shape before the reactive DOM layer was expanded
 - README and plan-adjacent status notes need to stay aligned with the actual check results and current milestone state
 - core runtime policies for memo equality, re-entrancy, and effect errors should be treated as Milestone 1 inputs, not left to incidental implementation choices
 - DOM API contracts for `mount`, `when`, `each`, `classList`, and first-write text behavior should be decided before examples depend on the current placeholders
@@ -272,8 +273,6 @@ The current scaffold is aligned with the intended package boundary:
 
 The current scaffold is intentionally incomplete in these ways:
 
-- DOM helpers still mostly perform one-shot updates instead of reactive subscriptions, even though `enhance` creates a disposable scope
-- `mount` is still an alias of `enhance` and does not yet implement owned-root clearing behavior
 - `when` and `each` are still one-shot return-value helpers, not anchored DOM region operators
 - islands runtime now covers basic scheduling cancellation, explicit disposal, and retry-after-failure behavior, but it still needs clearer error handling and broader integration tests
 
@@ -466,24 +465,28 @@ Design rules:
 
 ### `enhance` vs `mount`
 
-Treat these as distinct concepts even if the early implementation shares internals:
+Treat these as distinct concepts:
 
 - `enhance(root, setup)` preserves existing server-rendered DOM and attaches behavior to it
 - `mount(root, setup)` is reserved for roots that the client runtime owns
 - `mount` should clear existing container children synchronously before `setup` runs
 - `enhance` must never clear or replace a container implicitly; it only mutates nodes the setup targets directly
 - both APIs still create a disposable root scope and should share ownership internals where possible
-- the current `mount` alias is only a scaffold; do not write examples that depend on alias behavior as the intended API
 
 ### DOM update strategy
 
-When the reactive DOM layer is implemented:
+Current simple DOM binding behavior:
 
 - `text`, `attr`, `prop`, `classList`, and `style` should wrap dynamic accessors in effects
+- static values should remain one-shot writes and avoid effect allocation
+- DOM write helpers should return cleanup functions; static values return a no-op cleanup
+- class and style helpers should patch controlled names without removing unrelated existing DOM state
+
+Remaining DOM region work:
+
 - `when` should use paired comment anchors to own a precise DOM region for branch swaps
 - `each` should use the same anchored region model plus keyed reconciliation with DOM moves where possible
 - conditionals and lists should update within an existing enhancement scope rather than returning inert arrays
-- static values should remain one-shot writes and avoid effect allocation
 - dynamic list and conditional regions should dispose child owners when DOM leaves the anchored region
 
 ### DOM API decisions for v1
@@ -499,14 +502,15 @@ Anchored regions:
 
 `classList()` semantics:
 
-- object-map input is the primary enhancement-first shape and should patch only the named classes using `classList.toggle`
-- object-map input must preserve SSR, user-authored, and third-party classes that are not keys in the map
-- string and array input are explicit full-class replacement conveniences for runtime-owned nodes
-- docs and examples should prefer object-map input when enhancing existing HTML
+- all input shapes patch only controlled class names using `classList.toggle`
+- object-map input is the primary boolean-state shape
+- string and array input control their listed classes and preserve unrelated SSR, user-authored, and third-party classes
+- full class replacement is not part of `classList()`; set `element.className` directly when taking full ownership of a node's classes
 
 `text()` semantics:
 
 - calling `text(node, value)` is an explicit binding and performs an initial write
+- `text()` owns the target node's text content and replaces child nodes with text
 - this may replace SSR-rendered text for that targeted node; this is acceptable in v1
 - preserving existing HTML means `enhance()` does not clear or rerender roots by default, not that every targeted binding skips its first write
 - do not add a `trustInitial` or "skip first paint" option in v1 unless real examples show it is necessary
@@ -515,6 +519,8 @@ Other DOM API choices:
 
 - no ref or element-binding helper in v1; query elements inside `enhance(root, setup)` with normal DOM APIs
 - `prop()` should accept real DOM elements naturally, including indexed IDL properties such as `HTMLInputElement['value']`
+- `style()` patches controlled declarations for both object values and CSS declaration strings; full `cssText` replacement is direct DOM work
+- style object keys may be camelCase, kebab-case, or CSS custom properties
 - static DOM helper values stay one-shot writes; only accessor values allocate effects
 
 Initial `each` reconciliation strategy:
@@ -674,6 +680,7 @@ Current package scripts:
 - `lint:fix`
 - `typecheck`
 - `test`
+- `test:unit`
 - `test:watch`
 - `test:browser`
 - `lint:package`
@@ -710,6 +717,7 @@ Use `vitest` for:
 - circular update detection
 - effect and memo error behavior
 - nested owner disposal and cleanup ordering
+- leak-oriented lifecycle tests once the DOM/islands tool surface is ready, covering repeated create/update/dispose cycles for bindings, `enhance`, `mount`, anchored `when`/`each`, and islands scans
 
 ### Browser tests
 
@@ -722,6 +730,7 @@ Use Vitest Browser Mode for a few high-value smoke tests:
 - `matchMedia` strategy
 - DOM enhancement in a real browser environment
 - default islands error reporting and custom `onError` override behavior
+- browser-level memory leak checks when the runtime surface is complete enough to test realistic lifecycles; these should stress all supported cleanup paths rather than only happy-path rendering
 
 ## Benchmarking Strategy
 
@@ -854,7 +863,11 @@ Implement:
 Status:
 
 - API surface scaffolded
-- `enhance` now creates a disposable scope, but bindings are still one-shot rather than reactive
+- `enhance` now creates a disposable scope
+- `text`, `attr`, `prop`, `classList`, and `style` now subscribe through effects for accessor values, return cleanup functions, and keep static values as one-shot writes
+- `on` now auto-registers event-listener cleanup with owner scopes while still returning cleanup for standalone use
+- `mount` now clears existing children before setup and owns the container contents
+- `when` and `each` still need their planned DOM operator behavior
 
 Definition of done:
 
@@ -935,14 +948,27 @@ Implement:
 - `examples/enhance-basic` with reactive bindings attached to existing HTML
 - `examples/islands-basic` with static HTML and island activation attributes
 - `examples/multi-entry-shared-state` with two separate entry points importing one shared signal module
+- docs that are simple enough to learn from and structured enough to generate reference documentation later:
+  - `docs/README.md` as the docs home and learning path
+  - `docs/getting-started.md` as the first user tutorial
+  - `docs/core.md` as the core reactivity guide
+  - `docs/dom.md` as the DOM helper guide
+  - `docs/api.md` as the public API snapshot
+  - `docs/recipes.md` as task-oriented examples
+  - `docs/lifecycle-and-cleanup.md` as the practical cleanup and memory-leak prevention guide
+  - `docs/architecture.md` as the package-boundary and design-rule guide
+  - `docs/islands.md` as the island runtime guide
+  - `docs/technical-tutorial.md` as the short technical reading path
+  - `docs/technical-deep-dive.md` as the deeper implementation walkthrough
 
 Status:
 
-- not started
+- initial split docs are in place, but they must keep evolving with each public behavior change
 
 Definition of done:
 
 - all three examples run, and the shared-state example reflects updates across entry points
+- docs are organized by reader intent, avoid stale planned-vs-real claims, include cleanup guidance for every lifecycle API, cover all current public APIs with examples, and can serve as source material for generated docs or a documentation site
 
 ## Milestone 5: Hardening
 
@@ -952,6 +978,7 @@ Implement:
 - clearer runtime warnings
 - package validation scripts
 - browser smoke tests
+- memory leak testing for all ready lifecycle surfaces, including repeated binding cleanup, enhancement disposal, mount replacement, anchored region removal, island cancellation, retry, destroy, and stale async cleanup
 - benchmark coverage
 
 Status:
@@ -961,6 +988,7 @@ Status:
 Definition of done:
 
 - release candidate package passes build, tests, `publint`, and `attw`
+- leak-focused tests or documented manual leak-check procedures cover every public lifecycle path that exists by release-candidate time
 
 ## Risks and Mitigations
 
@@ -1001,23 +1029,17 @@ Mitigation:
 
 The next working session should build on the completed Milestone 1 core runtime, in this order:
 
-1. Rewrite `text`, `attr`, `prop`, `classList`, and `style` so accessor values subscribe through effects while static values remain one-shot writes.
-2. Fix the `prop()` type shape so real DOM elements like `HTMLInputElement` are accepted naturally.
-3. Separate `mount()` semantics from `enhance()` by making `mount()` clear owned container children before setup runs.
-4. Implement `when()` and `each()` as anchored region operators with the signatures described above.
-5. Add DOM/browser tests that branch swaps and list removals dispose anchored child owners and cleanups correctly.
-6. Run the Post-Milestone 2 Reactive Contract Review before starting on islands work, using the evidence collected during steps 1–5.
-7. Implement the islands runtime `onError` hook and wrap stale async init cleanup in `try` / `catch`.
-8. Expand islands strategy coverage after the DOM layer is no longer placeholder-like.
+1. Implement `when()` and `each()` as anchored region operators with the signatures described above.
+2. Add DOM/browser tests that branch swaps and list removals dispose anchored child owners and cleanups correctly.
+3. Run the Post-Milestone 2 Reactive Contract Review before starting on islands work, using the evidence collected during DOM binding and region work.
+4. Implement the islands runtime `onError` hook and wrap stale async init cleanup in `try` / `catch`.
+5. Expand islands strategy coverage after anchored DOM region work lands.
 
 ## Next Session Checklist
 
 Use this checklist when resuming work:
 
 - preserve the Milestone 1 graph and owner semantics unless a failing test or documented plan update justifies changing them
-- rework `text`, `attr`, `prop`, `classList`, and `style` to react to accessors
-- widen `prop()` typing so real DOM elements like `HTMLInputElement` are accepted naturally
-- implement `mount()` as an owned-root setup that clears children before setup runs
 - implement paired-comment anchored DOM behavior for `when` and keyed `each`
 - add tests that branch swaps and list removals dispose anchored child owners correctly
 - implement the islands runtime error hook before expanding strategy-specific behavior
@@ -1027,12 +1049,11 @@ Use this checklist when resuming work:
 
 The implementation order from this point should be:
 
-1. implement reactive `dom`
-2. implement anchored `when()` and keyed `each()`
-3. run the Post-Milestone 2 Reactive Contract Review checkpoint
-4. harden `islands`
-5. add working examples
-6. add publish workflow
+1. implement anchored `when()` and keyed `each()`
+2. run the Post-Milestone 2 Reactive Contract Review checkpoint
+3. harden `islands`
+4. add working examples and polish docs into a learnable/reference-ready set
+5. add publish workflow
 
 That keeps us moving toward a publishable package instead of drifting into a large design-only prototype.
 
@@ -1045,7 +1066,7 @@ This is a good stop point for now because:
 - the public entry points are established
 - the remaining work is implementation-heavy rather than architecture-heavy
 
-When work resumes, the reactive DOM layer should be the very next priority. The core graph now exists, so the next useful pressure test is making DOM bindings subscribe to it without violating the enhancement-first API.
+When work resumes, anchored `when()` and keyed `each()` should be the very next priority. The simple DOM bindings and owned `mount()` path now exercise the core graph, so the next useful pressure test is DOM region ownership and disposal.
 
 ## Research Notes
 

@@ -74,6 +74,63 @@ test('start cleanup disposes hydrated islands', async () => {
   expect(cleanupCalls).toBe(1);
 });
 
+test('runtime destroy disposes hydrated islands and is idempotent', async () => {
+  document.body.innerHTML = '<div data-island="demo"></div>';
+
+  let cleanupCalls = 0;
+
+  const runtime = createIslandRuntime({
+    resolve: async () => ({
+      init() {
+        return () => {
+          cleanupCalls += 1;
+        };
+      },
+    }),
+  });
+
+  runtime.start(document);
+
+  await nextTask();
+
+  runtime.destroy();
+  runtime.destroy();
+
+  expect(cleanupCalls).toBe(1);
+});
+
+test('multiple islands hydrate and clean up independently', async () => {
+  document.body.innerHTML = `
+    <div data-island="counter"></div>
+    <div data-island="toggle"></div>
+  `;
+
+  const initCalls: string[] = [];
+  const cleanupCalls: string[] = [];
+
+  const runtime = createIslandRuntime({
+    resolve: async (name) => ({
+      init() {
+        initCalls.push(name);
+
+        return () => {
+          cleanupCalls.push(name);
+        };
+      },
+    }),
+  });
+
+  const cleanup = runtime.start(document);
+
+  await nextTask();
+
+  expect(initCalls.sort()).toEqual(['counter', 'toggle']);
+
+  cleanup();
+
+  expect(cleanupCalls.sort()).toEqual(['counter', 'toggle']);
+});
+
 test('hydrate can retry after a failed module load', async () => {
   document.body.innerHTML = '<div data-island="demo"></div>';
 

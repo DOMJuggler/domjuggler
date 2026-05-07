@@ -14,8 +14,9 @@ Use it to avoid the most common mistakes:
 This file is intentionally brief. For deeper context, also read:
 
 1. [DOMJUGGLER_PLAN.md](./DOMJUGGLER_PLAN.md)
-2. [docs/technical-tutorial.md](./docs/technical-tutorial.md)
-3. [README.md](./README.md)
+2. [docs/README.md](./docs/README.md)
+3. [docs/technical-tutorial.md](./docs/technical-tutorial.md)
+4. [README.md](./README.md)
 
 ## Project Shape
 
@@ -55,18 +56,17 @@ Be precise about what works today versus what is planned.
 - `onCleanup()` and `runCleanups()`
 - `root()` as an owner-linked disposable cleanup boundary
 - `enhance()` as a disposable setup scope
-- `on()` returning event-listener cleanup
+- `mount()` as an owned-root setup scope that clears existing children before setup
+- `on()` returning event-listener cleanup and registering it with the current owner scope when present
+- reactive `text()`, `attr()`, `prop()`, `classList()`, and `style()` bindings for accessor values, with returned cleanup functions and static values kept as one-shot writes
 - islands scanning, scheduling, hydration guards, explicit disposal, and retry-after-failure
-- one-shot DOM write helpers as utilities
 
 ### Still scaffolded or partial
 
-- `text()`, `attr()`, `prop()`, `classList()`, and `style()` resolve accessors once only
 - `when()` and `each()` are still one-shot helpers, not anchored DOM operators
-- `mount()` is currently an alias of `enhance()`
 - islands `onError` is planned but not implemented yet
 
-Do not describe signal-driven DOM reactivity as finished yet. The core graph exists, but the DOM helper layer has not been rebuilt on top of it.
+Do not describe anchored conditional/list reactivity as finished yet. The simple DOM binding layer now uses the core graph, but the DOM region helpers have not been rebuilt on top of it.
 
 ## Architecture Guardrails
 
@@ -77,17 +77,15 @@ Keep these boundaries intact unless there is an explicit architectural decision 
 - `islands` should remain host-agnostic
 - avoid VDOM patterns, JSX requirements, compiler requirements, and framework-style component abstractions in v1
 - preserve existing HTML by default in `enhance()`
-- keep `mount()` conceptually separate from `enhance()`, even though the current implementation still shares internals
+- keep `mount()` conceptually and behaviorally separate from `enhance()`
 
 ## Implementation Priorities
 
 Follow this order unless a task explicitly says otherwise:
 
-1. Make DOM bindings reactive
-2. Implement `mount()` as owned-root setup distinct from `enhance()`
-3. Implement anchored `when()` and keyed `each()`
-4. Harden islands error handling and strategy coverage
-5. Expand examples and docs
+1. Implement anchored `when()` and keyed `each()`
+2. Harden islands error handling and strategy coverage
+3. Expand examples and docs
 
 When in doubt, prefer correctness of:
 
@@ -115,16 +113,18 @@ Do not improvise a different reactive model without updating the plan first.
 When writing docs, examples, or explanations:
 
 - clearly separate "works today" from "planned"
-- do not present signal-driven DOM reactivity as finished
+- do not present anchored `when()` / `each()` reactivity as finished
 - keep static-site integration examples host-level and generic
 - do not imply host-specific runtime helpers are part of this package
+- keep the split docs learning path current when public behavior changes
 
 ## Testing Expectations
 
 If you change a relevant area, prefer running the matching checks:
 
-- `npm run test` for core/public-surface changes
+- `npm run test:unit` for focused core/public-surface changes
 - `npm run test:browser` for DOM or islands behavior
+- `npm test` for the full unit + browser test suite
 - `npm run typecheck` for public API or typing changes
 - `npm run lint` for repo-wide formatting/lint validation
 

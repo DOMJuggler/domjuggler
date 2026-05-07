@@ -1,48 +1,248 @@
 # Islands
 
-The `islands` entry point is intentionally host-agnostic.
+The `islands` entry point discovers static HTML markers and activates matching
+modules later. It is host-agnostic: any static-site generator or server can emit
+the required attributes.
 
-Public surface:
+For island disposal and general lifecycle guidance, see
+[Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
+
+## Public Surface
+
+```js
+import { createIslandRuntime } from "domjuggler/islands";
+```
+
+Public exports:
 
 - `createIslandRuntime`
-- islands runtime types
+- `IslandActivationStrategy`
+- `IslandInit`
+- `IslandModule`
+- `IslandRuntime`
+- `IslandRuntimeOptions`
 
-Internal helpers such as prop parsing, DOM scanning, and hydration scheduling stay private.
+Internal helpers such as prop parsing, DOM scanning, and hydration scheduling
+stay private.
 
-The expected host contract is simple HTML markup with:
+## Markup Contract
 
-- an island name
-- an activation strategy
-- optional serialized props
-
-Example:
+Default markup:
 
 ```html
 <div
-  data-island="accordion"
+  data-island="counter"
   data-client="visible"
-  data-props='{"open":0}'
+  data-props='{"start":10}'
 ></div>
 ```
 
-The site generator or host application owns that markup contract. `domjuggler` only provides the browser runtime.
+Default attributes:
 
-Supported activation strategies:
+- `data-island`: module name
+- `data-client`: activation strategy
+- `data-props`: JSON props
+- `data-media`: media query for `media` strategy
 
-- `load`
-- `idle`
-- `visible`
-- `media`
+Only `data-island` is required. If `data-client` is missing, the runtime uses
+`load`.
 
-Current lifecycle guarantees:
+## Runtime Bootstrap
 
-- repeated scans should not double-init an already hydrated island
-- canceling a scheduled `load` hydration prevents that queued work from running
+```js
+import { createIslandRuntime } from "domjuggler/islands";
+
+const runtime = createIslandRuntime({
+  resolve: (name) => import(`/islands/${name}.js`),
+});
+
+const cleanup = runtime.start(document);
+```
+
+`resolve(name, element)` loads the island module. It can use any module loading
+strategy your host supports.
+
+## Island Module
+
+```js
+import { signal } from "domjuggler/core";
+import { mount, on, text } from "domjuggler/dom";
+
+export function init(element, props) {
+  const [count, setCount] = signal(props.start ?? 0);
+
+  return mount(element, (root) => {
+    root.innerHTML = `<button type="button">Count: <span></span></button>`;
+
+    const button = root.querySelector("button");
+    const label = root.querySelector("span");
+
+    if (!button || !label) {
+      return;
+    }
+
+    text(label, count);
+    on(button, "click", () => setCount((value) => value + 1));
+  });
+}
+```
+
+The cleanup returned from `init()` is owned by the island runtime. Returning the
+cleanup from `mount()` or `enhance()` is the usual pattern.
+
+## Accepted Module Shapes
+
+The runtime accepts:
+
+```js
+export function init(element, props) {}
+```
+
+```js
+export default function init(element, props) {}
+```
+
+```js
+export default {
+  init(element, props) {},
+};
+```
+
+## Activation Strategies
+
+Supported values:
+
+- `load`: activate after a queued task
+- `idle`: activate through `requestIdleCallback` or a timeout fallback
+- `visible`: activate when `IntersectionObserver` reports visibility
+- `media`: activate when a media query matches
+
+Example media island:
+
+```html
+<div
+  data-island="mobile-menu"
+  data-client="media"
+  data-media="(max-width: 768px)"
+></div>
+```
+
+## Runtime Methods
+
+### `start(root?)`
+
+Scans a root, schedules discovered islands, and returns cleanup for those
+discovered islands.
+
+```js
+const cleanup = runtime.start(document);
+```
+
+### `scan(root?)`
+
+Same scanning behavior as `start()`. Use it when new HTML is inserted later.
+
+```js
+results.append(fragment);
+const cleanupInserted = runtime.scan(results);
+```
+
+### `hydrate(element)`
+
+Hydrates one element immediately. If hydration fails, the same element can be
+retried later.
+
+```js
+await runtime.hydrate(element);
+```
+
+### `destroy()`
+
+Disposes everything tracked by the runtime: scheduled, pending, and active
+islands.
+
+```js
+runtime.destroy();
+```
+
+## Custom Markup
+
+Use runtime options when your host emits different attributes.
+
+```js
+const runtime = createIslandRuntime({
+  selector: "[data-widget]",
+  getName: (element) => element.getAttribute("data-widget"),
+  getProps: (element) => ({
+    id: element.getAttribute("data-id"),
+  }),
+  getStrategy: () => "load",
+  resolve: (name) => import(`/widgets/${name}.js`),
+});
+```
+
+## Props
+
+By default, props are parsed from `data-props` as JSON.
+
+```html
+<div data-island="counter" data-props='{"start":3}'></div>
+```
+
+Missing or invalid JSON falls back to an empty object.
+
+## Cleanup
+
+The runtime has three cleanup shapes:
+
+```js
+const cleanupPage = runtime.start(document);
+cleanupPage();
+```
+
+```js
+const cleanupFragment = runtime.scan(fragment);
+cleanupFragment();
+```
+
+```js
+runtime.destroy();
+```
+
+Island modules should return cleanup from `init()`.
+
+```js
+export function init(element) {
+  return enhance(element, () => {
+    // bindings, listeners, effects
+  });
+}
+```
+
+## Sharing State Across Islands
+
+Use a normal ESM module.
+
+```js
+// counter-store.js
+import { signal } from "domjuggler/core";
+
+export const [count, setCount] = signal(0);
+```
+
+Every island that imports the same module URL shares the same signal closure.
+
+## Current Lifecycle Guarantees
+
+- multiple islands hydrate independently
+- canceling scheduled `load` hydration prevents queued work from running
 - explicit disposal cleans up active island teardown functions
+- `destroy()` is idempotent
 - a failed direct `hydrate()` attempt can be retried later
-- those lifecycle behaviors are covered by the current browser smoke tests
+- stale async work is guarded by tokens internally
 
 Still planned:
 
 - a dedicated error-reporting policy for background hydration failures
-- broader browser-driven tests around `IntersectionObserver` and `matchMedia`
+- broader browser-driven tests around `idle`, `visible`, and `media` strategy
+  cleanup

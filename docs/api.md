@@ -1,87 +1,364 @@
-# API Notes
+# API Reference
 
-This is still a snapshot of the current public surface, not a complete reference.
+This is the current public surface. Planned behavior is called out explicitly.
 
-## `core`
+Entry points:
 
-Public primitives:
+- `domjuggler`
+- `domjuggler/core`
+- `domjuggler/dom`
+- `domjuggler/islands`
 
-- `signal`
-- `memo`
-- `effect`
-- `batch`
-- `root`
-- `onCleanup`
-- `untrack`
+The root entry re-exports the public APIs from the three layer entries.
 
-Current status:
+## Core
 
-- the surface exists
-- the real dependency graph now backs `signal`, `memo`, `effect`, `batch`, `root`, `onCleanup`, and `untrack`
-- cleanup ownership through `root()` and `onCleanup()` is owner-linked
-- `signal` tracks dependencies and uses `Object.is` equality
-- `memo` is lazy and cached
-- `effect` runs immediately and reruns when tracked sources change
-- `effect` callbacks may return a cleanup function; `onCleanup()` remains the primary cleanup hook
-- `batch` flushes queued effects when the outermost batch exits
-- `untrack` suppresses dependency collection without changing owner context
+Import from `domjuggler/core`.
 
-Implemented behavior:
+### `signal<T>(initial)`
 
-- `signal` uses `Object.is` equality
-- `memo` is lazy and cached
-- `batch` flushes synchronously when the outermost batch exits
-- function-valued signals use `setValue(() => nextFn)`
+Creates a getter/setter pair.
 
-Still intentionally small:
+```js
+const [count, setCount] = signal(0);
+```
 
-- custom equality options are not exposed in v1
-- owner error boundaries are not part of v1
+Current behavior:
 
-## `dom`
+- getter reads current value
+- setter accepts a value or updater function
+- reads inside `memo()` or `effect()` track dependencies
+- writes compare with `Object.is`
+- same-value writes do not notify subscribers
 
-Public helpers:
+### `memo<T>(fn)`
 
-- `enhance`
-- `mount`
-- `text`
-- `attr`
-- `prop`
-- `classList`
-- `style`
-- `on`
-- `when`
-- `each`
+Creates a lazy cached computation.
 
-Current status:
+```js
+const doubled = memo(() => count() * 2);
+```
 
-- `enhance` already creates a disposable cleanup scope
-- `mount` currently shares that same early implementation
-- `on()` already returns a cleanup function for event listeners
-- the DOM write helpers are still one-shot rather than reactive bindings
+Current behavior:
+
+- runs on first read
+- caches the result
+- tracks dependencies
+- recomputes when needed
+- equal output avoids unnecessary downstream work
+
+### `effect(fn)`
+
+Runs immediately and reruns when tracked values change.
+
+```js
+const cleanup = effect(() => {
+  console.log(count());
+});
+```
+
+Current behavior:
+
+- returns cleanup
+- reruns are queued and deduplicated
+- cleanups run before rerun and on disposal
+- returned cleanup functions and `onCleanup()` registrations are both owned
+
+### `batch(fn)`
+
+Runs multiple writes and flushes after the outermost batch.
+
+```js
+batch(() => {
+  setA(1);
+  setB(2);
+});
+```
+
+### `untrack(fn)`
+
+Runs a function without dependency collection.
+
+```js
+const value = untrack(() => count());
+```
+
+### `root(fn)`
+
+Creates an owner cleanup boundary.
+
+```js
+const cleanup = root((dispose) => {
+  effect(() => count());
+  return dispose;
+});
+```
+
+### `onCleanup(cleanup)`
+
+Registers cleanup with the current owner.
+
+```js
+onCleanup(() => unsubscribe());
+```
+
+If no owner exists, it does nothing.
+
+### Core Types
+
+- `Cleanup = () => void`
+- `MaybeCleanup = Cleanup | undefined`
+- `Accessor<T> = () => T`
+- `Setter<T>`
+- `MaybeAccessor<T> = T | Accessor<T>`
+
+## DOM
+
+Import from `domjuggler/dom`.
+
+For cleanup rules, read [Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
+For examples, read [DOM Guide](./dom.md) and [Recipes](./recipes.md).
+
+### `enhance(root, setup)`
+
+Creates a disposable scope for existing HTML.
+
+```js
+const cleanup = enhance(root, (scope) => {
+  text(label, count);
+});
+```
+
+Current behavior:
+
+- preserves existing children
+- runs setup immediately
+- setup may return nothing or a cleanup function
+- returns an idempotent cleanup
+- owned bindings, effects, listeners, and cleanup registrations are disposed
+  when cleanup is called
+- setup cleanup runs before owner disposal
+- owner disposal still runs if setup cleanup throws
+
+### `mount(root, setup)`
+
+Creates a disposable scope for DOM the script owns.
+
+```js
+const cleanup = mount(root, (scope) => {
+  scope.innerHTML = `<button type="button">Save</button>`;
+});
+```
+
+Current behavior:
+
+- clears existing children before setup
+- then behaves like `enhance()`
+- does not restore old children on cleanup
+- does not restore old children if setup throws
+
+### `text(node, value)`
+
+Sets text content.
+
+```js
+text(label, "Ready");
+text(label, () => status());
+```
+
+Current behavior:
+
+- static values write once and return no-op cleanup
+- accessor values update through an effect
+- cleanup stops future updates
+- the target node's children are replaced with text
+
+### `attr(node, name, value)`
+
+Sets or removes an attribute.
+
+```js
+attr(button, "aria-expanded", () => (open() ? "true" : "false"));
+```
+
+Current behavior:
+
+- `false`, `null`, and `undefined` remove the attribute
+- all other values are stringified and set
+- accessor values update reactively
+
+### `prop(node, name, value)`
+
+Writes a DOM property.
+
+```js
+prop(input, "value", name);
+prop(checkbox, "checked", checked);
+```
+
+Use for live DOM state such as form control values and booleans.
+
+### `classList(node, value)`
+
+Patches controlled class names.
+
+```js
+classList(panel, () => ({ "is-open": open() }));
+```
+
+Accepted values:
+
+- string
+- readonly string array
+- object map of class names to booleans
+
+Current behavior:
+
+- string and array values are split on whitespace
+- object-map truthy values add classes
+- object-map falsy values remove classes
+- unrelated existing classes are preserved
+- controlled classes missing on later updates are removed
+
+### `style(node, value)`
+
+Patches controlled inline styles.
+
+```js
+style(panel, () => ({ "--height": `${height()}px`, opacity: 1 }));
+```
+
+Accepted values:
+
+- CSS declaration string
+- object map of property names to string, number, null, or undefined
+
+Current behavior:
+
+- unrelated inline styles are preserved
+- missing controlled properties are cleared on later updates
+- custom properties and kebab-case names use `setProperty`
+- camelCase names are assigned directly
+- `null` and `undefined` clear a property
+
+### `on(target, type, handler, options?)`
+
+Adds an event listener.
+
+```js
+const cleanup = on(button, "click", handler);
+```
+
+Current behavior:
+
+- returns listener cleanup
+- registers cleanup with current owner when one exists
+- cleanup is safe to call more than once
+
+### `when(condition, render, fallback?)`
+
+Current behavior is one-shot.
+
+```js
+const value = when(isOpen, renderOpen, renderClosed);
+```
+
+It evaluates the current condition and returns the selected branch result.
 
 Planned behavior:
 
-- `enhance` preserves existing DOM
-- `mount` owns a container root
-- `when` and `each` will use anchored DOM updates
+- anchored DOM region updates
+- disposal of removed branch owners
 
-## `islands`
+### `each(items, key, render)`
 
-Public runtime surface:
+Current behavior is one-shot.
 
-- `createIslandRuntime`
-- public islands types
+```js
+const rows = each(users, (user) => user.id, renderUser);
+```
 
-Current status:
+It maps the current array and returns the render result array.
 
-- internal helpers such as prop parsing and scheduling are no longer exported
-- scheduled `load` hydration can now be canceled
-- explicit disposal cleans up active islands
-- failed hydration can be retried
-- browser smoke tests cover load cancellation, active cleanup, and retry-after-failure
+Planned behavior:
 
-Still missing:
+- keyed DOM reconciliation
+- disposal for removed item owners
 
-- a dedicated error-reporting policy for background hydration
-- broader browser-driven tests for `visible` and `media` strategy behavior
+### DOM Types
+
+- `DomSetup<T>`
+- `VoidDomSetup<T>`
+- `ClassListValue`
+- `StyleValue`
+
+## Islands
+
+Import from `domjuggler/islands`.
+
+### `createIslandRuntime(options)`
+
+Creates a runtime for discovering, scheduling, hydrating, and disposing islands.
+
+```js
+const runtime = createIslandRuntime({
+  resolve: (name) => import(`/islands/${name}.js`),
+});
+```
+
+Runtime methods:
+
+- `start(root?)`
+- `scan(root?)`
+- `hydrate(element)`
+- `destroy()`
+
+Current behavior:
+
+- default selector is `[data-island]`
+- default island name comes from `data-island`
+- default props come from parsed `data-props`
+- default strategy comes from `data-client`, falling back to `load`
+- supported strategies are `load`, `idle`, `visible`, and `media`
+- `start()` and `scan()` return cleanup for discovered islands
+- `destroy()` disposes everything tracked by that runtime
+- failed direct `hydrate()` calls can be retried
+- cleanup returned from island `init()` is owned by the runtime
+
+### Runtime Options
+
+- `resolve(name, element)`
+- `selector`
+- `getName(element)`
+- `getProps(element)`
+- `getStrategy(element)`
+- `getMediaQuery(element)`
+
+### Island Module Shapes
+
+The runtime accepts:
+
+```js
+export function init(element, props) {}
+```
+
+```js
+export default function init(element, props) {}
+```
+
+```js
+export default { init(element, props) {} };
+```
+
+### Islands Types
+
+- `IslandActivationStrategy`
+- `IslandInit`
+- `IslandModule`
+- `IslandRuntime`
+- `IslandRuntimeOptions`
+
+Still planned:
+
+- explicit `onError` behavior for background hydration failures
+- broader browser-driven tests for `idle`, `visible`, and `media` cleanup

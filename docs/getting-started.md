@@ -1,0 +1,180 @@
+# Getting Started
+
+`domjuggler` is a small browser-first library for adding reactive behavior to
+static HTML.
+
+The main decision:
+
+- use `enhance()` when HTML already exists and should stay in place
+- use `mount()` when JavaScript owns the container contents
+
+## Install And Import
+
+After installation, import from the layer you need:
+
+```js
+import { signal } from "domjuggler/core";
+import { enhance, mount, on, text } from "domjuggler/dom";
+import { createIslandRuntime } from "domjuggler/islands";
+```
+
+The root entry also re-exports the public API:
+
+```js
+import { signal, enhance, on, text } from "domjuggler";
+```
+
+For browser modules loaded directly without a bundler, the browser cannot
+resolve bare specifiers like `"domjuggler"` unless you use an import map or
+import built files by path.
+
+## Enhance Existing HTML
+
+Use this when the server-rendered HTML is the real UI and JavaScript only adds
+behavior.
+
+```html
+<main data-counter>
+  <p>Count: <span data-count>0</span></p>
+  <button type="button" data-increment>+1</button>
+</main>
+```
+
+```js
+import { signal } from "domjuggler/core";
+import { enhance, on, text } from "domjuggler/dom";
+
+const root = document.querySelector("[data-counter]");
+
+if (root) {
+  const [count, setCount] = signal(0);
+
+  const cleanup = enhance(root, (scope) => {
+    const label = scope.querySelector("[data-count]");
+    const button = scope.querySelector("[data-increment]");
+
+    if (!label || !button) {
+      return;
+    }
+
+    text(label, count);
+    on(button, "click", () => setCount((value) => value + 1));
+  });
+
+  // Later, before removing or replacing root:
+  // cleanup();
+}
+```
+
+What happens:
+
+- `signal(0)` creates reactive state
+- `text(label, count)` keeps the label synced to the signal
+- `on(button, "click", handler)` registers an event listener
+- `enhance()` owns the binding and listener cleanup
+
+## Mount Owned DOM
+
+Use this when JavaScript should replace whatever is inside the container.
+
+```html
+<main id="app"></main>
+```
+
+```js
+import { signal } from "domjuggler/core";
+import { mount, on, text } from "domjuggler/dom";
+
+const root = document.querySelector("#app");
+
+if (root) {
+  const [count, setCount] = signal(0);
+
+  const cleanup = mount(root, (scope) => {
+    // Static markup only. Do not interpolate untrusted data into innerHTML.
+    scope.innerHTML = `<button type="button">Count: <span></span></button>`;
+
+    const button = scope.querySelector("button");
+    const label = scope.querySelector("span");
+
+    if (!button || !label) {
+      return;
+    }
+
+    text(label, count);
+    on(button, "click", () => setCount((value) => value + 1));
+  });
+
+  // Later, before removing or replacing root:
+  // cleanup();
+}
+```
+
+`mount()` clears existing children before setup. Cleanup stops reactive work and
+listeners, but it does not restore the previous DOM.
+
+## Add Common Bindings
+
+All simple DOM bindings accept either a static value or an accessor.
+
+```js
+text(label, () => (open() ? "Close" : "Open"));
+attr(button, "aria-expanded", () => (open() ? "true" : "false"));
+prop(button, "disabled", saving);
+classList(panel, () => ({ "is-open": open() }));
+style(panel, () => ({ "--panel-opacity": open() ? 1 : 0 }));
+```
+
+Inside `enhance()` or `mount()`, these are cleaned up automatically. Outside a
+scope, keep the returned cleanup.
+
+## Use Islands When Activation Should Be Deferred
+
+HTML:
+
+```html
+<div data-island="counter" data-client="visible" data-props='{"start":10}'></div>
+```
+
+Runtime bootstrap:
+
+```js
+import { createIslandRuntime } from "domjuggler/islands";
+
+const runtime = createIslandRuntime({
+  resolve: (name) => import(`/islands/${name}.js`),
+});
+
+const cleanup = runtime.start(document);
+```
+
+Island module:
+
+```js
+import { signal } from "domjuggler/core";
+import { mount, on, text } from "domjuggler/dom";
+
+export function init(element, props) {
+  const [count, setCount] = signal(props.start ?? 0);
+
+  return mount(element, (root) => {
+    root.innerHTML = `<button type="button">Count: <span></span></button>`;
+
+    const button = root.querySelector("button");
+    const label = root.querySelector("span");
+
+    if (!button || !label) {
+      return;
+    }
+
+    text(label, count);
+    on(button, "click", () => setCount((value) => value + 1));
+  });
+}
+```
+
+Read next:
+
+- [DOM Guide](./dom.md)
+- [Lifecycle and Cleanup](./lifecycle-and-cleanup.md)
+- [Recipes](./recipes.md)

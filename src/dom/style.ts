@@ -1,5 +1,5 @@
-import type { MaybeAccessor } from '../core/types.js';
-import { resolveValue } from '../internal/utils.js';
+import type { Cleanup, MaybeAccessor } from '../core/types.js';
+import { bindValue } from './bind.js';
 
 // Accepted shapes for inline styles:
 //   - "color: red; font-size: 14px"           — a raw CSS string
@@ -10,34 +10,72 @@ export type StyleValue =
   | Record<string, string | number | null | undefined>;
 
 // Applies inline styles to an HTMLElement.
-// - String values replace the entire inline style via cssText.
+// - String values are parsed as CSS declarations and patched by property name.
 // - Object values are applied property-by-property. CSS custom properties
-//   (names starting with "--") use setProperty(); standard properties are
-//   assigned directly to the CSSStyleDeclaration.
+//   and kebab-case names use setProperty(); camelCase properties are assigned
+//   directly to the CSSStyleDeclaration.
 // Null/undefined property values are cleared (set to empty string).
 export function style(
   node: HTMLElement,
   value: MaybeAccessor<StyleValue>,
-): void {
-  const resolved = resolveValue(value);
+): Cleanup {
+  let previousKeys = new Set<string>();
 
-  // Raw CSS string — overwrite the entire inline style.
-  if (typeof resolved === 'string') {
-    node.style.cssText = resolved;
+  return bindValue(value, (resolved) => {
+    const declarations = normalizeStyleValue(node, resolved);
+
+    for (const name of previousKeys) {
+      if (!declarations.has(name)) {
+        applyStyleValue(node, name, '');
+      }
+    }
+
+    for (const [name, nextValue] of declarations) {
+      applyStyleValue(node, name, nextValue);
+    }
+
+    previousKeys = new Set(declarations.keys());
+  });
+}
+
+function normalizeStyleValue(
+  node: HTMLElement,
+  value: StyleValue,
+): Map<string, string> {
+  if (typeof value === 'string') {
+    return parseCssText(node, value);
+  }
+
+  const declarations = new Map<string, string>();
+
+  for (const [name, rawValue] of Object.entries(value)) {
+    declarations.set(name, rawValue == null ? '' : String(rawValue));
+  }
+
+  return declarations;
+}
+
+function parseCssText(node: HTMLElement, cssText: string): Map<string, string> {
+  const declarations = new Map<string, string>();
+  const scratch = node.ownerDocument.createElement('div');
+
+  scratch.style.cssText = cssText;
+
+  for (let index = 0; index < scratch.style.length; index += 1) {
+    const name = scratch.style.item(index);
+    declarations.set(name, scratch.style.getPropertyValue(name));
+  }
+
+  return declarations;
+}
+
+function applyStyleValue(node: HTMLElement, name: string, value: string): void {
+  // CSS custom properties and kebab-case names must use setProperty.
+  if (name.startsWith('--') || name.includes('-')) {
+    node.style.setProperty(name, value);
     return;
   }
 
-  // Object of property/value pairs — apply each one individually.
-  for (const [name, rawValue] of Object.entries(resolved)) {
-    const nextValue = rawValue == null ? '' : String(rawValue);
-
-    // CSS custom properties (e.g. "--brand-color") must use setProperty.
-    if (name.startsWith('--')) {
-      node.style.setProperty(name, nextValue);
-      continue;
-    }
-
-    // Standard properties (e.g. "fontSize") are set directly.
-    (node.style as unknown as Record<string, string>)[name] = nextValue;
-  }
+  // Standard properties (e.g. "fontSize") are set directly.
+  (node.style as unknown as Record<string, string>)[name] = value;
 }

@@ -1,0 +1,1098 @@
+# domjuggler Technical Deep Dive
+
+This is the long source-tree walkthrough for maintainers. New users should
+start with [Docs Home](./README.md) and [Getting Started](./getting-started.md).
+
+This guide is for engineers who want to understand how `domjuggler` is
+structured today, how the pieces fit together, and how it can be used in
+static-site workflows.
+
+Important context up front:
+
+- the package scaffold, checks, and docs are in place
+- the core reactive graph and owner tree now have an initial real implementation
+- the cleanup scope and islands runtime already have useful behavior
+- the simple DOM write helpers now react to accessor values and return cleanup functions
+- `mount()` now owns and clears its container before setup
+- `when()` and `each()` are still scaffolded rather than final DOM operators
+
+Read this as a "how the system is built and where it is going" walkthrough,
+not as the first consumer API tutorial.
+For practical cleanup rules and memory-leak prevention examples, read
+[Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
+
+## 1. The Mental Model
+
+`domjuggler` is split into three public layers:
+
+- `core`: fine-grained reactive primitives
+- `dom`: DOM-first enhancement helpers
+- `islands`: host-agnostic client bootstrapping for static HTML
+
+The package is intentionally browser-first and ESM-only.
+
+The key design rule is:
+
+- `core` should know nothing about the DOM
+- `dom` should know nothing about site generators
+- `islands` should know how to discover and hydrate browser islands, but not how a specific host generated the HTML
+
+The root public entry point in [src/index.ts](../src/index.ts) simply curates exports from those three layers. It does not add extra runtime logic.
+
+## 2. How the Package Is Built
+
+### Public entry points
+
+The package exports are defined manually in [package.json](../package.json):
+
+- `domjuggler`
+- `domjuggler/core`
+- `domjuggler/dom`
+- `domjuggler/islands`
+
+Those map to these source entry files:
+
+- [src/index.ts](../src/index.ts)
+- [src/core/index.ts](../src/core/index.ts)
+- [src/dom/index.ts](../src/dom/index.ts)
+- [src/islands/index.ts](../src/islands/index.ts)
+
+This is an important part of the package shape. The public API is curated on
+purpose, and internal helpers such as island scanning and prop parsing are kept
+private.
+
+### Build pipeline
+
+The library build is configured in [tsdown.config.ts](../tsdown.config.ts).
+
+What it currently does:
+
+- builds multiple ESM entry points
+- targets browsers, not Node
+- outputs to `dist/`
+- emits declaration files and sourcemaps
+
+The result is a small package shape that works well for static-site or multi-entry browser projects.
+
+### Validation and tests
+
+Validation is spread across a few places:
+
+- [vitest.config.ts](../vitest.config.ts) defines separate `unit` and `browser` projects
+- [tests/unit/exports.test.ts](../tests/unit/exports.test.ts) validates the public surface and cleanup scope basics
+- [tests/unit/core-reactivity.test.ts](../tests/unit/core-reactivity.test.ts) validates initial core graph behavior
+- [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts) validates browser DOM access and parts of the islands lifecycle
+- [package.json](../package.json) wires `publint` and `attw` into the release checks
+
+This means the package shape, core runtime, simple DOM bindings, and islands
+runtime are now meaningful. The main DOM gap is anchored `when()` and keyed
+`each()`.
+
+## 3. Source Tree Walkthrough
+
+### Root module
+
+Relevant files:
+
+- [src/index.ts](../src/index.ts)
+
+Responsibility:
+
+- re-export the public API
+- keep the package surface small and intentional
+
+There is no hidden runtime in the root module. It is only a curated facade.
+
+### Core layer
+
+Relevant files:
+
+- [src/core/index.ts](../src/core/index.ts)
+- [src/core/types.ts](../src/core/types.ts)
+- [src/core/signal.ts](../src/core/signal.ts)
+- [src/core/memo.ts](../src/core/memo.ts)
+- [src/core/effect.ts](../src/core/effect.ts)
+- [src/core/batch.ts](../src/core/batch.ts)
+- [src/core/root.ts](../src/core/root.ts)
+- [src/core/cleanup.ts](../src/core/cleanup.ts)
+- [src/core/untrack.ts](../src/core/untrack.ts)
+- [src/internal/graph.ts](../src/internal/graph.ts)
+- [src/internal/owner.ts](../src/internal/owner.ts)
+
+#### `types.ts`
+
+[src/core/types.ts](../src/core/types.ts) defines the shared vocabulary used everywhere else:
+
+- `Cleanup`
+- `MaybeCleanup`
+- `Accessor<T>`
+- `Setter<T>`
+- `MaybeAccessor<T>`
+
+These types are foundational because both the reactive layer and the DOM layer use them.
+
+#### Cleanup and scope management
+
+[src/core/cleanup.ts](../src/core/cleanup.ts) registers cleanup callbacks with the current owner.
+
+It provides:
+
+- `onCleanup(cleanup)`
+- `runCleanups(cleanups)`
+
+How it works today:
+
+- `onCleanup()` appends into the active owner cleanup list
+- `runCleanups()` drains an explicit cleanup array in reverse order
+- effect reruns reset owned children and per-run cleanups before executing again
+
+This gives the project owner-linked LIFO cleanup behavior.
+
+#### `root()`
+
+[src/core/root.ts](../src/core/root.ts) creates an owner boundary and gives you a `dispose()` function for the created scope.
+
+Current behavior:
+
+- it creates an owner boundary
+- it lets nested code register cleanups via `onCleanup()`
+- it owns nested effects and memos created inside the root
+- calling the returned dispose function tears down child owners and cleanups
+
+#### `signal()`
+
+[src/core/signal.ts](../src/core/signal.ts) creates a tracked source node and returns:
+
+- a getter
+- a setter
+
+What works today:
+
+- reading the current value
+- writing a raw value
+- writing with an updater function
+- dependency tracking
+- `Object.is` equality no-op behavior
+- subscriber notification
+- graph propagation
+
+#### `memo()`
+
+[src/core/memo.ts](../src/core/memo.ts) creates a lazy cached computation.
+
+Today it:
+
+- tracks upstream sources when read
+- caches its value
+- becomes dirty or `check` when upstream sources change
+- recomputes lazily on demand
+- uses `Object.is` to avoid waking downstream subscribers when output is unchanged
+
+#### `effect()`
+
+[src/core/effect.ts](../src/core/effect.ts) creates an eager computation.
+
+What works today:
+
+- `fn` runs once immediately
+- `onCleanup()` calls inside the effect are captured
+- if `fn` returns a cleanup function, that cleanup is captured too
+- the effect reruns when tracked signals or memos change
+- the runtime unsubscribes and resubscribes on each rerun
+- queued reruns are deduplicated and flushed synchronously outside batches
+- the returned dispose function unsubscribes the effect and runs owned cleanups
+
+#### `batch()` and `untrack()`
+
+- [src/core/batch.ts](../src/core/batch.ts)
+- [src/core/untrack.ts](../src/core/untrack.ts)
+
+Implemented behavior:
+
+- `batch()` coalesces downstream effect work and flushes synchronously on outermost exit
+- `untrack()` suppresses dependency collection without changing owner context
+
+#### Graph and owner internals
+
+- [src/internal/graph.ts](../src/internal/graph.ts)
+- [src/internal/owner.ts](../src/internal/owner.ts)
+
+These are now the initial Milestone 1 runtime foundation:
+
+- `SignalNode`, `MemoNode`, and `EffectNode`
+- `clean`, `check`, `dirty`, `running`, and `disposed` states
+- synchronous flush queue with effect deduplication
+- nested owner tree disposal
+
+This core is intentionally small, but it is no longer placeholder-only.
+
+### DOM layer
+
+Relevant files:
+
+- [src/dom/index.ts](../src/dom/index.ts)
+- [src/dom/enhance.ts](../src/dom/enhance.ts)
+- [src/dom/mount.ts](../src/dom/mount.ts)
+- [src/dom/text.ts](../src/dom/text.ts)
+- [src/dom/attr.ts](../src/dom/attr.ts)
+- [src/dom/prop.ts](../src/dom/prop.ts)
+- [src/dom/class-list.ts](../src/dom/class-list.ts)
+- [src/dom/style.ts](../src/dom/style.ts)
+- [src/dom/on.ts](../src/dom/on.ts)
+- [src/dom/when.ts](../src/dom/when.ts)
+- [src/dom/each.ts](../src/dom/each.ts)
+- [src/internal/utils.ts](../src/internal/utils.ts)
+
+#### `enhance()`
+
+[src/dom/enhance.ts](../src/dom/enhance.ts) is the most useful DOM helper right now.
+
+It:
+
+- creates a reactive root scope using `root()`
+- runs a setup function against an existing DOM subtree
+- returns a combined cleanup that first runs the setup cleanup, then disposes the root scope
+
+This is the key progressive-enhancement primitive in the current scaffold.
+
+#### `mount()`
+
+[src/dom/mount.ts](../src/dom/mount.ts) is the "client owns this container" version of `enhance()`.
+
+It clears existing container children before setup runs, then creates the same disposable root scope used by `enhance()`.
+
+#### Reactive DOM write helpers
+
+These all accept static values or `MaybeAccessor` values:
+
+- [src/dom/text.ts](../src/dom/text.ts)
+- [src/dom/attr.ts](../src/dom/attr.ts)
+- [src/dom/prop.ts](../src/dom/prop.ts)
+- [src/dom/class-list.ts](../src/dom/class-list.ts)
+- [src/dom/style.ts](../src/dom/style.ts)
+
+Today:
+
+- `text()` writes `textContent`, replaces the target node's children with text, and updates when an accessor changes
+- `attr()` sets or removes an attribute and updates when an accessor changes
+- `prop()` writes a DOM property and updates when an accessor changes
+- `classList()` patches controlled class names from string, array, or object-map values without removing unrelated classes
+- `style()` patches controlled declarations from a CSS string or property object without removing unrelated inline styles
+- static values remain one-shot writes, avoid effect allocation, and return a no-op cleanup
+
+Accessor values are bound through effects. Inside `enhance()` or `root()` those effects are scope-owned automatically; outside a scope, keep and call the returned cleanup.
+
+#### `on()`
+
+[src/dom/on.ts](../src/dom/on.ts) is fully useful already.
+
+It:
+
+- adds an event listener
+- returns a cleanup function that removes it
+- registers that cleanup with the current owner scope when called inside `enhance()` or `root()`
+
+This pairs naturally with `enhance()` and the current cleanup scope behavior.
+
+#### `when()` and `each()`
+
+- [src/dom/when.ts](../src/dom/when.ts)
+- [src/dom/each.ts](../src/dom/each.ts)
+
+Today they are only one-shot helpers:
+
+- `when()` chooses one branch now and returns its value
+- `each()` maps the current array and returns the rendered results
+
+Planned behavior:
+
+- both will move to anchored DOM regions
+- `when()` will use paired comment anchors
+- `each()` will use keyed reconciliation with head/tail matching plus keyed lookup fallback
+- region removal will dispose child owners and cleanups
+
+### Islands layer
+
+Relevant files:
+
+- [src/islands/index.ts](../src/islands/index.ts)
+- [src/islands/types.ts](../src/islands/types.ts)
+- [src/islands/runtime.ts](../src/islands/runtime.ts)
+- [src/islands/scan.ts](../src/islands/scan.ts)
+- [src/islands/props.ts](../src/islands/props.ts)
+- [src/islands/strategies.ts](../src/islands/strategies.ts)
+- [src/internal/scheduler.ts](../src/internal/scheduler.ts)
+
+#### Public surface
+
+[src/islands/index.ts](../src/islands/index.ts) intentionally exposes only:
+
+- `createIslandRuntime`
+- public islands types
+
+That keeps the host contract simple and prevents leaking internal runtime details into the consumer API.
+
+#### Island types
+
+[src/islands/types.ts](../src/islands/types.ts) defines:
+
+- activation strategies: `load`, `idle`, `visible`, `media`
+- `IslandInit`
+- flexible accepted module shapes
+- runtime options
+- runtime public methods
+
+Important detail:
+
+- the current runtime already accepts `init` exports, default function exports, and default objects with `init`
+
+That makes island modules flexible without making the runtime host-specific.
+
+#### `createIslandRuntime()`
+
+[src/islands/runtime.ts](../src/islands/runtime.ts) is the heart of the islands layer.
+
+Internally it keeps several maps and sets:
+
+- `hydrated`: elements that completed initialization
+- `active`: cleanup functions for hydrated islands
+- `pending`: in-flight hydration promises
+- `scheduled`: cancellation functions for deferred activations
+- `tokens`: monotonic guards to ignore stale async work
+
+Key internal functions:
+
+- `normalizeIslandInit()`: accepts multiple module shapes
+- `disposeElement()`: cancels scheduling, runs cleanup, clears bookkeeping
+- `hydrate()`: loads a module, runs `init()`, stores cleanup, guards against stale async results
+- `schedule()`: chooses the right activation strategy
+- `scan()`: finds island elements and schedules each one
+- `start()`: alias for `scan()`
+- `destroy()`: disposes all tracked islands
+
+This means the islands layer is the most behaviorally complete part of the current runtime.
+
+#### Scanning and prop parsing
+
+- [src/islands/scan.ts](../src/islands/scan.ts)
+- [src/islands/props.ts](../src/islands/props.ts)
+
+`collectIslands()`:
+
+- checks the root itself
+- checks matching descendants
+- deduplicates with a `Set`
+
+`parseJsonAttribute()`:
+
+- reads a JSON attribute
+- returns a fallback if missing
+- returns a fallback if parsing fails
+
+That makes the runtime forgiving around malformed or missing `data-props`.
+
+#### Activation strategies
+
+[src/islands/strategies.ts](../src/islands/strategies.ts) contains the deferred hydration policy:
+
+- `load`: microtask scheduling through [src/internal/scheduler.ts](../src/internal/scheduler.ts)
+- `idle`: `requestIdleCallback` with a `setTimeout()` fallback
+- `visible`: `IntersectionObserver`
+- `media`: `matchMedia`
+
+This file is a good example of the package style:
+
+- keep the public API small
+- keep host behavior declarative through attributes and options
+- hide platform-specific branching inside internal helpers
+
+## 4. What Already Works vs What Is Planned
+
+### Already useful today
+
+These parts already provide real value:
+
+- public package shape and exports
+- build and package validation setup
+- `signal()`, `memo()`, `effect()`, `batch()`, and `untrack()` backed by the core graph
+- `onCleanup()` and `runCleanups()`
+- `root()` as an owner-linked disposable cleanup boundary
+- `enhance()` as a disposable setup scope
+- `on()` returning listener cleanup and registering it with the current owner scope when present
+- reactive `text()`, `attr()`, `prop()`, `classList()`, and `style()` bindings for accessor values
+- direct cleanup returns from DOM write helpers
+- islands scanning, scheduling, hydration guards, explicit disposal, and retry-after-failure
+
+### Still scaffolded
+
+These parts exist but are not yet the final runtime:
+
+- anchored `when()` regions
+- keyed `each()` reconciliation
+- islands `onError` hook
+
+This split matters a lot when you choose examples or try to build production behavior on top of the current code.
+
+## 5. Usage Cases and How They Map to the API
+
+The easiest way to understand `domjuggler` is to look at concrete usage patterns.
+
+### Case 1: Enhance existing HTML with event listeners
+
+Best fit:
+
+- server-rendered pages
+- static-site HTML
+- simple UI behaviors like menus, toggles, tabs, counters, or overlays
+
+Recommended API:
+
+- `enhance()`
+- `on()`
+- `text()`, `attr()`, `prop()`, `classList()`, `style()`
+
+What works today:
+
+```ts
+import { enhance, on, text } from 'domjuggler';
+
+const root = document.querySelector<HTMLElement>('[data-counter]');
+
+if (root) {
+  const cleanup = enhance(root, (scope) => {
+    const label = scope.querySelector<HTMLElement>('[data-label]');
+    const button = scope.querySelector<HTMLButtonElement>('[data-button]');
+
+    if (!label || !button) {
+      return;
+    }
+
+    let count = 0;
+    text(label, count);
+
+    on(button, 'click', () => {
+      count += 1;
+      text(label, count);
+    });
+  });
+
+  // later: cleanup();
+}
+```
+
+Why this works now:
+
+- no reactive graph needed
+- `enhance()` gives you disposal
+- `on()` handles event listener cleanup through the enhancement scope
+- `text()` is enough for manual updates
+
+### Case 2: Bind DOM properties instead of attributes
+
+Best fit:
+
+- form controls
+- `checked`, `value`, `indeterminate`, `disabled`, etc.
+
+Recommended API:
+
+- `prop()`
+- `attr()` when you really mean attributes
+
+Example:
+
+```ts
+import { prop, attr } from 'domjuggler';
+
+prop(input, 'value', 'Hello');
+prop(checkbox, 'checked', true);
+attr(button, 'aria-label', 'Open menu');
+```
+
+Rule of thumb:
+
+- use `prop()` for live DOM state
+- use `attr()` for HTML attributes and ARIA metadata
+
+### Case 3: Manage CSS classes and inline style
+
+Best fit:
+
+- menu open states
+- selected items
+- dynamic inline geometry or custom properties
+
+Recommended API:
+
+- `classList()`
+- `style()`
+
+Examples:
+
+```ts
+import { classList, style } from 'domjuggler';
+
+classList(panel, {
+  panel: true,
+  'panel-open': isOpen,
+});
+
+style(panel, {
+  '--panel-height': '320px',
+  opacity: 1,
+});
+```
+
+Current caveat:
+
+- object-map `classList()` is the most ergonomic shape for boolean state, while string and array values patch their listed classes
+
+### Case 4: Create a cleanup-aware enhancement scope
+
+Best fit:
+
+- any widget that needs teardown
+- pages with navigation or replacement
+- features that attach multiple listeners or timers
+
+Recommended API:
+
+- `enhance()`
+- `onCleanup()`
+
+Example:
+
+```ts
+import { enhance, on } from 'domjuggler';
+import { onCleanup } from 'domjuggler/core';
+
+const cleanup = enhance(root, (scope) => {
+  const handleResize = () => {
+    // recompute layout
+  };
+
+  window.addEventListener('resize', handleResize);
+  onCleanup(() => {
+    window.removeEventListener('resize', handleResize);
+  });
+
+  const button = scope.querySelector('button');
+  if (!button) {
+    return;
+  }
+
+  on(button, 'click', () => {
+    // do something
+  });
+});
+```
+
+This already maps cleanly to progressive enhancement use cases.
+
+### Case 5: Reactive DOM bindings
+
+Best fit:
+
+- text derived from signals
+- classes derived from state
+- property updates derived from state
+
+Usage:
+
+```ts
+import { enhance, on, text } from 'domjuggler';
+import { signal } from 'domjuggler/core';
+
+const [count, setCount] = signal(0);
+
+enhance(root, () => {
+  text(label, () => count());
+  on(button, 'click', () => setCount((value) => value + 1));
+});
+```
+
+This model now works for the simple DOM write helpers. Static values still perform one write; accessor values allocate effects owned by the current scope or by the cleanup returned from the helper.
+
+### Case 6: Conditionals and keyed lists
+
+Best fit:
+
+- tabs
+- accordion sections
+- filtered lists
+- item reordering
+
+Recommended API:
+
+- `when()`
+- `each()`
+
+Current state:
+
+- one-shot helper functions only
+
+Planned state:
+
+- anchored DOM regions
+- keyed reconciliation
+- child owner disposal when a region is removed
+
+This is one of the biggest remaining implementation areas now that the core graph exists.
+
+### Case 7: Self-owned client root
+
+Best fit:
+
+- tiny applets
+- isolated widgets
+- embedded calculators
+- small dashboard panels
+
+Recommended API:
+
+- `mount()`
+
+Current state:
+
+- `mount()` clears existing children before setup and owns the container contents
+- clearing is synchronous; if setup throws, `mount()` does not restore the previous children
+
+### Case 8: Islands for delayed client activation
+
+Best fit:
+
+- accordions
+- search overlays
+- comments widgets
+- newsletter forms
+- interactive charts
+- anything expensive enough to defer
+
+Recommended API:
+
+- `createIslandRuntime()`
+- HTML `data-island`, `data-client`, and `data-props`
+
+Example host markup:
+
+```html
+<div
+  data-island="newsletter-signup"
+  data-client="visible"
+  data-props='{"listId":"weekly"}'
+></div>
+```
+
+Example runtime:
+
+```ts
+import { createIslandRuntime } from 'domjuggler/islands';
+
+const runtime = createIslandRuntime({
+  resolve: (name) => import(`/assets/js/islands/${name}.js`),
+});
+
+runtime.start(document);
+```
+
+Example island module:
+
+```ts
+export function init(element, props) {
+  // attach behavior
+
+  return () => {
+    // cleanup behavior
+  };
+}
+```
+
+### Case 9: Many small entry points on one page
+
+Best fit:
+
+- documentation pages
+- marketing sites
+- blogs with a few interactive pockets
+
+Recommended pattern:
+
+- several browser entry modules
+- each module enhances its own HTML region
+- share state through a normal ESM module
+
+Shared-state pattern:
+
+```ts
+// counter-store.ts
+import { signal } from 'domjuggler/core';
+
+export const [count, setCount] = signal(0);
+```
+
+Then multiple entry files can import the same module URL and share state.
+
+### Case 10: Re-scan newly inserted HTML
+
+Best fit:
+
+- page fragments inserted later
+- search results loaded after page load
+- docs or blog pages that add content dynamically
+
+Recommended API:
+
+- `runtime.scan(fragment)`
+
+Because `scan()` accepts any `ParentNode`, you can start the runtime once and re-scan only the new subtree you inserted.
+
+## 6. A Practical "How It Is Built" Call Flow
+
+Here is a useful way to read the current codebase from top to bottom.
+
+### Enhancement call flow today
+
+1. Consumer imports from [src/index.ts](../src/index.ts) or [src/dom/index.ts](../src/dom/index.ts).
+2. `enhance(root, setup)` in [src/dom/enhance.ts](../src/dom/enhance.ts) creates a root scope via [src/core/root.ts](../src/core/root.ts).
+3. `root()` uses [src/internal/owner.ts](../src/internal/owner.ts) to create an owner boundary.
+4. The `setup()` callback attaches listeners or writes DOM.
+5. Any `onCleanup()` calls made inside the scope register teardown work.
+6. Calling the returned cleanup first runs the setup cleanup, then disposes the root owner and its cleanups.
+
+This path is already real and test-covered.
+
+### Island runtime call flow today
+
+1. Consumer calls `createIslandRuntime()` from [src/islands/runtime.ts](../src/islands/runtime.ts).
+2. `start()` calls `scan()`.
+3. `scan()` uses [src/islands/scan.ts](../src/islands/scan.ts) to collect matching elements.
+4. Each element goes through `schedule()`.
+5. `schedule()` delegates to [src/islands/strategies.ts](../src/islands/strategies.ts).
+6. When the chosen strategy fires, `hydrate()` resolves the module.
+7. `normalizeIslandInit()` accepts a few export shapes.
+8. The island `init()` runs with the element and parsed props from [src/islands/props.ts](../src/islands/props.ts).
+9. The returned cleanup is stored in `active`.
+10. `destroy()` or per-element disposal runs cleanup and clears runtime bookkeeping.
+
+This path is also already real enough to use for simple islands work.
+
+## 7. Current Sharp Edges to Keep in Mind
+
+If you are building against the current runtime today, these are the most
+important limitations:
+
+- `when()` and `each()` are not anchored DOM utilities yet
+- islands background error handling is still missing its explicit `onError` hook
+
+The safest way to use the current runtime is:
+
+- use `enhance()` for setup/cleanup scoping
+- use `on()` for listener lifecycle; inside `enhance()` it is scope-owned automatically, outside a scope keep the returned cleanup
+- use `signal()`, `memo()`, and `effect()` for core reactive state and side effects
+- use DOM write helpers for targeted one-shot writes or live accessor bindings, and keep the returned cleanup when binding outside an owner scope
+- use islands for host-agnostic delayed activation
+- avoid assuming anchored conditional/list behavior until `when()` and `each()` are rebuilt as DOM region operators
+
+## 8. How This Fits a Static Site Generator Like Harold
+
+This is where `domjuggler` makes the most sense.
+
+Harold's current docs describe a workflow where:
+
+- you author source files under `src/`
+- Harold emits static HTML, CSS, and copied assets into `build/`
+- custom JavaScript belongs under `src/assets/js`
+- templates are written with Handlebars and content with Markdown
+- assets are referenced from generated pages with site-aware paths
+
+From `domjuggler`'s perspective, Harold is a very good fit because Harold already gives you:
+
+- server-rendered HTML
+- clean asset directories
+- page templates and partials
+- a place to put tiny client entry files
+
+### Integration rule of thumb
+
+Use Harold for:
+
+- HTML generation
+- layout structure
+- content
+- asset copying
+
+Use `domjuggler` for:
+
+- attaching client behavior to that HTML
+- managing cleanup
+- delaying hydration of specific interactive islands
+
+### The two realistic Harold integration models
+
+#### Option A: Progressive enhancement entries
+
+Best when:
+
+- most of the page is static
+- you only need a few interactive pockets
+
+Typical Harold structure:
+
+```text
+src/
+  pages/
+    index.hbs
+  partials/
+    header.hbs
+  assets/
+    js/
+      counter.js
+      mobile-menu.js
+    vendor/
+      domjuggler/
+        index.js
+        core.js
+        dom.js
+        islands.js
+```
+
+In this setup, Harold outputs those files under `build/assets/...`.
+
+Example template:
+
+```hbs
+<section data-counter>
+  <p data-label>0</p>
+  <button type="button" data-button>Increment</button>
+</section>
+
+<script
+  type="module"
+  src="{{relativePath 'assets/js/counter.js'}}"
+></script>
+```
+
+Example client file:
+
+```ts
+import { enhance, on, text } from '/assets/vendor/domjuggler/index.js';
+
+const root = document.querySelector('[data-counter]');
+
+if (root) {
+  enhance(root, (scope) => {
+    const label = scope.querySelector('[data-label]');
+    const button = scope.querySelector('[data-button]');
+
+    if (!label || !button) {
+      return;
+    }
+
+    let count = 0;
+    text(label, count);
+
+    on(button, 'click', () => {
+      count += 1;
+      text(label, count);
+    });
+  });
+}
+```
+
+This works even before the fine-grained graph is finished because it relies on:
+
+- static HTML from Harold
+- one enhancement entry
+- manual event-driven DOM updates
+
+#### Option B: Islands runtime
+
+Best when:
+
+- you want declarative activation in markup
+- widgets should hydrate only on demand
+- multiple islands may appear on the same page
+
+Example Harold template:
+
+```hbs
+<div
+  data-island="newsletter-signup"
+  data-client="visible"
+  data-props='{"listId":"weekly"}'
+></div>
+
+<div
+  data-island="mobile-menu"
+  data-client="load"
+  data-props='{"breakpoint":"(max-width: 768px)"}'
+></div>
+
+<script
+  type="module"
+  src="{{relativePath 'assets/js/islands-runtime.js'}}"
+></script>
+```
+
+Example runtime bootstrap:
+
+```ts
+import { createIslandRuntime } from '/assets/vendor/domjuggler/islands.js';
+
+createIslandRuntime({
+  resolve: (name) => import(`/assets/js/islands/${name}.js`),
+}).start(document);
+```
+
+Example island module:
+
+```ts
+export function init(element, props) {
+  element.textContent = `Island loaded with ${JSON.stringify(props)}`;
+
+  return () => {
+    element.textContent = '';
+  };
+}
+```
+
+This pattern matches Harold especially well because Harold already emits the exact kind of HTML contract the runtime wants:
+
+- element
+- attributes
+- serialized props
+
+### Important bundling note for Harold users
+
+If you load browser modules directly from generated HTML, the browser cannot resolve bare npm specifiers like:
+
+```ts
+import { enhance } from 'domjuggler';
+```
+
+unless you also add an import map or a bundling step.
+
+So in practice you usually choose one of these:
+
+1. Bundle your Harold client entry files so `domjuggler` is folded into the emitted browser module.
+2. Copy the built `domjuggler/dist` files into Harold's `assets` tree and import them by path.
+
+For a static-site workflow, option 2 is often simple enough during early development.
+
+### Recommended Harold workflow once `domjuggler` is published
+
+1. Keep content and templates in Harold.
+2. Keep tiny client entry files in `src/assets/js`.
+3. Bundle those entries with `domjuggler` for browser delivery.
+4. Use `enhance()` for tiny page behaviors.
+5. Use `createIslandRuntime()` when activation timing matters.
+
+### Handling Harold subdirectory hosting
+
+Harold docs expose a `hostDirName` helper for subdirectory deployments.
+
+That matters for island dynamic imports because this is fine at root hosting:
+
+```ts
+import(`/assets/js/islands/${name}.js`);
+```
+
+but may break when the site is deployed under a subdirectory.
+
+A practical pattern is:
+
+1. expose the host directory name on the page shell
+2. compute a runtime base path in your client entry
+
+Example template shell:
+
+```hbs
+<html data-host-dir-name="{{hostDirName}}">
+```
+
+Example runtime helper:
+
+```ts
+const hostDirName =
+  document.documentElement.getAttribute('data-host-dir-name') ?? '';
+
+const base = hostDirName ? `/${hostDirName}` : '';
+
+createIslandRuntime({
+  resolve: (name) => import(`${base}/assets/js/islands/${name}.js`),
+}).start(document);
+```
+
+### Harold-specific use cases that fit well
+
+Good matches:
+
+- mobile menus
+- docs search overlays
+- newsletter forms
+- table-of-contents highlighting
+- copy-to-clipboard buttons
+- delayed comments widgets
+- image lightboxes
+- small filters and sorters for content lists
+
+Less ideal matches:
+
+- a big SPA-like application shell
+- a component tree that wants VDOM diffing
+- workflows that assume JSX, SSR hydration markers, or a compiler
+
+## 9. Suggested Reading Order for the Repo
+
+If you are onboarding a teammate, this order works well:
+
+1. [README.md](../README.md)
+2. [DOMJUGGLER_PLAN.md](../DOMJUGGLER_PLAN.md)
+3. [src/index.ts](../src/index.ts)
+4. [src/core/cleanup.ts](../src/core/cleanup.ts)
+5. [src/core/root.ts](../src/core/root.ts)
+6. [src/dom/enhance.ts](../src/dom/enhance.ts)
+7. [src/islands/runtime.ts](../src/islands/runtime.ts)
+8. [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts)
+9. [src/internal/graph.ts](../src/internal/graph.ts)
+10. [src/internal/owner.ts](../src/internal/owner.ts)
+
+That order lets you understand:
+
+- the public intent
+- the already-working cleanup model
+- the progressive-enhancement story
+- the current islands runtime
+- the main unfinished core
+
+## 10. Final Takeaway
+
+`domjuggler` already has a solid package boundary and a credible browser-first shape:
+
+- the build is real
+- exports are curated
+- the core reactive graph is real
+- owner-linked cleanup scopes are real
+- the islands runtime is already genuinely useful
+
+The next centerpiece is finishing the rest of the DOM layer.
+
+Now that [src/internal/graph.ts](../src/internal/graph.ts) and [src/internal/owner.ts](../src/internal/owner.ts) are implemented, the rest of the package can start to "click" into place:
+
+- `when()` and `each()` can become anchored DOM operators
+- shared state across small browser entries can use the real core
+
+The best current interpretation of the repo is:
+
+- a strong scaffold
+- a working core and cleanup model
+- reactive simple DOM bindings with direct cleanup returns
+- a promising islands runtime
+- a clear next implementation path
+
+## Appendix: Harold References Used for This Tutorial
+
+These Harold docs were used to ground the integration advice:
+
+- https://www.haroldjs.com/docs/guides.html
+- https://www.haroldjs.com/docs/recipes.html

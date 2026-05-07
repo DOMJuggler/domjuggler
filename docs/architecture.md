@@ -8,19 +8,55 @@
 
 The main architectural rule is that `core` knows nothing about the DOM, and `islands` stays generic enough for any static-site host to adopt.
 
+For the learning path, start with [Docs Home](./README.md).
+For practical cleanup and memory-leak prevention guidance, read
+[Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
+For implementation details, read [Technical Deep Dive](./technical-deep-dive.md).
+
 Current architectural decisions:
 
 - `core` uses a synchronous push-pull graph with lazy cached memos and outer-batch flushing
-- `dom` will preserve existing HTML by default and use anchored DOM updates for `when` and keyed `each`
+- `dom` preserves existing HTML by default, with cleanup-returning reactive write bindings for targeted nodes
+- `dom` will use anchored DOM updates for `when` and keyed `each`
 - `enhance()` creates a disposable root scope for cleanup ownership
-- `mount()` is reserved for DOM the client runtime owns, even though the early implementation still shares `enhance()` internals
+- `mount()` creates a disposable root scope for DOM the client runtime owns and clears existing children before setup
 - `islands` only exposes the runtime and public types; prop parsing, scanning, and scheduling stay internal
 - the root package surface is curated explicitly rather than flattened through `export *`
 - code style, import ordering, and formatting are handled through Biome instead of split ESLint/Prettier setup
 
 Current gaps:
 
-- DOM bindings are still mostly one-shot writes
-- `mount()` still shares `enhance()` internals instead of owning and clearing a container
 - `when()` and `each()` are not anchored DOM operators yet
 - islands error handling still needs a dedicated policy beyond basic lifecycle guards and smoke tests
+
+## Package Boundaries
+
+Public modules:
+
+- `domjuggler`
+- `domjuggler/core`
+- `domjuggler/dom`
+- `domjuggler/islands`
+
+Internal modules stay private. In particular, island scanning, prop parsing,
+scheduling helpers, owner internals, and graph internals are not public API.
+
+## Enhancement-first DOM Rule
+
+`enhance()` never clears the root. It binds behavior to nodes that already
+exist.
+
+`mount()` is the explicit exception. It clears the root before setup because the
+client runtime owns that container.
+
+## Testing Shape
+
+The repo keeps separate unit and browser projects:
+
+- unit tests cover the reactive graph, public exports, and current one-shot
+  helper behavior
+- browser tests cover DOM bindings, cleanup ownership, mount/enhance behavior,
+  and islands lifecycle smoke paths
+
+`npm run check:ci` builds, lints, typechecks, runs all tests, and validates
+package/type exports.

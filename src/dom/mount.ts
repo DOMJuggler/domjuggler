@@ -1,5 +1,24 @@
-import { enhance } from './enhance.js';
+import type { Cleanup } from '../core/types.js';
+import { type DomSetup, enhance, type VoidDomSetup } from './enhance.js';
 
-// `mount` is a convenience alias for `enhance`. It reads more naturally
-// at the top level of an application: mount(document.body, setup).
-export const mount: typeof enhance = enhance;
+type MountRoot = ParentNode & {
+  replaceChildren(): void;
+};
+
+// Creates an owned DOM root. Unlike enhance(), mount() assumes the caller's
+// setup owns the container contents, so existing children are cleared first.
+export function mount<T extends MountRoot>(
+  root: T,
+  setup: VoidDomSetup<T>,
+): Cleanup;
+export function mount<T extends MountRoot>(
+  root: T,
+  setup: DomSetup<T>,
+): Cleanup;
+export function mount<T extends MountRoot>(
+  root: T,
+  setup: DomSetup<T> | VoidDomSetup<T>,
+): Cleanup {
+  root.replaceChildren();
+  return enhance(root, setup as VoidDomSetup<T>);
+}

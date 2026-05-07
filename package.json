@@ -35,14 +35,15 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --project unit",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
     "test:watch": "vitest --project unit",
     "test:browser": "vitest run --project browser",
     "lint:package": "publint",
     "lint:types": "attw --pack . --profile esm-only",
     "check": "npm run lint && npm run typecheck && npm run test && npm run lint:package && npm run lint:types",
-    "check:ci": "npm run lint && npm run typecheck && npm run test && npm run test:browser && npm run lint:package && npm run lint:types",
-    "prepublishOnly": "npm run build && npm run check"
+    "check:ci": "npm run build && npm run check",
+    "prepublishOnly": "npm run check:ci"
   },
   "keywords": [
     "reactivity",

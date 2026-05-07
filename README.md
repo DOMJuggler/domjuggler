@@ -8,18 +8,214 @@ This repository is publish-oriented and locally validated, but the runtime is st
 
 The current implementation now includes:
 
-- a verified build, typecheck, unit test, browser test, `publint`, and `attw` pass as of April 23, 2026
-- a rechecked `lint`, `typecheck`, and unit test pass as of April 26, 2026
+- a verified `npm run check:ci` pass as of May 7, 2026
 - a real initial reactive core with signal tracking, lazy memos, automatic effects, batching, owner disposal, and `untrack`
 - `Biome` for unified code style linting and formatting
 - an npm `min-release-age=4` guard in project `.npmrc`
 - a curated public surface for the root and islands entry points
 - a disposable cleanup scope for `enhance()`
+- reactive `text()`, `attr()`, `prop()`, `classList()`, and `style()` bindings for accessor values, with returned cleanup functions for standalone use
+- distinct `mount()` owned-root behavior that clears existing children before setup
 - basic islands lifecycle guards for canceling scheduled load hydration, disposing active islands, and retrying after failed hydration
 
-The main missing work is now the reactive DOM binding layer, anchored conditionals/lists, distinct `mount()` behavior, and the planned islands `onError` path.
+The main missing work is now anchored conditionals/lists and the planned islands `onError` path.
 
-## Planned entry points
+## Docs
+
+- [Docs home](./docs/README.md)
+- [Getting started](./docs/getting-started.md)
+- [DOM guide](./docs/dom.md)
+- [Core reactivity](./docs/core.md)
+- [Recipes](./docs/recipes.md)
+- [API reference](./docs/api.md)
+- [Architecture](./docs/architecture.md)
+- [Lifecycle and cleanup](./docs/lifecycle-and-cleanup.md)
+- [Islands](./docs/islands.md)
+- [Technical reading path](./docs/technical-tutorial.md)
+- [Technical deep dive](./docs/technical-deep-dive.md)
+
+## Example: enhance an existing HTML container
+
+The HTML is server-rendered. The script attaches reactive behavior without rebuilding the DOM.
+
+```html
+<main>
+  <p>Count: <span id="count">0</span></p>
+  <button id="inc">+1</button>
+</main>
+<script type="module" src="/app.js"></script>
+```
+
+```js
+// app.js
+import { signal } from "domjuggler/core";
+import { enhance, on, text } from "domjuggler/dom";
+
+const [count, setCount] = signal(0);
+
+enhance(document.querySelector("main"), (root) => {
+  text(root.querySelector("#count"), count);
+  on(root.querySelector("#inc"), "click", () => setCount((n) => n + 1));
+});
+```
+
+What each piece does:
+
+- `signal(0)` is the unit of reactive state. Calling `count()` reads the current value and registers a dependency; `setCount(n => n + 1)` updates it and notifies anything that read it.
+- `enhance(root, setup)` runs `setup` inside a disposable reactive scope tied to an existing DOM subtree. It never clears or re-renders the subtree — the server-rendered HTML stays intact.
+- `text(node, accessor)` keeps the node's text content in sync with the accessor and returns a cleanup. Passing a static value makes it a one-shot write.
+- `on(node, type, handler)` attaches an event listener and registers its removal with the surrounding scope, so cleanup happens automatically when the scope disposes.
+
+Other bindings follow the same accessor pattern:
+
+```js
+attr(button, "aria-expanded", open);
+prop(button, "disabled", saving);
+classList(panel, () => ({ "is-open": open() }));
+style(panel, () => ({ "--panel-height": `${height()}px` }));
+```
+
+Use `enhance` when the container already holds the markup you want — the SSR'd `0` and the `+1` button stay in place, and the script just binds reactivity to them.
+
+## Example: mount into an empty container
+
+The HTML is just a hook. The script owns what goes inside it.
+
+```html
+<main id="app"></main>
+<script type="module" src="/app.js"></script>
+```
+
+```js
+// app.js
+import { signal } from "domjuggler/core";
+import { mount, on, text } from "domjuggler/dom";
+
+const [count, setCount] = signal(0);
+
+mount(document.querySelector("#app"), (root) => {
+  // Static markup — safe. Never interpolate untrusted data into innerHTML.
+  root.innerHTML = `<p>Count: <span></span></p><button>+1</button>`;
+
+  text(root.querySelector("span"), count);
+  on(root.querySelector("button"), "click", () => setCount((n) => n + 1));
+});
+```
+
+Use `mount` when JS owns the container's contents. `mount()` clears existing children before `setup` runs, making it the owned-root counterpart to `enhance()`.
+
+> Decision rule: use `enhance` when the container's existing HTML is part of what the user should see. Use `mount` when the script renders the container's contents from scratch.
+
+## Islands example
+
+This is the **mount pattern** above, lazy-loaded: the runtime scans for `data-island` markers and only downloads each island module when its activation strategy fires.
+
+```html
+<!-- index.html — server-rendered -->
+<article>
+  <h1>My static page</h1>
+  <p>Most of this content is plain HTML.</p>
+
+  <!-- activates on page load (default) -->
+  <div data-island="counter" data-props='{"start":3}'></div>
+
+  <!-- activates when scrolled into view -->
+  <div data-island="counter" data-client="visible" data-props='{"start":10}'></div>
+</article>
+
+<script type="module" src="/islands.js"></script>
+```
+
+```js
+// islands.js — one entry script on every page
+import { createIslandRuntime } from "domjuggler/islands";
+
+createIslandRuntime({
+  resolve: (name) => import(`/islands/${name}.js`),
+}).start();
+```
+
+```js
+// /islands/counter.js — lazy-loaded only when an island activates
+import { signal } from "domjuggler/core";
+import { mount, on, text } from "domjuggler/dom";
+
+export function init(el, props) {
+  const [count, setCount] = signal(props.start ?? 0);
+
+  return mount(el, (root) => {
+    // Static markup — safe. Never interpolate untrusted data into innerHTML.
+    root.innerHTML = `<button>Count: <span></span></button>`;
+
+    text(root.querySelector("span"), count);
+    on(root.querySelector("button"), "click", () => setCount((n) => n + 1));
+  });
+}
+```
+
+What this shows:
+
+- `data-island="name"` marks an interactive region. The runtime scans for them and lazy-loads the matching module via `resolve(name)`, so unused islands never download.
+- `data-client="visible"` opts that island into an activation strategy. The v1 strategies are `load` (default), `idle`, `visible`, and `media`.
+- `data-props='{"...":...}'` passes JSON props parsed at activation time.
+- Each island module exports `init(el, props)`. Returning a function registers it as the island's cleanup, run on disposal or page navigation.
+- Inside an island the full domjuggler API is available — `signal`, `mount`, `text`, `on`, and the rest. Using `mount()` or `enhance()` inside `init()` creates a disposable scope for that island's DOM work.
+- An island whose marker already contains server-rendered content can use `enhance(el, setup)` instead of `mount`, following the same decision rule as above.
+
+## Sharing state across islands
+
+Two islands on the same page share state by importing from a common signal module. ESM module identity does the work — there is no separate store API.
+
+```js
+// /islands/counter-store.js
+import { signal } from "domjuggler/core";
+
+export const [count, setCount] = signal(0);
+```
+
+```js
+// /islands/counter-button.js — increments
+import { mount, on, text } from "domjuggler/dom";
+import { count, setCount } from "./counter-store.js";
+
+export function init(el) {
+  return mount(el, (root) => {
+    // Static markup — safe. Never interpolate untrusted data into innerHTML.
+    root.innerHTML = `<button>+1 (<span></span>)</button>`;
+
+    text(root.querySelector("span"), count);
+    on(root.querySelector("button"), "click", () => setCount((n) => n + 1));
+  });
+}
+```
+
+```js
+// /islands/counter-readout.js — displays only
+import { mount, text } from "domjuggler/dom";
+import { count } from "./counter-store.js";
+
+export function init(el) {
+  return mount(el, (root) => {
+    // Static markup — safe. Never interpolate untrusted data into innerHTML.
+    root.innerHTML = `Total: <strong></strong>`;
+
+    text(root.querySelector("strong"), count);
+  });
+}
+```
+
+```html
+<header>
+  <div data-island="counter-readout"></div>
+</header>
+<main>
+  <div data-island="counter-button"></div>
+</main>
+```
+
+Both islands import `count` from the same module URL, so they read from the same signal closure. Clicking the button updates the readout in the header automatically — even though the islands live in different parts of the page and may activate with different strategies. The same pattern works for non-island enhancement scripts: any module that imports from `counter-store.js` shares its state.
+
+## Public entry points
 
 - `domjuggler`
 - `domjuggler/core`
@@ -46,6 +242,7 @@ npm run lint:package
 npm run lint:types
 npm run typecheck
 npm run test
+npm run test:unit
 npm run test:browser
 npm run check
 npm run check:ci
@@ -53,10 +250,9 @@ npm run check:ci
 
 ## Near-term implementation order
 
-1. Build reactive DOM-first enhancement helpers on top of the core graph.
-2. Add anchored conditionals and keyed lists.
-3. Harden the generic islands runtime.
-4. Add shared-state and multi-entry examples.
+1. Add anchored conditionals and keyed lists.
+2. Harden the generic islands runtime.
+3. Add shared-state and multi-entry examples.
 
 ## Notes
 

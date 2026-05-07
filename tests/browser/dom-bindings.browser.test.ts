@@ -1,0 +1,460 @@
+import { describe, expect, test, vi } from 'vitest';
+import { effect, onCleanup, signal } from '../../src/core/index.js';
+import {
+  attr,
+  classList,
+  enhance,
+  mount,
+  on,
+  prop,
+  style,
+  text,
+} from '../../src/dom/index.js';
+
+describe('DOM bindings', () => {
+  test('text bindings update from accessors and stop after scope cleanup', () => {
+    const root = document.createElement('main');
+    const label = document.createElement('span');
+    const [count, setCount] = signal(0);
+
+    root.append(label);
+
+    const cleanup = enhance(root, () => {
+      text(label, () => `Count: ${count()}`);
+    });
+
+    expect(label.textContent).toBe('Count: 0');
+
+    setCount(1);
+    expect(label.textContent).toBe('Count: 1');
+
+    cleanup();
+    setCount(2);
+    expect(label.textContent).toBe('Count: 1');
+  });
+
+  test('attribute bindings set and remove attributes from accessors', () => {
+    const root = document.createElement('main');
+    const button = document.createElement('button');
+    const [disabled, setDisabled] = signal<unknown>(false);
+    const [label, setLabel] = signal('Save');
+
+    root.append(button);
+
+    const cleanup = enhance(root, () => {
+      attr(button, 'disabled', disabled);
+      attr(button, 'aria-label', label);
+    });
+
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(button.getAttribute('aria-label')).toBe('Save');
+
+    setDisabled(true);
+    setLabel('Saved');
+
+    expect(button.getAttribute('disabled')).toBe('true');
+    expect(button.getAttribute('aria-label')).toBe('Saved');
+
+    setDisabled(false);
+    expect(button.hasAttribute('disabled')).toBe(false);
+
+    setDisabled(null);
+    expect(button.hasAttribute('disabled')).toBe(false);
+
+    setDisabled(true);
+    expect(button.hasAttribute('disabled')).toBe(true);
+
+    cleanup();
+    setDisabled(undefined);
+    setLabel('Ignored');
+
+    expect(button.hasAttribute('disabled')).toBe(true);
+    expect(button.getAttribute('aria-label')).toBe('Saved');
+  });
+
+  test('property bindings accept DOM element properties naturally', () => {
+    const root = document.createElement('main');
+    const input = document.createElement('input');
+    const [value, setValue] = signal('hello');
+    const [checked, setChecked] = signal(false);
+
+    input.type = 'checkbox';
+    root.append(input);
+
+    enhance(root, () => {
+      prop(input, 'value', value);
+      prop(input, 'checked', checked);
+    });
+
+    expect(input.value).toBe('hello');
+    expect(input.checked).toBe(false);
+
+    setValue('world');
+    setChecked(true);
+
+    expect(input.value).toBe('world');
+    expect(input.checked).toBe(true);
+  });
+
+  test('class bindings preserve unrelated classes for every input shape', () => {
+    const root = document.createElement('main');
+    const panel = document.createElement('section');
+    const [classes, setClasses] = signal<
+      string | readonly string[] | Record<string, boolean>
+    >({
+      'is-closed': true,
+      'is-open': false,
+    });
+
+    panel.className = 'ssr third-party';
+    root.append(panel);
+
+    enhance(root, () => {
+      classList(panel, classes);
+    });
+
+    expect([...panel.classList].sort()).toEqual([
+      'is-closed',
+      'ssr',
+      'third-party',
+    ]);
+
+    setClasses('is-open from-string');
+
+    expect([...panel.classList].sort()).toEqual([
+      'from-string',
+      'is-open',
+      'ssr',
+      'third-party',
+    ]);
+
+    setClasses(['from-array', 'is-open']);
+
+    expect([...panel.classList].sort()).toEqual([
+      'from-array',
+      'is-open',
+      'ssr',
+      'third-party',
+    ]);
+
+    setClasses({
+      'from-array': false,
+      'is-closed': true,
+      'is-open': false,
+    });
+
+    expect([...panel.classList].sort()).toEqual([
+      'is-closed',
+      'ssr',
+      'third-party',
+    ]);
+  });
+
+  test('style object bindings update controlled properties', () => {
+    const root = document.createElement('main');
+    const panel = document.createElement('section');
+    const [open, setOpen] = signal(false);
+
+    panel.style.width = '10px';
+    root.append(panel);
+
+    enhance(root, () => {
+      style(panel, () =>
+        open()
+          ? { '--state': 'open', color: 'green', opacity: 1 }
+          : { '--state': 'closed', opacity: 0 },
+      );
+    });
+
+    expect(panel.style.width).toBe('10px');
+    expect(panel.style.opacity).toBe('0');
+    expect(panel.style.color).toBe('');
+    expect(panel.style.getPropertyValue('--state')).toBe('closed');
+
+    setOpen(true);
+
+    expect(panel.style.width).toBe('10px');
+    expect(panel.style.opacity).toBe('1');
+    expect(panel.style.color).toBe('green');
+    expect(panel.style.getPropertyValue('--state')).toBe('open');
+
+    setOpen(false);
+
+    expect(panel.style.width).toBe('10px');
+    expect(panel.style.opacity).toBe('0');
+    expect(panel.style.color).toBe('');
+    expect(panel.style.getPropertyValue('--state')).toBe('closed');
+  });
+
+  test('style bindings patch raw strings and kebab-case properties', () => {
+    const root = document.createElement('main');
+    const panel = document.createElement('section');
+    const [styles, setStyles] = signal<
+      string | Record<string, string | number | null>
+    >('color: red; --state: loading;');
+
+    panel.style.width = '10px';
+    root.append(panel);
+
+    const cleanup = enhance(root, () => {
+      style(panel, styles);
+    });
+
+    expect(panel.style.width).toBe('10px');
+    expect(panel.style.color).toBe('red');
+    expect(panel.style.getPropertyValue('--state')).toBe('loading');
+
+    setStyles({
+      '--state': null,
+      'font-size': '14px',
+      color: 'blue',
+    });
+
+    expect(panel.style.width).toBe('10px');
+    expect(panel.style.color).toBe('blue');
+    expect(panel.style.fontSize).toBe('14px');
+    expect(panel.style.getPropertyValue('--state')).toBe('');
+
+    cleanup();
+    setStyles('color: green; font-size: 16px;');
+
+    expect(panel.style.color).toBe('blue');
+    expect(panel.style.fontSize).toBe('14px');
+  });
+
+  test('binding helpers can be disposed directly outside enhance scopes', () => {
+    const label = document.createElement('span');
+    const [count, setCount] = signal(0);
+
+    const cleanup = text(label, count);
+
+    expect(label.textContent).toBe('0');
+
+    setCount(1);
+    expect(label.textContent).toBe('1');
+
+    cleanup();
+    setCount(2);
+
+    expect(label.textContent).toBe('1');
+  });
+
+  test('binding cleanups are safe after owner scope cleanup', () => {
+    const root = document.createElement('main');
+    const label = document.createElement('span');
+    const [count, setCount] = signal(0);
+    let bindingCleanup: () => void = () => {
+      throw new Error('Binding cleanup was not assigned.');
+    };
+
+    root.append(label);
+
+    const scopeCleanup = enhance(root, () => {
+      bindingCleanup = text(label, count);
+    });
+
+    setCount(1);
+    expect(label.textContent).toBe('1');
+
+    scopeCleanup();
+    bindingCleanup();
+    bindingCleanup();
+    setCount(2);
+
+    expect(label.textContent).toBe('1');
+  });
+
+  test('enhance cleanup is idempotent and disposes manual resources once', () => {
+    const root = document.createElement('main');
+    const calls: string[] = [];
+
+    const cleanup = enhance(root, () => {
+      onCleanup(() => {
+        calls.push('manual cleanup');
+      });
+
+      return () => {
+        calls.push('setup cleanup');
+      };
+    });
+
+    cleanup();
+    cleanup();
+
+    expect(calls).toEqual(['setup cleanup', 'manual cleanup']);
+  });
+
+  test('enhance cleanup still disposes owner when setup cleanup throws', () => {
+    const root = document.createElement('main');
+    const label = document.createElement('span');
+    const [count, setCount] = signal(0);
+
+    root.append(label);
+
+    const cleanup = enhance(root, () => {
+      text(label, count);
+
+      return () => {
+        throw new Error('setup cleanup failed');
+      };
+    });
+
+    expect(label.textContent).toBe('0');
+    expect(() => cleanup()).toThrow('setup cleanup failed');
+
+    setCount(1);
+    expect(label.textContent).toBe('0');
+    expect(() => cleanup()).not.toThrow();
+  });
+
+  test('onCleanup timer pattern clears intervals when enhance scope disposes', () => {
+    vi.useFakeTimers();
+
+    try {
+      const root = document.createElement('main');
+      let ticks = 0;
+
+      const cleanup = enhance(root, () => {
+        const intervalId = window.setInterval(() => {
+          ticks += 1;
+        }, 100);
+
+        onCleanup(() => {
+          window.clearInterval(intervalId);
+        });
+      });
+
+      vi.advanceTimersByTime(250);
+      expect(ticks).toBe(2);
+
+      cleanup();
+      vi.advanceTimersByTime(500);
+
+      expect(ticks).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('repeated enhance/dispose cycles do not leave reactive subscribers alive', () => {
+    const [count, setCount] = signal(0);
+    let runs = 0;
+
+    for (let index = 0; index < 100; index += 1) {
+      const cleanup = enhance(document.createElement('main'), () => {
+        effect(() => {
+          count();
+          runs += 1;
+        });
+      });
+
+      cleanup();
+    }
+
+    const runsAfterSetup = runs;
+
+    setCount(1);
+
+    expect(runs).toBe(runsAfterSetup);
+  });
+
+  test('event listeners are owned by enhance scopes', () => {
+    const root = document.createElement('main');
+    const button = document.createElement('button');
+    let clicks = 0;
+
+    root.append(button);
+
+    const cleanup = enhance(root, () => {
+      on(button, 'click', () => {
+        clicks += 1;
+      });
+    });
+
+    button.click();
+    expect(clicks).toBe(1);
+
+    cleanup();
+    cleanup();
+    button.click();
+
+    expect(clicks).toBe(1);
+  });
+
+  test('event listener cleanups can still be used directly', () => {
+    const button = document.createElement('button');
+    let clicks = 0;
+
+    const cleanup = on(button, 'click', () => {
+      clicks += 1;
+    });
+
+    button.click();
+    expect(clicks).toBe(1);
+
+    cleanup();
+    button.click();
+
+    expect(clicks).toBe(1);
+  });
+
+  test('mount clears existing children before setup while enhance preserves them', () => {
+    const enhanced = document.createElement('main');
+    const mounted = document.createElement('main');
+
+    enhanced.innerHTML = '<p>SSR</p>';
+    mounted.innerHTML = '<p>SSR</p>';
+
+    const enhanceCleanup = enhance(enhanced, (root) => {
+      root.append(document.createElement('button'));
+    });
+
+    const mountCleanup = mount(mounted, (root) => {
+      expect(root.childElementCount).toBe(0);
+      root.append(document.createElement('button'));
+    });
+
+    expect(enhanced.querySelector('p')?.textContent).toBe('SSR');
+    expect(enhanced.querySelector('button')).not.toBeNull();
+    expect(mounted.querySelector('p')).toBeNull();
+    expect(mounted.querySelector('button')).not.toBeNull();
+
+    enhanceCleanup();
+    mountCleanup();
+  });
+
+  test('mount clears children synchronously and does not restore them after setup errors', () => {
+    const root = document.createElement('main');
+
+    root.innerHTML = '<p>SSR</p>';
+
+    expect(() => {
+      mount(root, () => {
+        expect(root.childElementCount).toBe(0);
+        throw new Error('mount setup failed');
+      });
+    }).toThrow('mount setup failed');
+
+    expect(root.childElementCount).toBe(0);
+  });
+
+  test('mount cleanup is idempotent', () => {
+    const root = document.createElement('main');
+    const calls: string[] = [];
+
+    const cleanup = mount(root, () => {
+      onCleanup(() => {
+        calls.push('owner cleanup');
+      });
+
+      return () => {
+        calls.push('setup cleanup');
+      };
+    });
+
+    cleanup();
+    cleanup();
+
+    expect(calls).toEqual(['setup cleanup', 'owner cleanup']);
+  });
+});

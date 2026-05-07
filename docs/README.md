@@ -1,0 +1,50 @@
+# domjuggler Docs
+
+This docs folder is the learning path and current reference for `domjuggler`.
+It should describe what works now, not what we merely plan to build later.
+
+## Start Here
+
+1. [Getting Started](./getting-started.md)
+2. [DOM Guide](./dom.md)
+3. [Lifecycle and Cleanup](./lifecycle-and-cleanup.md)
+4. [Core Reactivity](./core.md)
+5. [Islands](./islands.md)
+
+That order teaches the library from the outside in: first how to use it on a
+page, then how cleanup works, then how the reactive graph and islands runtime
+fit underneath.
+
+## Task Guides
+
+- [Recipes](./recipes.md) shows common user-facing patterns:
+  counters, toggles, forms, delegated events, standalone bindings, shared state,
+  and rescanning inserted HTML.
+- [API Reference](./api.md) lists every public function and type that exists
+  today.
+- [Architecture](./architecture.md) explains package boundaries and internal
+  design choices.
+- [Technical Reading Path](./technical-tutorial.md) points maintainers through
+  the codebase in a sensible order.
+- [Technical Deep Dive](./technical-deep-dive.md) keeps the longer source-tree
+  walkthrough.
+
+## Current Reality
+
+Already implemented:
+
+- `signal`, `memo`, `effect`, `batch`, `root`, `onCleanup`, and `untrack`
+- `enhance()` for existing HTML
+- `mount()` for owned containers
+- reactive `text`, `attr`, `prop`, `classList`, and `style` bindings
+- owner-aware `on()` listener cleanup
+- host-agnostic islands scanning, scheduling, hydration, cleanup, and retry
+
+Still planned:
+
+- anchored `when()` DOM regions
+- keyed `each()` DOM reconciliation
+- islands `onError`
+
+Until `when()` and `each()` are rebuilt, treat them as current one-shot helper
+functions only.
