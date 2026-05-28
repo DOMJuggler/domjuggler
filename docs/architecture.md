@@ -17,7 +17,7 @@ Current architectural decisions:
 
 - `core` uses a synchronous push-pull graph with lazy cached memos and outer-batch flushing
 - `dom` preserves existing HTML by default, with cleanup-returning reactive write bindings for targeted nodes
-- `dom` will use anchored DOM updates for `when` and keyed `each`
+- `dom` uses paired comment anchors for `when` conditional regions and keyed `each` list regions, with one owner scope per active branch or row
 - `enhance()` creates a disposable root scope for cleanup ownership
 - `mount()` creates a disposable root scope for DOM the client runtime owns and clears existing children before setup
 - `islands` only exposes the runtime and public types; prop parsing, scanning, and scheduling stay internal
@@ -26,7 +26,6 @@ Current architectural decisions:
 
 Current gaps:
 
-- `when()` and `each()` are not anchored DOM operators yet
 - islands error handling still needs a dedicated policy beyond basic lifecycle guards and smoke tests
 
 ## Package Boundaries
@@ -53,10 +52,9 @@ client runtime owns that container.
 
 The repo keeps separate unit and browser projects:
 
-- unit tests cover the reactive graph, public exports, and current one-shot
-  helper behavior
-- browser tests cover DOM bindings, cleanup ownership, mount/enhance behavior,
-  and islands lifecycle smoke paths
+- unit tests cover the reactive graph and public exports
+- browser tests cover DOM bindings, anchored `when()`/`each()` regions, cleanup
+  ownership, mount/enhance behavior, and islands lifecycle smoke paths
 
 `npm run check:ci` builds, lints, typechecks, runs all tests, and validates
 package/type exports.

@@ -59,14 +59,14 @@ Be precise about what works today versus what is planned.
 - `mount()` as an owned-root setup scope that clears existing children before setup
 - `on()` returning event-listener cleanup and registering it with the current owner scope when present
 - reactive `text()`, `attr()`, `prop()`, `classList()`, and `style()` bindings for accessor values, with returned cleanup functions and static values kept as one-shot writes
+- anchored `when()` conditional regions and keyed `each()` list regions, using paired comment anchors and one owner scope per active branch or row, with owner-linked disposal
 - islands scanning, scheduling, hydration guards, explicit disposal, and retry-after-failure
 
 ### Still scaffolded or partial
 
-- `when()` and `each()` are still one-shot helpers, not anchored DOM operators
 - islands `onError` is planned but not implemented yet
 
-Do not describe anchored conditional/list reactivity as finished yet. The simple DOM binding layer now uses the core graph, but the DOM region helpers have not been rebuilt on top of it.
+Milestone 2 (DOM bindings) is complete. The next checkpoint is the Post-Milestone 2 Reactive Contract Review in `DOMJUGGLER_PLAN.md`, before islands hardening.
 
 ## Architecture Guardrails
 
@@ -83,8 +83,8 @@ Keep these boundaries intact unless there is an explicit architectural decision 
 
 Follow this order unless a task explicitly says otherwise:
 
-1. Implement anchored `when()` and keyed `each()`
-2. Harden islands error handling and strategy coverage
+1. Run the Post-Milestone 2 Reactive Contract Review checkpoint
+2. Harden islands error handling (`onError`) and strategy coverage
 3. Expand examples and docs
 
 When in doubt, prefer correctness of:
@@ -113,7 +113,8 @@ Do not improvise a different reactive model without updating the plan first.
 When writing docs, examples, or explanations:
 
 - clearly separate "works today" from "planned"
-- do not present anchored `when()` / `each()` reactivity as finished
+- `when()` / `each()` are anchored DOM operators now; document them with their
+  current `(parent, ...)` signatures, not the old one-shot return-value shape
 - keep static-site integration examples host-level and generic
 - do not imply host-specific runtime helpers are part of this package
 - keep the split docs learning path current when public behavior changes

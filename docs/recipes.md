@@ -259,23 +259,73 @@ async function insertResults() {
 
 `scan()` accepts any `ParentNode`, so you can scan only the new subtree.
 
-## Current `when()` And `each()` Baseline
+## Toggle a region with `when()`
 
-These helpers are not DOM region operators yet, but they can still be useful as
-one-shot value helpers.
+`when()` owns the DOM between a pair of comment anchors and swaps branches as the
+condition flips. The outgoing branch's scope (effects, cleanups, DOM) is disposed
+on each swap.
 
 ```js
-const label = when(
-  isLoggedIn,
-  () => "Account",
-  () => "Sign in",
-);
+import { signal } from "domjuggler/core";
+import { enhance, on, text, when } from "domjuggler/dom";
 
-const names = each(
-  users,
-  (user) => user.id,
-  (user) => user.name,
-);
+const [open, setOpen] = signal(false);
+
+enhance(panel, (root) => {
+  on(root.querySelector("#toggle"), "click", () => setOpen((value) => !value));
+
+  when(
+    root,
+    open,
+    () => {
+      const body = document.createElement("div");
+      text(body, message);
+      return body;
+    },
+    () => document.createTextNode("Collapsed"),
+  );
+});
 ```
 
-Do not use them expecting live DOM insertion, removal, or reordering yet.
+The branch re-renders only when the boolean actually flips, so unrelated signal
+changes leave the open panel — and any state inside it — untouched.
+
+## Render a keyed list with `each()`
+
+`each()` renders one owner scope per item and reconciles by `key`. Persistent
+keys keep their DOM (moved when needed), new keys mount in list order, and
+removed keys dispose.
+
+```js
+import { signal } from "domjuggler/core";
+import { each, enhance, on, text } from "domjuggler/dom";
+
+const [todos, setTodos] = signal([{ id: 1, label: "First" }]);
+
+enhance(list, (root) => {
+  each(
+    root,
+    todos,
+    (todo) => todo.id,
+    (todo) => {
+      const li = document.createElement("li");
+      text(li, todo.label); // rendered once per key
+      on(li.appendChild(removeButton()), "click", () =>
+        setTodos((items) => items.filter((item) => item.id !== todo.id)),
+      );
+      return li;
+    },
+  );
+});
+
+function addTodo(label) {
+  setTodos((items) => [...items, { id: nextId(), label }]);
+}
+```
+
+Because rows are keyed, render runs once per `id`. To update a row's contents,
+drive them with signals the render closes over rather than relying on re-render.
+Reordering the array moves the existing DOM nodes instead of rebuilding them.
+
+Use `options.before` on either operator to insert the region before an existing
+child of the parent instead of appending it.

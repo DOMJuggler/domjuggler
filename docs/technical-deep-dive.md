@@ -14,7 +14,7 @@ Important context up front:
 - the cleanup scope and islands runtime already have useful behavior
 - the simple DOM write helpers now react to accessor values and return cleanup functions
 - `mount()` now owns and clears its container before setup
-- `when()` and `each()` are still scaffolded rather than final DOM operators
+- `when()` and `each()` are anchored DOM region operators with owner-scoped disposal
 
 Read this as a "how the system is built and where it is going" walkthrough,
 not as the first consumer API tutorial.
@@ -84,9 +84,9 @@ Validation is spread across a few places:
 - [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts) validates browser DOM access and parts of the islands lifecycle
 - [package.json](../package.json) wires `publint` and `attw` into the release checks
 
-This means the package shape, core runtime, simple DOM bindings, and islands
-runtime are now meaningful. The main DOM gap is anchored `when()` and keyed
-`each()`.
+This means the package shape, core runtime, DOM bindings (including anchored
+`when()` and keyed `each()`), and islands runtime are now meaningful. The main
+remaining runtime gap is the islands `onError` hook.
 
 ## 3. Source Tree Walkthrough
 
@@ -241,6 +241,7 @@ Relevant files:
 - [src/dom/on.ts](../src/dom/on.ts)
 - [src/dom/when.ts](../src/dom/when.ts)
 - [src/dom/each.ts](../src/dom/each.ts)
+- [src/dom/region.ts](../src/dom/region.ts)
 - [src/internal/utils.ts](../src/internal/utils.ts)
 
 #### `enhance()`
@@ -298,18 +299,23 @@ This pairs naturally with `enhance()` and the current cleanup scope behavior.
 
 - [src/dom/when.ts](../src/dom/when.ts)
 - [src/dom/each.ts](../src/dom/each.ts)
+- [src/dom/region.ts](../src/dom/region.ts) (shared anchored-region helpers)
 
-Today they are only one-shot helpers:
+Both are anchored DOM region operators that take an explicit `parent`, insert a
+pair of comment anchors, and return a region cleanup:
 
-- `when()` chooses one branch now and returns its value
-- `each()` maps the current array and returns the rendered results
-
-Planned behavior:
-
-- both will move to anchored DOM regions
-- `when()` will use paired comment anchors
-- `each()` will use keyed reconciliation with head/tail matching plus keyed lookup fallback
-- region removal will dispose child owners and cleanups
+- `when(parent, condition, render, fallback?, options?)` runs a controlling
+  effect that tracks `condition`. It re-renders only when the boolean flips, and
+  the active branch lives in its own owner scope that is disposed on swap.
+- `each(parent, list, key, render, options?)` renders one owner scope per item
+  and reconciles with start/end synchronisation plus a keyed map for the middle
+  (no longest-increasing-subsequence pass): persistent keys keep their DOM
+  (moved as needed), new keys mount in list order, and removed keys dispose.
+- Branch and row scopes are parented to the owner captured when the operator
+  runs — not to the controlling effect — so they survive effect reruns and are
+  torn down when the surrounding scope disposes. `region.ts` builds them with
+  `getOwner()` + `runWithOwner()` + `root()`, registers node removal as an owner
+  cleanup, and untracks the render so it never subscribes the controlling effect.
 
 ### Islands layer
 
@@ -421,14 +427,13 @@ These parts already provide real value:
 - `on()` returning listener cleanup and registering it with the current owner scope when present
 - reactive `text()`, `attr()`, `prop()`, `classList()`, and `style()` bindings for accessor values
 - direct cleanup returns from DOM write helpers
+- anchored `when()` conditional regions and keyed `each()` list regions, with owner-scoped disposal
 - islands scanning, scheduling, hydration guards, explicit disposal, and retry-after-failure
 
 ### Still scaffolded
 
 These parts exist but are not yet the final runtime:
 
-- anchored `when()` regions
-- keyed `each()` reconciliation
 - islands `onError` hook
 
 This split matters a lot when you choose examples or try to build production behavior on top of the current code.
@@ -629,15 +634,12 @@ Recommended API:
 
 Current state:
 
-- one-shot helper functions only
+- anchored DOM region operators
+- `when()` swaps branches between paired comment anchors on a boolean flip
+- `each()` does keyed reconciliation with DOM moves for persistent keys
+- removing a branch or row disposes its child owner and cleanups
 
-Planned state:
-
-- anchored DOM regions
-- keyed reconciliation
-- child owner disposal when a region is removed
-
-This is one of the biggest remaining implementation areas now that the core graph exists.
+This is implemented and exercised by the region browser tests.
 
 ### Case 7: Self-owned client root
 
@@ -781,8 +783,10 @@ This path is also already real enough to use for simple islands work.
 If you are building against the current runtime today, these are the most
 important limitations:
 
-- `when()` and `each()` are not anchored DOM utilities yet
 - islands background error handling is still missing its explicit `onError` hook
+- `each()` keys must be unique, and a row's `render` runs once per key; drive
+  per-row content with signals rather than expecting render to re-run on data
+  changes for the same key
 
 The safest way to use the current runtime is:
 
@@ -790,8 +794,8 @@ The safest way to use the current runtime is:
 - use `on()` for listener lifecycle; inside `enhance()` it is scope-owned automatically, outside a scope keep the returned cleanup
 - use `signal()`, `memo()`, and `effect()` for core reactive state and side effects
 - use DOM write helpers for targeted one-shot writes or live accessor bindings, and keep the returned cleanup when binding outside an owner scope
+- use `when()` and `each()` for conditional and keyed-list DOM regions
 - use islands for host-agnostic delayed activation
-- avoid assuming anchored conditional/list behavior until `when()` and `each()` are rebuilt as DOM region operators
 
 ## 8. How This Fits a Static Site Generator Like Harold
 
@@ -1075,20 +1079,22 @@ That order lets you understand:
 - owner-linked cleanup scopes are real
 - the islands runtime is already genuinely useful
 
-The next centerpiece is finishing the rest of the DOM layer.
+The DOM layer is now complete: anchored `when()` and keyed `each()` sit on top
+of the graph and owner tree. The next centerpiece is the Post-Milestone 2
+Reactive Contract Review, then hardening islands.
 
-Now that [src/internal/graph.ts](../src/internal/graph.ts) and [src/internal/owner.ts](../src/internal/owner.ts) are implemented, the rest of the package can start to "click" into place:
+With [src/internal/graph.ts](../src/internal/graph.ts) and [src/internal/owner.ts](../src/internal/owner.ts) implemented and the DOM region operators built on them, the package has clicked into place:
 
-- `when()` and `each()` can become anchored DOM operators
-- shared state across small browser entries can use the real core
+- `when()` and `each()` are anchored DOM operators with owner-scoped disposal
+- shared state across small browser entries uses the real core
 
 The best current interpretation of the repo is:
 
-- a strong scaffold
-- a working core and cleanup model
-- reactive simple DOM bindings with direct cleanup returns
+- a complete reactive core and DOM layer
+- a working cleanup and owner-disposal model
+- reactive DOM bindings plus anchored conditional/list regions, all with cleanup returns
 - a promising islands runtime
-- a clear next implementation path
+- a clear next implementation path (contract review, then islands `onError`)
 
 ## Appendix: Harold References Used for This Tutorial
 

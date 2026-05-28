@@ -20,7 +20,13 @@ export {
   signal,
   untrack,
 } from './core/index.js';
-export type { ClassListValue, DomSetup, StyleValue } from './dom/index.js';
+export type {
+  ClassListValue,
+  DomContent,
+  DomSetup,
+  RegionOptions,
+  StyleValue,
+} from './dom/index.js';
 export {
   attr,
   classList,

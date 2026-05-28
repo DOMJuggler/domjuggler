@@ -128,6 +128,15 @@ style(panel, () => ({ "--panel-opacity": open() ? 1 : 0 }));
 Inside `enhance()` or `mount()`, these are cleaned up automatically. Outside a
 scope, keep the returned cleanup.
 
+## Render Conditionals and Lists
+
+For DOM that appears, disappears, or repeats, use the anchored region operators
+`when(parent, condition, render, fallback?)` and
+`each(parent, list, key, render)`. They own a slice of the DOM between comment
+anchors and update only that slice — `when()` swaps branches when the condition
+flips, and `each()` reconciles a keyed list. See the
+[DOM Guide](./dom.md) and [Recipes](./recipes.md) for details.
+
 ## Use Islands When Activation Should Be Deferred
 
 HTML:

@@ -31,17 +31,10 @@ The minimum useful mental model:
 - `text()`, `attr()`, `prop()`, `classList()`, and `style()` bind state to nodes
 - `on()` attaches listeners and is scope-owned inside `enhance()` or `mount()`
 - `onCleanup()` is for timers, observers, subscriptions, and external resources
+- `when()` and `each()` are anchored DOM operators with owner-scoped disposal
 - islands lazy-load `init()` modules from static HTML markers
 
 ## What Not To Assume Yet
-
-These APIs exist, but are not final DOM operators yet:
-
-- `when()`
-- `each()`
-
-Today they are one-shot helpers. Do not teach them as live conditional/list DOM
-rendering until the anchored-region implementation lands.
 
 The islands runtime is useful today, but explicit `onError` handling for
 background hydration is still planned.

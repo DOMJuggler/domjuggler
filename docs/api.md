@@ -255,40 +255,50 @@ Current behavior:
 - registers cleanup with current owner when one exists
 - cleanup is safe to call more than once
 
-### `when(condition, render, fallback?)`
+### `when(parent, condition, render, fallback?, options?)`
 
-Current behavior is one-shot.
-
-```js
-const value = when(isOpen, renderOpen, renderClosed);
-```
-
-It evaluates the current condition and returns the selected branch result.
-
-Planned behavior:
-
-- anchored DOM region updates
-- disposal of removed branch owners
-
-### `each(items, key, render)`
-
-Current behavior is one-shot.
+Anchored conditional region.
 
 ```js
-const rows = each(users, (user) => user.id, renderUser);
+const cleanup = when(panel, isOpen, renderOpen, renderClosed);
 ```
 
-It maps the current array and returns the render result array.
+Current behavior:
 
-Planned behavior:
+- inserts paired comment anchors into `parent`
+- renders `render` while `condition` is truthy, `fallback` while falsy
+- `render`/`fallback` return a node, fragment, readonly node array, or nothing
+- re-renders only when the boolean flips; the active branch runs in its own
+  owner scope and is disposed on swap
+- `options.before` inserts the region before an existing child of `parent`
+- returns a cleanup that disposes the active branch and removes the anchors
 
-- keyed DOM reconciliation
-- disposal for removed item owners
+### `each(parent, list, key, render, options?)`
+
+Anchored keyed list region.
+
+```js
+const cleanup = each(list, users, (user) => user.id, renderUser);
+```
+
+Current behavior:
+
+- inserts paired comment anchors into `parent`
+- renders one scope per item; `render(item, index, key)` returns a node,
+  fragment, readonly node array, or nothing
+- `key` must be unique within the list; duplicate keys produce undefined
+  reconciliation
+- reconciles by `key`: persistent keys keep their DOM (moved as needed), new
+  keys mount in list order, removed keys dispose their owner scope
+- `options.before` inserts the list before an existing child of `parent`
+- returns a cleanup that disposes every row and removes the anchors
 
 ### DOM Types
 
 - `DomSetup<T>`
 - `VoidDomSetup<T>`
+- `DomContent`
+- `RegionOptions`
 - `ClassListValue`
 - `StyleValue`
 

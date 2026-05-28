@@ -8,6 +8,7 @@ export { enhance } from './enhance.js';
 export { mount } from './mount.js';
 export { on } from './on.js';
 export { prop } from './prop.js';
+export type { DomContent, RegionOptions } from './region.js';
 export type { StyleValue } from './style.js';
 export { style } from './style.js';
 export { text } from './text.js';

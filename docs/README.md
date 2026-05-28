@@ -38,13 +38,10 @@ Already implemented:
 - `mount()` for owned containers
 - reactive `text`, `attr`, `prop`, `classList`, and `style` bindings
 - owner-aware `on()` listener cleanup
+- anchored `when()` conditional regions
+- anchored keyed `each()` list regions
 - host-agnostic islands scanning, scheduling, hydration, cleanup, and retry
 
 Still planned:
 
-- anchored `when()` DOM regions
-- keyed `each()` DOM reconciliation
 - islands `onError`
-
-Until `when()` and `each()` are rebuilt, treat them as current one-shot helper
-functions only.

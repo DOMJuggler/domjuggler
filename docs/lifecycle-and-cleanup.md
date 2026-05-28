@@ -8,8 +8,9 @@ larger widgets.
 
 ## Golden Rules
 
-1. If you call `enhance()`, `mount()`, `root()`, `effect()`, a DOM binding, or
-   `on()` outside an existing owner scope, keep the cleanup it returns.
+1. If you call `enhance()`, `mount()`, `root()`, `effect()`, a DOM binding,
+   `on()`, `when()`, or `each()` outside an existing owner scope, keep the
+   cleanup it returns.
 2. If DOM can be removed or replaced later, keep and call the cleanup returned
    by `enhance()` or `mount()` before removing that DOM.
 3. Inside `enhance()`, `mount()`, or `root()`, DOM bindings and `on()` are
@@ -30,6 +31,8 @@ larger widgets.
 | `style(node, accessor)` | scope owns it | keep returned cleanup |
 | `on(node, type, handler)` | scope owns it | keep returned cleanup |
 | `effect(fn)` | scope owns it | keep returned cleanup |
+| `when(parent, condition, render)` | scope owns it | keep returned cleanup |
+| `each(parent, list, key, render)` | scope owns it | keep returned cleanup |
 | `setInterval`, observers, external subscriptions | use `onCleanup()` | clean up yourself |
 | island `init()` | return cleanup from `init()` | runtime calls returned cleanup |
 
@@ -107,6 +110,48 @@ stopClick();
 
 This is useful for small scripts, tests, or integration code that already has
 its own lifecycle.
+
+## Conditional and List Regions
+
+`when()` and `each()` own a slice of the DOM between comment anchors, and each
+active branch or list row runs inside its own owner scope.
+
+- swapping a `when()` branch disposes the previous branch's effects, cleanups,
+  and DOM before the next branch renders
+- removing an `each()` item disposes that row's scope; cleanup registered inside
+  a row (timers, `onCleanup()`, listeners) runs when that row is removed, not
+  only when the whole list is disposed
+- inside `enhance()`, `mount()`, or `root()`, the whole region — anchors,
+  controlling effect, and any active branch or rows — is torn down when the
+  surrounding scope disposes, so you do not need to call the region cleanup
+- outside a scope, keep the cleanup returned by `when()` / `each()` and call it
+  before removing the parent
+- teardown is best-effort: if a branch or row cleanup throws, the remaining
+  scopes are still disposed and the anchors are still removed, and the first
+  error is rethrown afterward
+
+```js
+import { signal } from "domjuggler/core";
+import { each, enhance, text } from "domjuggler/dom";
+
+const [items] = signal([{ id: 1, label: "First" }]);
+
+const cleanup = enhance(list, (root) => {
+  each(
+    root,
+    items,
+    (item) => item.id,
+    (item) => {
+      const li = document.createElement("li");
+      text(li, item.label); // rendered once per key
+      return li;
+    },
+  );
+});
+
+// Later, before removing the list:
+cleanup();
+```
 
 ## Many Event Targets
 
@@ -269,6 +314,7 @@ Before removing or replacing DOM, ask:
 - Did this DOM come from `mount()`? Call its cleanup.
 - Did I create bindings outside a scope? Call their cleanups.
 - Did I attach listeners outside a scope? Call their cleanups.
+- Did I create a `when()` or `each()` region outside a scope? Call its cleanup.
 - Did I create timers, observers, sockets, or third-party widgets? Register or
   call their cleanup.
 - Did an island runtime discover this DOM? Call the scan/start cleanup or

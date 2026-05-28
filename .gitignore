@@ -1,6 +1,8 @@
 node_modules
 dist
 .vitest
+.vitest-attachments
+**/__screenshots__
 coverage
 playwright-report
 test-results

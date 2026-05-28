@@ -16,9 +16,10 @@ The current implementation now includes:
 - a disposable cleanup scope for `enhance()`
 - reactive `text()`, `attr()`, `prop()`, `classList()`, and `style()` bindings for accessor values, with returned cleanup functions for standalone use
 - distinct `mount()` owned-root behavior that clears existing children before setup
+- anchored `when()` conditional regions and keyed `each()` list regions, each with owner-scoped disposal of removed branches and rows
 - basic islands lifecycle guards for canceling scheduled load hydration, disposing active islands, and retrying after failed hydration
 
-The main missing work is now anchored conditionals/lists and the planned islands `onError` path.
+The main missing runtime work is now the planned islands `onError` path.
 
 ## Docs
 
@@ -105,6 +106,61 @@ mount(document.querySelector("#app"), (root) => {
 Use `mount` when JS owns the container's contents. `mount()` clears existing children before `setup` runs, making it the owned-root counterpart to `enhance()`.
 
 > Decision rule: use `enhance` when the container's existing HTML is part of what the user should see. Use `mount` when the script renders the container's contents from scratch.
+
+## Conditionals and lists
+
+`when` and `each` are anchored DOM operators: they own a slice of the DOM between
+a pair of comment markers and update only that slice as state changes. They do
+not re-render their parent.
+
+```js
+import { signal } from "domjuggler/core";
+import { each, enhance, on, text, when } from "domjuggler/dom";
+
+const [open, setOpen] = signal(false);
+const [todos, setTodos] = signal([{ id: 1, label: "Write docs" }]);
+
+enhance(document.querySelector("#app"), (root) => {
+  const list = root.querySelector("ul");
+
+  // Conditional region — swaps the branch when `open` flips.
+  when(
+    root,
+    open,
+    () => {
+      const note = document.createElement("p");
+      text(note, "Now open");
+      return note;
+    },
+  );
+
+  // Keyed list region — keyed by id, so rows survive reordering.
+  each(
+    list,
+    todos,
+    (todo) => todo.id,
+    (todo) => {
+      const li = document.createElement("li");
+      text(li, todo.label); // rendered once per key
+      return li;
+    },
+  );
+
+  on(root.querySelector("#toggle"), "click", () => setOpen((value) => !value));
+});
+```
+
+What each piece does:
+
+- `when(parent, condition, render, fallback?)` renders `render` while `condition`
+  is truthy and `fallback` while falsy, disposing the outgoing branch's scope
+  (its effects, cleanups, and DOM) on each swap. It re-renders only when the
+  boolean actually flips.
+- `each(parent, list, key, render)` renders one scope per item. Rows whose `key`
+  persists keep their DOM (moved when needed), new keys mount, and removed keys
+  dispose. Render runs once per key — drive per-item updates with signals.
+- Both return a cleanup and tear down automatically when the surrounding
+  `enhance`/`mount` scope disposes.
 
 ## Islands example
 
@@ -250,8 +306,8 @@ npm run check:ci
 
 ## Near-term implementation order
 
-1. Add anchored conditionals and keyed lists.
-2. Harden the generic islands runtime.
+1. Run the post-Milestone 2 reactive contract review.
+2. Harden the generic islands runtime (add the `onError` path).
 3. Add shared-state and multi-entry examples.
 
 ## Notes

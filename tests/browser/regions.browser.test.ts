@@ -1,0 +1,605 @@
+import { describe, expect, test } from 'vitest';
+import { onCleanup, signal } from '../../src/core/index.js';
+import { each, enhance, text, when } from '../../src/dom/index.js';
+
+function el(tag: string, textContent?: string): HTMLElement {
+  const node = document.createElement(tag);
+
+  if (textContent !== undefined) {
+    node.textContent = textContent;
+  }
+
+  return node;
+}
+
+describe('when', () => {
+  test('renders the active branch and swaps on toggle', () => {
+    const root = el('main');
+    const [open, setOpen] = signal(false);
+
+    enhance(root, () => {
+      when(
+        root,
+        open,
+        () => el('p', 'open'),
+        () => el('p', 'closed'),
+      );
+    });
+
+    expect(root.querySelector('p')?.textContent).toBe('closed');
+
+    setOpen(true);
+    expect(root.querySelector('p')?.textContent).toBe('open');
+
+    setOpen(false);
+    expect(root.querySelector('p')?.textContent).toBe('closed');
+  });
+
+  test('renders nothing when false and no fallback is provided', () => {
+    const root = el('main');
+    const [show, setShow] = signal(true);
+
+    enhance(root, () => {
+      when(root, show, () => el('span', 'hi'));
+    });
+
+    expect(root.querySelector('span')?.textContent).toBe('hi');
+
+    setShow(false);
+    expect(root.querySelector('span')).toBeNull();
+
+    setShow(true);
+    expect(root.querySelector('span')?.textContent).toBe('hi');
+  });
+
+  test('render may return an array of nodes', () => {
+    const root = el('div');
+    const [show, setShow] = signal(true);
+
+    enhance(root, () => {
+      when(root, show, () => [el('i', '1'), el('i', '2')]);
+    });
+
+    expect(
+      [...root.querySelectorAll('i')].map((node) => node.textContent),
+    ).toEqual(['1', '2']);
+
+    setShow(false);
+    expect(root.querySelectorAll('i').length).toBe(0);
+  });
+
+  test('render may return an array containing a fragment', () => {
+    const root = el('div');
+    const [show, setShow] = signal(true);
+
+    enhance(root, () => {
+      when(root, show, () => {
+        const fragment = document.createDocumentFragment();
+        fragment.append(el('i', '1'), el('i', '2'));
+        return [fragment, el('i', '3')];
+      });
+    });
+
+    // The fragment's adopted children are tracked, not the empty fragment.
+    expect([...root.querySelectorAll('i')].map((n) => n.textContent)).toEqual([
+      '1',
+      '2',
+      '3',
+    ]);
+
+    setShow(false);
+    expect(root.querySelectorAll('i').length).toBe(0);
+  });
+
+  test('preserves surrounding markup and inserts before options.before', () => {
+    const root = el('main');
+    const header = el('header');
+    const footer = el('footer');
+    const [show, setShow] = signal(true);
+
+    root.append(header, footer);
+
+    enhance(root, () => {
+      when(root, show, () => el('section'), undefined, { before: footer });
+    });
+
+    expect(
+      [...root.children].map((child) => child.tagName.toLowerCase()),
+    ).toEqual(['header', 'section', 'footer']);
+
+    setShow(false);
+    expect(
+      [...root.children].map((child) => child.tagName.toLowerCase()),
+    ).toEqual(['header', 'footer']);
+  });
+
+  test('swapping disposes the previous branch scope', () => {
+    const root = el('main');
+    const [open, setOpen] = signal(true);
+    const [count, setCount] = signal(0);
+    const cleanups: string[] = [];
+    let openRenders = 0;
+
+    enhance(root, () => {
+      when(
+        root,
+        open,
+        () => {
+          openRenders += 1;
+          const node = el('p');
+          text(node, () => `count ${count()}`);
+          onCleanup(() => cleanups.push('open'));
+          return node;
+        },
+        () => el('p', 'closed'),
+      );
+    });
+
+    expect(root.querySelector('p')?.textContent).toBe('count 0');
+
+    setCount(1);
+    expect(root.querySelector('p')?.textContent).toBe('count 1');
+
+    setOpen(false);
+    expect(cleanups).toEqual(['open']);
+    expect(root.querySelector('p')?.textContent).toBe('closed');
+
+    // The disposed branch's text binding must no longer react.
+    setCount(2);
+    expect(root.querySelector('p')?.textContent).toBe('closed');
+
+    setOpen(true);
+    expect(openRenders).toBe(2);
+    expect(root.querySelector('p')?.textContent).toBe('count 2');
+  });
+
+  test('does not re-render when an upstream change does not flip the branch', () => {
+    const root = el('main');
+    const [n, setN] = signal(0);
+    let renders = 0;
+
+    enhance(root, () => {
+      when(
+        root,
+        () => n() > 5,
+        () => {
+          renders += 1;
+          return el('p');
+        },
+      );
+    });
+
+    expect(renders).toBe(0);
+
+    setN(1);
+    expect(renders).toBe(0);
+
+    setN(10);
+    expect(renders).toBe(1);
+
+    setN(11);
+    expect(renders).toBe(1);
+  });
+
+  test('returned cleanup removes the branch and the anchors', () => {
+    const root = el('main');
+    const [open] = signal(true);
+
+    const stop = when(root, open, () => el('p', 'x'));
+
+    expect(root.querySelector('p')?.textContent).toBe('x');
+
+    stop();
+    expect(root.querySelector('p')).toBeNull();
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('disposing the enclosing scope tears down the region', () => {
+    const root = el('main');
+    const [open] = signal(true);
+    const [count, setCount] = signal(0);
+    let cleaned = false;
+
+    const dispose = enhance(root, () => {
+      when(root, open, () => {
+        const node = el('p');
+        text(node, () => String(count()));
+        onCleanup(() => {
+          cleaned = true;
+        });
+        return node;
+      });
+    });
+
+    expect(root.querySelector('p')?.textContent).toBe('0');
+
+    dispose();
+    expect(cleaned).toBe(true);
+    expect(root.querySelector('p')).toBeNull();
+    expect(root.childNodes.length).toBe(0);
+
+    setCount(5);
+    expect(root.querySelector('p')).toBeNull();
+  });
+});
+
+interface ListHarness {
+  created: string[];
+  dispose: () => void;
+  disposed: string[];
+  nodeFor: (key: string) => Element | null;
+  order: () => (string | null)[];
+  root: HTMLElement;
+  setItems: (items: readonly string[]) => readonly string[];
+}
+
+function setupList(initial: readonly string[]): ListHarness {
+  const root = el('ul');
+  const [items, setItems] = signal<readonly string[]>(initial);
+  const created: string[] = [];
+  const disposed: string[] = [];
+
+  const dispose = enhance(root, () => {
+    each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        created.push(item);
+        const li = el('li', item);
+        li.dataset.key = item;
+        onCleanup(() => disposed.push(item));
+        return li;
+      },
+    );
+  });
+
+  return {
+    created,
+    dispose,
+    disposed,
+    nodeFor: (key) => root.querySelector(`[data-key="${key}"]`),
+    order: () => [...root.querySelectorAll('li')].map((li) => li.textContent),
+    root,
+    setItems,
+  };
+}
+
+describe('each', () => {
+  test('renders items in order', () => {
+    const list = setupList(['a', 'b', 'c']);
+
+    expect(list.order()).toEqual(['a', 'b', 'c']);
+  });
+
+  test('append reuses existing nodes and creates only the new row', () => {
+    const list = setupList(['a', 'b']);
+    const aNode = list.nodeFor('a');
+
+    list.setItems(['a', 'b', 'c']);
+
+    expect(list.order()).toEqual(['a', 'b', 'c']);
+    expect(list.nodeFor('a')).toBe(aNode);
+    expect(list.created).toEqual(['a', 'b', 'c']);
+  });
+
+  test('prepend reuses existing nodes', () => {
+    const list = setupList(['b', 'c']);
+
+    list.setItems(['a', 'b', 'c']);
+
+    expect(list.order()).toEqual(['a', 'b', 'c']);
+    expect(list.created).toEqual(['b', 'c', 'a']);
+  });
+
+  test('removing an item disposes only that row', () => {
+    const list = setupList(['a', 'b', 'c']);
+
+    list.setItems(['a', 'c']);
+
+    expect(list.order()).toEqual(['a', 'c']);
+    expect(list.disposed).toEqual(['b']);
+  });
+
+  test('reverse reorders without re-creating rows', () => {
+    const list = setupList(['a', 'b', 'c']);
+    const nodes = new Map(
+      (['a', 'b', 'c'] as const).map((key) => [key, list.nodeFor(key)]),
+    );
+
+    list.setItems(['c', 'b', 'a']);
+
+    expect(list.order()).toEqual(['c', 'b', 'a']);
+    expect(list.created).toEqual(['a', 'b', 'c']);
+
+    for (const [key, node] of nodes) {
+      expect(list.nodeFor(key)).toBe(node);
+    }
+  });
+
+  test('arbitrary reorder produces the correct order', () => {
+    const list = setupList(['a', 'b', 'c', 'd', 'e']);
+
+    list.setItems(['c', 'a', 'e', 'b', 'd']);
+
+    expect(list.order()).toEqual(['c', 'a', 'e', 'b', 'd']);
+    expect(list.created).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  test('replacing all items disposes old rows and creates new ones', () => {
+    const list = setupList(['a', 'b']);
+
+    list.setItems(['x', 'y', 'z']);
+
+    expect(list.order()).toEqual(['x', 'y', 'z']);
+    expect([...list.disposed].sort()).toEqual(['a', 'b']);
+    expect(list.created).toEqual(['a', 'b', 'x', 'y', 'z']);
+  });
+
+  test('clearing the list disposes every row', () => {
+    const list = setupList(['a', 'b', 'c']);
+
+    list.setItems([]);
+
+    expect(list.order()).toEqual([]);
+    expect([...list.disposed].sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  test('per-item reactive bindings update and stop after removal', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly { id: number }[]>([{ id: 1 }]);
+    const [tick, setTick] = signal(0);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item.id,
+        (item) => {
+          const li = el('li');
+          text(li, () => `${item.id}:${tick()}`);
+          return li;
+        },
+      );
+    });
+
+    expect(root.querySelector('li')?.textContent).toBe('1:0');
+
+    setTick(1);
+    expect(root.querySelector('li')?.textContent).toBe('1:1');
+
+    setItems([]);
+    setTick(2);
+    expect(root.querySelector('li')).toBeNull();
+  });
+
+  test('multi-node fragment rows move as a unit', () => {
+    const root = el('div');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b']);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item) => {
+          const fragment = document.createDocumentFragment();
+          fragment.append(el('span', `${item}1`), el('span', `${item}2`));
+          return fragment;
+        },
+      );
+    });
+
+    expect(
+      [...root.querySelectorAll('span')].map((s) => s.textContent),
+    ).toEqual(['a1', 'a2', 'b1', 'b2']);
+
+    setItems(['b', 'a']);
+    expect(
+      [...root.querySelectorAll('span')].map((s) => s.textContent),
+    ).toEqual(['b1', 'b2', 'a1', 'a2']);
+  });
+
+  test('rows whose render returns an array with a fragment move as a unit', () => {
+    const root = el('div');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b']);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item) => {
+          const fragment = document.createDocumentFragment();
+          fragment.append(el('span', `${item}1`), el('span', `${item}2`));
+          return [fragment, el('span', `${item}3`)];
+        },
+      );
+    });
+
+    expect(
+      [...root.querySelectorAll('span')].map((s) => s.textContent),
+    ).toEqual(['a1', 'a2', 'a3', 'b1', 'b2', 'b3']);
+
+    setItems(['b', 'a']);
+    expect(
+      [...root.querySelectorAll('span')].map((s) => s.textContent),
+    ).toEqual(['b1', 'b2', 'b3', 'a1', 'a2', 'a3']);
+
+    setItems(['a']);
+    expect(
+      [...root.querySelectorAll('span')].map((s) => s.textContent),
+    ).toEqual(['a1', 'a2', 'a3']);
+  });
+
+  test('inserts the list before options.before and grows in place', () => {
+    const root = el('div');
+    const footer = el('footer', 'footer');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b']);
+
+    root.append(footer);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item) => el('span', item),
+        { before: footer },
+      );
+    });
+
+    expect([...root.children].map((child) => child.textContent)).toEqual([
+      'a',
+      'b',
+      'footer',
+    ]);
+
+    setItems(['a', 'b', 'c']);
+    expect([...root.children].map((child) => child.textContent)).toEqual([
+      'a',
+      'b',
+      'c',
+      'footer',
+    ]);
+  });
+
+  test('returned cleanup tears down the list and the anchors', () => {
+    const root = el('ul');
+    const [items] = signal<readonly string[]>(['a', 'b']);
+
+    const stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => el('li', item),
+    );
+
+    expect(root.querySelectorAll('li').length).toBe(2);
+
+    stop();
+    expect(root.querySelectorAll('li').length).toBe(0);
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('disposing the enclosing scope tears down the list', () => {
+    const list = setupList(['a', 'b']);
+
+    expect(list.root.querySelectorAll('li').length).toBe(2);
+
+    list.dispose();
+    expect([...list.disposed].sort()).toEqual(['a', 'b']);
+    expect(list.root.querySelectorAll('li').length).toBe(0);
+    expect(list.root.childNodes.length).toBe(0);
+  });
+
+  test('renders once per key — same-key replacement does not re-render', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly { id: number; label: string }[]>([
+      { id: 1, label: 'first' },
+    ]);
+    let renders = 0;
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item.id,
+        (item) => {
+          renders += 1;
+          return el('li', item.label);
+        },
+      );
+    });
+
+    expect(root.querySelector('li')?.textContent).toBe('first');
+    expect(renders).toBe(1);
+
+    // Same key, new object: the row is reused, not re-rendered, so static
+    // content from the first render stays put.
+    setItems([{ id: 1, label: 'second' }]);
+    expect(renders).toBe(1);
+    expect(root.querySelector('li')?.textContent).toBe('first');
+  });
+});
+
+describe('region teardown errors', () => {
+  test('each cleanup is best-effort when a row cleanup throws', () => {
+    const root = el('ul');
+    const [items] = signal<readonly string[]>(['a', 'b', 'c']);
+    const disposed: string[] = [];
+
+    const stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        const li = el('li', item);
+        onCleanup(() => {
+          disposed.push(item);
+          if (item === 'b') {
+            throw new Error('cleanup b failed');
+          }
+        });
+        return li;
+      },
+    );
+
+    expect(root.querySelectorAll('li').length).toBe(3);
+
+    // The first error is rethrown, but every row is still disposed and the
+    // anchors are still removed.
+    expect(() => stop()).toThrow('cleanup b failed');
+    expect([...disposed].sort()).toEqual(['a', 'b', 'c']);
+    expect(root.querySelectorAll('li').length).toBe(0);
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('removing a single row is best-effort when its cleanup throws', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
+
+    const stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        const li = el('li', item);
+        if (item === 'b') {
+          onCleanup(() => {
+            throw new Error('cleanup b failed');
+          });
+        }
+        return li;
+      },
+    );
+
+    // Removing the throwing row surfaces the error but still updates the DOM.
+    expect(() => setItems(['a', 'c'])).toThrow('cleanup b failed');
+    expect(
+      [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['a', 'c']);
+
+    stop();
+  });
+
+  test('when cleanup is best-effort when the branch cleanup throws', () => {
+    const root = el('main');
+    const [open] = signal(true);
+
+    const stop = when(root, open, () => {
+      const node = el('p', 'open');
+      onCleanup(() => {
+        throw new Error('branch cleanup failed');
+      });
+      return node;
+    });
+
+    expect(root.querySelector('p')?.textContent).toBe('open');
+
+    // The branch DOM and the anchors are still removed despite the throw.
+    expect(() => stop()).toThrow('branch cleanup failed');
+    expect(root.querySelector('p')).toBeNull();
+    expect(root.childNodes.length).toBe(0);
+  });
+});

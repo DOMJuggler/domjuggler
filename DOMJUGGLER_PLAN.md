@@ -38,8 +38,9 @@ Important state note:
 - `text`, `attr`, `prop`, `classList`, and `style` now subscribe through effects when passed accessor values and return cleanup functions
 - `on` now returns event-listener cleanup and registers it with the current owner scope when present
 - `mount` now clears existing children before setup and creates an owned disposable root scope
-- the main missing runtime work is now anchored conditional/list DOM operators and islands error handling
-- `enhance` establishes a disposable root cleanup scope, and the islands runtime has basic cancel/retry guards, but DOM region helpers and islands error handling are still incomplete
+- `when` and `each` are now anchored DOM region operators: paired comment anchors, one owner scope per active branch or row, keyed list reconciliation with DOM moves, and owner-linked disposal of removed branches and rows (shared helpers live in `src/dom/region.ts`)
+- the main missing runtime work is now islands error handling (`onError`)
+- `enhance` establishes a disposable root cleanup scope, and the islands runtime has basic cancel/retry guards, but islands error handling is still incomplete; Milestone 2 (DOM bindings) is now complete and the Post-Milestone 2 Reactive Contract Review is the next checkpoint
 
 ### Planning update: April 26, 2026
 
@@ -223,8 +224,10 @@ domjuggler/
       class-list.ts
       style.ts
       on.ts
+      bind.ts
       when.ts
       each.ts
+      region.ts
     islands/
       index.ts
       runtime.ts
@@ -273,8 +276,9 @@ The current scaffold is aligned with the intended package boundary:
 
 The current scaffold is intentionally incomplete in these ways:
 
-- `when` and `each` are still one-shot return-value helpers, not anchored DOM region operators
 - islands runtime now covers basic scheduling cancellation, explicit disposal, and retry-after-failure behavior, but it still needs clearer error handling and broader integration tests
+
+`when` and `each` are no longer scaffolds: they are anchored DOM region operators with paired comment anchors, per-branch/per-row owner scopes, and keyed list reconciliation, covered by browser tests in `tests/browser/regions.browser.test.ts`.
 
 The core runtime is no longer placeholder-only:
 
@@ -482,12 +486,13 @@ Current simple DOM binding behavior:
 - DOM write helpers should return cleanup functions; static values return a no-op cleanup
 - class and style helpers should patch controlled names without removing unrelated existing DOM state
 
-Remaining DOM region work:
+Implemented DOM region behavior:
 
-- `when` should use paired comment anchors to own a precise DOM region for branch swaps
-- `each` should use the same anchored region model plus keyed reconciliation with DOM moves where possible
-- conditionals and lists should update within an existing enhancement scope rather than returning inert arrays
-- dynamic list and conditional regions should dispose child owners when DOM leaves the anchored region
+- `when` uses paired comment anchors to own a precise DOM region for branch swaps
+- `each` uses the same anchored region model plus keyed reconciliation with DOM moves where possible
+- conditionals and lists update within the existing enhancement scope rather than returning inert arrays
+- dynamic list and conditional regions dispose child owners when DOM leaves the anchored region
+- region teardown is best-effort: a throwing branch/row cleanup does not stop other scopes from disposing or anchors from being removed, and the first error is rethrown
 
 ### DOM API decisions for v1
 
@@ -862,16 +867,18 @@ Implement:
 
 Status:
 
-- API surface scaffolded
-- `enhance` now creates a disposable scope
-- `text`, `attr`, `prop`, `classList`, and `style` now subscribe through effects for accessor values, return cleanup functions, and keep static values as one-shot writes
-- `on` now auto-registers event-listener cleanup with owner scopes while still returning cleanup for standalone use
-- `mount` now clears existing children before setup and owns the container contents
-- `when` and `each` still need their planned DOM operator behavior
+- complete
+- `enhance` creates a disposable scope; `mount` clears existing children before setup and owns the container contents
+- `text`, `attr`, `prop`, `classList`, and `style` subscribe through effects for accessor values, return cleanup functions, and keep static values as one-shot writes
+- `on` auto-registers event-listener cleanup with owner scopes while still returning cleanup for standalone use
+- `when` is an anchored conditional operator: paired comment anchors, a controlling effect that re-renders only on a boolean flip, and an owner-scoped branch disposed on swap
+- `each` is an anchored keyed list operator: per-row owner scopes, start/end synchronisation plus a keyed map for the middle (no LIS), DOM moves for reused keys, forward-order creation for new keys, and disposal for removed keys
+- shared anchored-region helpers live in `src/dom/region.ts`; both operators register owner-linked anchor removal and return a region cleanup
+- covered by `tests/browser/regions.browser.test.ts` (branch swaps, fallback, `options.before`, owner-linked disposal, and keyed append/prepend/remove/reverse/shuffle/replace/clear with node-identity and per-row cleanup checks)
 
 Definition of done:
 
-- existing HTML can be enhanced without rerendering full roots, `mount` has owned-root behavior distinct from `enhance`, object-map `classList` preserves unrelated classes, and removed conditional/list regions reliably dispose child owners and cleanups
+- existing HTML can be enhanced without rerendering full roots, `mount` has owned-root behavior distinct from `enhance`, object-map `classList` preserves unrelated classes, and removed conditional/list regions reliably dispose child owners and cleanups — all met
 
 While implementing this milestone, record short notes — in commit messages, PR descriptions, or this plan — whenever a DOM helper or its tests rely on a specific Milestone 1 reactive contract clause. These notes feed the post-Milestone 2 reactive contract review described below.
 
@@ -1027,21 +1034,28 @@ Mitigation:
 
 ## Immediate Next Steps
 
-The next working session should build on the completed Milestone 1 core runtime, in this order:
+Milestone 1 (core) and Milestone 2 (DOM bindings, including anchored `when()`
+and keyed `each()`) are complete. The next working session should proceed in
+this order:
 
-1. Implement `when()` and `each()` as anchored region operators with the signatures described above.
-2. Add DOM/browser tests that branch swaps and list removals dispose anchored child owners and cleanups correctly.
-3. Run the Post-Milestone 2 Reactive Contract Review before starting on islands work, using the evidence collected during DOM binding and region work.
-4. Implement the islands runtime `onError` hook and wrap stale async init cleanup in `try` / `catch`.
-5. Expand islands strategy coverage after anchored DOM region work lands.
+1. Run the Post-Milestone 2 Reactive Contract Review, using the evidence collected during DOM binding and region work (see the evidence notes below).
+2. Implement the islands runtime `onError` hook and wrap stale async init cleanup in `try` / `catch`.
+3. Expand islands strategy coverage (`visible` and `media`) with browser tests.
+4. Build the three examples and finish the docs into a learnable/reference-ready set.
+
+Reactive contract evidence gathered while building the DOM region layer:
+
+- `when()` relies on synchronous outer-batch flushing so a branch swap is visible immediately after the triggering setter returns (see the swap/toggle browser tests).
+- `each()` relies on `untrack()` so per-row render and key extraction do not subscribe the controlling effect, and on owner-tree disposal so removing a row disposes its scope's effects and cleanups.
+- Both rely on child-owner disposal ordering (`disposeOwner` running finalizers, then children, then cleanups) so a disposed row's DOM removal cleanup runs after its inner bindings detach.
+- Neither operator needed memo equality collapse or the `check` diamond cascade directly; the boolean-flip guard in `when()` is hand-rolled rather than memo-backed, which is a data point for the "function-valued setter convention" and "memo equality" clauses under review.
 
 ## Next Session Checklist
 
 Use this checklist when resuming work:
 
-- preserve the Milestone 1 graph and owner semantics unless a failing test or documented plan update justifies changing them
-- implement paired-comment anchored DOM behavior for `when` and keyed `each`
-- add tests that branch swaps and list removals dispose anchored child owners correctly
+- preserve the Milestone 1 graph and owner semantics, and the Milestone 2 anchored-region behavior, unless a failing test or documented plan update justifies changing them
+- run the Post-Milestone 2 Reactive Contract Review and record a keep/drop/defer verdict for each clause
 - implement the islands runtime error hook before expanding strategy-specific behavior
 - wrap stale async init cleanup in `try` / `catch` and route failures through the scheduled-hydration `onError` path
 
@@ -1049,11 +1063,10 @@ Use this checklist when resuming work:
 
 The implementation order from this point should be:
 
-1. implement anchored `when()` and keyed `each()`
-2. run the Post-Milestone 2 Reactive Contract Review checkpoint
-3. harden `islands`
-4. add working examples and polish docs into a learnable/reference-ready set
-5. add publish workflow
+1. run the Post-Milestone 2 Reactive Contract Review checkpoint
+2. harden `islands` (add the `onError` path and broaden strategy browser coverage)
+3. add working examples and polish docs into a learnable/reference-ready set
+4. add publish workflow
 
 That keeps us moving toward a publishable package instead of drifting into a large design-only prototype.
 
@@ -1066,7 +1079,7 @@ This is a good stop point for now because:
 - the public entry points are established
 - the remaining work is implementation-heavy rather than architecture-heavy
 
-When work resumes, anchored `when()` and keyed `each()` should be the very next priority. The simple DOM bindings and owned `mount()` path now exercise the core graph, so the next useful pressure test is DOM region ownership and disposal.
+When work resumes, the Post-Milestone 2 Reactive Contract Review should be the very next priority. Anchored `when()` and keyed `each()` now exercise the core graph's owner disposal, untracking, and synchronous flush guarantees, so there is finally real evidence to decide which Solid-style contract clauses to keep, drop, or defer.
 
 ## Research Notes
 

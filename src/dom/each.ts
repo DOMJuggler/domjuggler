@@ -1,17 +1,239 @@
-import type { MaybeAccessor } from '../core/types.js';
+import { onCleanup } from '../core/cleanup.js';
+import { effect } from '../core/effect.js';
+import type { Cleanup, MaybeAccessor } from '../core/types.js';
+import { untrack } from '../core/untrack.js';
 import { resolveValue } from '../internal/utils.js';
+import {
+  captureRegionOwner,
+  createAnchors,
+  createErrorSink,
+  type DomContent,
+  type ErrorSink,
+  moveBefore,
+  type RegionOptions,
+  type RegionScope,
+  renderScope,
+} from './region.js';
 
-// Iterates over a (possibly reactive) list and maps each item through a
-// `render` callback. The `key` function extracts a stable identity for each
-// item so that future reactive updates can reconcile which items were added,
-// moved, or removed. Returns an array of render results.
-export function each<Item, Key, Result>(
-  items: MaybeAccessor<readonly Item[]>,
+// A rendered list item: its identity key, the source item it was built from,
+// and the owner scope (plus DOM nodes) it produced.
+interface Row<Item, Key> {
+  readonly item: Item;
+  readonly key: Key;
+  readonly scope: RegionScope;
+}
+
+type CreateRow<Item, Key> = (
+  item: Item,
+  index: number,
+  rowKey: Key,
+  reference: Node | null,
+) => Row<Item, Key>;
+
+// Anchored keyed list region. Renders one scope per item of `list` (static or
+// reactive) between paired comment anchors, then reconciles on every change:
+// rows whose key persists keep their DOM (moved if needed), new keys mount, and
+// removed keys dispose. Identity comes from `key`, so each row is rendered once
+// and survives reorders; per-item reactivity should come from signals the
+// render closes over rather than re-running render.
+//
+// `render` may return a Node, a DocumentFragment, a readonly array of nodes, or
+// nothing. Returns a cleanup that disposes every row and removes the anchors.
+export function each<Item, Key>(
+  parent: Node,
+  list: MaybeAccessor<readonly Item[]>,
   key: (item: Item, index: number) => Key,
-  render: (item: Item, index: number, key: Key) => Result,
-): Result[] {
-  return resolveValue(items).map((item, index) => {
-    const itemKey = key(item, index);
-    return render(item, index, itemKey);
+  render: (item: Item, index: number, key: Key) => DomContent,
+  options?: RegionOptions,
+): Cleanup {
+  const regionOwner = captureRegionOwner();
+  const { end, removeAnchors } = createAnchors(parent, 'each', options?.before);
+
+  // Owner-linked anchor removal: disposing the surrounding scope removes the
+  // anchors too. Each row scope (a child of the region owner) removes its own
+  // nodes. Standalone callers rely on the returned cleanup instead.
+  onCleanup(removeAnchors);
+
+  const createRow: CreateRow<Item, Key> = (item, index, rowKey, reference) => {
+    const scope = renderScope(regionOwner, parent, reference, () =>
+      render(item, index, rowKey),
+    );
+
+    return { item, key: rowKey, scope };
+  };
+
+  let rows: Row<Item, Key>[] = [];
+
+  const stop = effect(() => {
+    const items = resolveValue(list);
+
+    untrack(() => {
+      // Reconcile best-effort: a throwing row cleanup is collected so the DOM
+      // update still completes, then surfaced once `rows` reflects the update.
+      const sink = createErrorSink();
+      rows = reconcile(parent, end, rows, items, key, createRow, sink);
+      sink.rethrow();
+    });
   });
+
+  return () => {
+    // Tear everything down best-effort, always removing the anchors, then
+    // rethrow the first error.
+    const sink = createErrorSink();
+    sink.run(stop);
+
+    for (const row of rows) {
+      sink.run(row.scope.dispose);
+    }
+
+    rows = [];
+    sink.run(removeAnchors);
+    sink.rethrow();
+  };
+}
+
+// Returns the DOM node that should follow the row at `index` — the first node
+// of the next non-empty row to its right, or the region's end anchor. Used as
+// the insertion reference when placing rows right-to-left.
+function refAfter<Item, Key>(
+  result: (Row<Item, Key> | undefined)[],
+  index: number,
+  end: Node,
+): Node {
+  for (let next = index + 1; next < result.length; next += 1) {
+    const node = result[next]?.scope.nodes[0];
+
+    if (node) {
+      return node;
+    }
+  }
+
+  return end;
+}
+
+// Keyed reconciliation using start/end synchronisation plus a keyed map for the
+// middle (no longest-increasing-subsequence pass). Correctness and linear
+// common-case behaviour are preferred over minimal DOM moves: reused rows in a
+// reordered middle may move more than strictly necessary.
+function reconcile<Item, Key>(
+  parent: Node,
+  end: Node,
+  oldRows: Row<Item, Key>[],
+  items: readonly Item[],
+  keyFn: (item: Item, index: number) => Key,
+  createRow: CreateRow<Item, Key>,
+  sink: ErrorSink,
+): Row<Item, Key>[] {
+  const newLength = items.length;
+  const newKeys = items.map((item, index) => keyFn(item, index));
+  const result: (Row<Item, Key> | undefined)[] = Array.from(
+    { length: newLength },
+    () => undefined,
+  );
+
+  let i = 0;
+  let oldEnd = oldRows.length - 1;
+  let newEnd = newLength - 1;
+
+  // 1. Sync from the start: reuse leading rows whose key is unchanged.
+  while (i <= oldEnd && i <= newEnd) {
+    const oldRow = oldRows[i];
+
+    if (oldRow === undefined || oldRow.key !== newKeys[i]) {
+      break;
+    }
+
+    result[i] = oldRow;
+    i += 1;
+  }
+
+  // 2. Sync from the end: reuse trailing rows whose key is unchanged.
+  while (i <= oldEnd && i <= newEnd) {
+    const oldRow = oldRows[oldEnd];
+
+    if (oldRow === undefined || oldRow.key !== newKeys[newEnd]) {
+      break;
+    }
+
+    result[newEnd] = oldRow;
+    oldEnd -= 1;
+    newEnd -= 1;
+  }
+
+  if (i > oldEnd) {
+    // 3. Only new rows remain: mount them before the synced tail (or the end).
+    const reference = refAfter(result, newEnd, end);
+
+    for (let index = i; index <= newEnd; index += 1) {
+      result[index] = createRow(
+        items[index] as Item,
+        index,
+        newKeys[index] as Key,
+        reference,
+      );
+    }
+  } else if (i > newEnd) {
+    // 4. Only old rows remain: dispose them.
+    for (let index = i; index <= oldEnd; index += 1) {
+      const removed = oldRows[index];
+
+      if (removed) {
+        sink.run(removed.scope.dispose);
+      }
+    }
+  } else {
+    // 5. Mixed middle: map remaining new keys, reuse matching old rows, dispose
+    //    the rest, then place every middle slot right-to-left.
+    const keyToNewIndex = new Map<Key, number>();
+
+    for (let index = i; index <= newEnd; index += 1) {
+      keyToNewIndex.set(newKeys[index] as Key, index);
+    }
+
+    const toBePatched = newEnd - i + 1;
+    let patched = 0;
+
+    for (let index = i; index <= oldEnd; index += 1) {
+      const oldRow = oldRows[index];
+
+      if (oldRow === undefined) {
+        continue;
+      }
+
+      const newIndex =
+        patched >= toBePatched ? undefined : keyToNewIndex.get(oldRow.key);
+
+      if (newIndex === undefined) {
+        sink.run(oldRow.scope.dispose);
+      } else {
+        result[newIndex] = oldRow;
+        patched += 1;
+      }
+    }
+
+    // Create the unmatched rows in forward order so render runs in list order.
+    // They are positioned by the placement pass below.
+    for (let index = i; index <= newEnd; index += 1) {
+      if (result[index] === undefined) {
+        result[index] = createRow(
+          items[index] as Item,
+          index,
+          newKeys[index] as Key,
+          end,
+        );
+      }
+    }
+
+    // Place every middle slot right-to-left so each insertion reference is a
+    // node already in its final position.
+    for (let index = newEnd; index >= i; index -= 1) {
+      const row = result[index];
+
+      if (row !== undefined) {
+        moveBefore(parent, row.scope, refAfter(result, index, end));
+      }
+    }
+  }
+
+  return result as Row<Item, Key>[];
 }

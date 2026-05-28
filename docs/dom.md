@@ -190,35 +190,78 @@ enhance(toolbar, (root) => {
 });
 ```
 
-## `when(condition, render, fallback?)`
+## `when(parent, condition, render, fallback?, options?)`
 
-Current behavior is one-shot.
+An anchored conditional region. `when()` inserts a pair of comment anchors into
+`parent` and renders `render` while `condition` is truthy, or `fallback` (if
+given) while it is falsy, swapping the DOM between the anchors as the boolean
+flips.
 
 ```js
-const result = when(
-  isOpen,
-  () => "open",
-  () => "closed",
+when(
+  panel,
+  open,
+  () => {
+    const body = document.createElement("div");
+    text(body, message);
+    return body;
+  },
+  () => document.createTextNode("Closed"),
 );
 ```
 
-It evaluates the current condition once and returns the selected branch result.
-It does not create an anchored DOM region yet.
+Behavior:
 
-## `each(items, key, render)`
+- `condition` may be a static boolean or a reactive accessor
+- `render` and `fallback` return a `Node`, a `DocumentFragment`, a readonly
+  array of nodes, or nothing
+- the active branch runs inside its own owner scope; swapping disposes the
+  outgoing branch's effects, cleanups, and DOM before the next branch renders
+- it re-renders only when the boolean actually flips, so an upstream change that
+  leaves the condition unchanged keeps the current branch and its state
+- only the region between the anchors is touched; surrounding markup is left
+  alone
+- returns a cleanup that disposes the active branch and removes the anchors
 
-Current behavior is one-shot.
+Use `options.before` to insert the region before an existing child of `parent`
+instead of appending it.
+
+## `each(parent, list, key, render, options?)`
+
+An anchored keyed list region. `each()` renders one scope per item of `list`
+between comment anchors, then reconciles on every change: rows whose `key`
+persists keep their DOM (moved when needed), new keys mount, and removed keys
+dispose.
 
 ```js
-const rendered = each(
-  items,
-  (item) => item.id,
-  (item, index, key) => `${index}:${key}:${item.label}`,
+each(
+  list,
+  todos,
+  (todo) => todo.id,
+  (todo) => {
+    const li = document.createElement("li");
+    text(li, todo.label); // rendered once per key
+    return li;
+  },
 );
 ```
 
-It maps the current array once and returns the rendered result array. It does
-not reconcile DOM nodes yet.
+Behavior:
+
+- `list` may be a static array or a reactive accessor
+- `key(item, index)` gives each item a stable identity; keys must be unique
+  within the list, as duplicate keys produce undefined reconciliation
+- `render(item, index, key)` returns a `Node`, a `DocumentFragment`, a readonly
+  array of nodes, or nothing, and runs once per key in list order
+- identity comes from `key`, so a row survives reorders rather than being
+  re-rendered; drive per-item updates with signals the render closes over
+- each row runs inside its own owner scope; removing an item disposes that
+  scope's effects, cleanups, and DOM
+- reconciliation uses start/end synchronisation plus a keyed map for the middle;
+  it favors correctness and linear common cases over minimal DOM moves
+- returns a cleanup that disposes every row and removes the anchors
+
+Use `options.before` to insert the list before an existing child of `parent`.
 
 ## Static Values vs Accessors
 
