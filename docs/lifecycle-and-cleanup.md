@@ -50,9 +50,10 @@ import { attr, classList, enhance, on, prop, style, text } from "domjuggler/dom"
 const [open, setOpen] = signal(false);
 const [saving] = signal(false);
 
+// #demo is the existing element you pass in; root is that same element.
 const cleanup = enhance(document.querySelector("#demo"), (root) => {
-  const button = root.querySelector("button");
-  const panel = root.querySelector(".panel");
+  const button = root.querySelector("button"); // <button>
+  const panel = root.querySelector(".panel"); // .panel element
 
   text(button, () => (open() ? "Close" : "Open"));
   attr(button, "aria-expanded", () => (open() ? "true" : "false"));
@@ -99,8 +100,11 @@ not restore those children.
 When a binding is created outside `enhance()`, `mount()`, or `root()`, keep its
 cleanup.
 
+Given existing `label` and `button` nodes (and a `count` signal plus an
+`increment` handler):
+
 ```js
-const stopText = text(label, count);
+const stopText = text(label, count); // (node, value)
 const stopClick = on(button, "click", increment);
 
 // Later:
@@ -130,19 +134,24 @@ active branch or list row runs inside its own owner scope.
   scopes are still disposed and the anchors are still removed, and the first
   error is rethrown afterward
 
+```html
+<ul data-todos></ul>
+```
+
 ```js
 import { signal } from "domjuggler/core";
 import { each, enhance, text } from "domjuggler/dom";
 
+const list = document.querySelector("[data-todos]"); // the <ul> you pass in
 const [items] = signal([{ id: 1, label: "First" }]);
 
-const cleanup = enhance(list, (root) => {
+const cleanup = enhance(list, (scope) => {
   each(
-    root,
-    items,
-    (item) => item.id,
+    scope, // parent the rows are written into
+    items, // the list (signal)
+    (item) => item.id, // key
     (item) => {
-      const li = document.createElement("li");
+      const li = document.createElement("li"); // row node returned to each()
       text(li, item.label); // rendered once per key
       return li;
     },
@@ -185,6 +194,7 @@ Use `onCleanup()` for work that `domjuggler` did not create.
 import { onCleanup } from "domjuggler/core";
 import { enhance } from "domjuggler/dom";
 
+// root is whatever element you pass in (e.g. document.querySelector("#widget")).
 enhance(root, () => {
   const intervalId = setInterval(tick, 1000);
 

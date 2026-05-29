@@ -118,6 +118,10 @@ listeners, but it does not restore the previous DOM.
 All simple DOM bindings accept either a static value or an accessor.
 
 ```js
+// button, label, and panel are elements selected inside the scope, e.g.
+//   const button = scope.querySelector("button");
+// open and saving are signals.
+
 text(label, () => (open() ? "Close" : "Open"));
 attr(button, "aria-expanded", () => (open() ? "true" : "false"));
 prop(button, "disabled", saving);
@@ -166,11 +170,13 @@ import { mount, on, text } from "domjuggler/dom";
 export function init(element, props) {
   const [count, setCount] = signal(props.start ?? 0);
 
-  return mount(element, (root) => {
-    root.innerHTML = `<button type="button">Count: <span></span></button>`;
+  // element is the island's own element, handed to init() by the runtime.
+  return mount(element, (scope) => {
+    // scope is that same element, scoped for querying its children.
+    scope.innerHTML = `<button type="button">Count: <span></span></button>`;
 
-    const button = root.querySelector("button");
-    const label = root.querySelector("span");
+    const button = scope.querySelector("button"); // <button>
+    const label = scope.querySelector("span"); // <span>, the count readout
 
     if (!button || !label) {
       return;
@@ -181,6 +187,11 @@ export function init(element, props) {
   });
 }
 ```
+
+In every example above, `count`/`setCount` come from `signal()` — they are
+reactive state, not DOM nodes. The nodes are `root` / `element` — the container
+you pass in, such as the element matched by `#app` — and whatever you select
+from `scope` inside the callback.
 
 Read next:
 

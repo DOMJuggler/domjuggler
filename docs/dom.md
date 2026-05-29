@@ -19,14 +19,40 @@ import {
 } from "domjuggler/dom";
 ```
 
+## Naming Used In These Examples
+
+The focused snippets name each argument by its role, not by a fixed identity —
+the same element can be a container in one snippet and a selected child in
+another:
+
+- The **container** is the element you pass in as the first argument to
+  `enhance()`, `mount()`, `when()`, or `each()`. It is `root` when handed to
+  `enhance()` / `mount()`, `scope` for that same element inside the callback, and
+  `parent` for the element `when()` / `each()` write into. When a snippet selects
+  it up front it is named for its markup, e.g. `form`, `panel`, `list`.
+- **Child elements** are nodes selected out of the container, such as
+  `const button = scope.querySelector("button")`. They are named for what they
+  are: `button`, `label`, `input`, `toggle`.
+- `count`, `open`, `saving`, `todos`, … are **signals or plain values**, never
+  DOM nodes.
+
+These focused snippets assume the selected nodes exist, so they skip the null
+checks a real script should keep (the [Recipes](./recipes.md) show the guarded
+form).
+
+So in `text(label, count)`, `label` is the element written to and `count` is the
+value written into it.
+
 ## `enhance(root, setup)`
 
 Use `enhance()` for existing HTML.
 
 ```js
+// root is the existing element you pass in (e.g. document.querySelector("#app")).
 const cleanup = enhance(root, (scope) => {
-  text(scope.querySelector("[data-label]"), label);
-  on(scope.querySelector("button"), "click", save);
+  // scope is that same element; query its children from it.
+  text(scope.querySelector("[data-label]"), "Ready"); // node, then value
+  on(scope.querySelector("button"), "click", save); // node, event, handler
 });
 ```
 
@@ -46,9 +72,10 @@ Inside setup, `text`, `attr`, `prop`, `classList`, `style`, `on`, `effect`, and
 Use `mount()` when JavaScript owns the container contents.
 
 ```js
+// root is the container you pass in; mount() clears it, then you fill it.
 const cleanup = mount(root, (scope) => {
   scope.innerHTML = `<button type="button">Save</button>`;
-  on(scope.querySelector("button"), "click", save);
+  on(scope.querySelector("button"), "click", save); // <button> selected from scope
 });
 ```
 
@@ -177,11 +204,12 @@ scope, keep and call the returned cleanup.
 For many buttons, prefer event delegation:
 
 ```js
-enhance(toolbar, (root) => {
-  on(root, "click", (event) => {
-    const button = event.target.closest("button[data-action]");
+// The [data-toolbar] element is passed in; scope is that same node.
+enhance(document.querySelector("[data-toolbar]"), (scope) => {
+  on(scope, "click", (event) => {
+    const button = event.target.closest("button[data-action]"); // clicked <button>
 
-    if (!button || !root.contains(button)) {
+    if (!button || !scope.contains(button)) {
       return;
     }
 
@@ -199,11 +227,11 @@ flips.
 
 ```js
 when(
-  panel,
-  open,
+  panel, // parent element the region is written into
+  open, // condition (signal)
   () => {
     const body = document.createElement("div");
-    text(body, message);
+    text(body, "Now open"); // a value, not a node
     return body;
   },
   () => document.createTextNode("Closed"),
@@ -235,11 +263,11 @@ dispose.
 
 ```js
 each(
-  list,
-  todos,
-  (todo) => todo.id,
+  list, // parent element the rows are written into
+  todos, // the list (signal)
+  (todo) => todo.id, // key
   (todo) => {
-    const li = document.createElement("li");
+    const li = document.createElement("li"); // row node returned to each()
     text(li, todo.label); // rendered once per key
     return li;
   },

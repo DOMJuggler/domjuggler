@@ -77,33 +77,44 @@ if (root) {
 
 Use `prop()` for live disabled state.
 
+```html
+<form data-save-form>
+  <button type="submit">Save</button>
+</form>
+```
+
 ```js
 import { signal } from "domjuggler/core";
 import { enhance, on, prop, text } from "domjuggler/dom";
 
-const [saving, setSaving] = signal(false);
+const form = document.querySelector("[data-save-form]"); // the <form> you pass in
 
-enhance(form, (root) => {
-  const button = root.querySelector("button[type='submit']");
+if (form) {
+  const [saving, setSaving] = signal(false);
 
-  if (!button) {
-    return;
-  }
+  enhance(form, (scope) => {
+    // scope is the same <form>; query its children from it.
+    const button = scope.querySelector("button[type='submit']"); // <button type=submit>
 
-  prop(button, "disabled", saving);
-  text(button, () => (saving() ? "Saving..." : "Save"));
-
-  on(root, "submit", async (event) => {
-    event.preventDefault();
-    setSaving(true);
-
-    try {
-      await saveForm();
-    } finally {
-      setSaving(false);
+    if (!button) {
+      return;
     }
+
+    prop(button, "disabled", saving);
+    text(button, () => (saving() ? "Saving..." : "Save"));
+
+    on(scope, "submit", async (event) => {
+      event.preventDefault();
+      setSaving(true);
+
+      try {
+        await saveForm();
+      } finally {
+        setSaving(false);
+      }
+    });
   });
-});
+}
 ```
 
 ## Many Buttons With One Listener
@@ -119,17 +130,21 @@ enhance(form, (root) => {
 ```js
 import { enhance, on } from "domjuggler/dom";
 
-enhance(document.querySelector("[data-toolbar]"), (root) => {
-  on(root, "click", (event) => {
-    const button = event.target.closest("button[data-action]");
+const toolbar = document.querySelector("[data-toolbar]"); // the <div> you pass in
 
-    if (!button || !root.contains(button)) {
-      return;
-    }
+if (toolbar) {
+  enhance(toolbar, (scope) => {
+    on(scope, "click", (event) => {
+      const button = event.target.closest("button[data-action]"); // clicked <button>
 
-    runAction(button.dataset.action);
+      if (!button || !scope.contains(button)) {
+        return;
+      }
+
+      runAction(button.dataset.action);
+    });
   });
-});
+}
 ```
 
 This creates one listener instead of one listener per button.
@@ -140,39 +155,52 @@ This creates one listener instead of one listener per button.
 import { signal } from "domjuggler/core";
 import { on, text } from "domjuggler/dom";
 
-const [count, setCount] = signal(0);
+const label = document.querySelector("#count"); // node the text is written into
+const button = document.querySelector("#inc"); // node the listener attaches to
 
-const stopText = text(label, count);
-const stopClick = on(button, "click", () => setCount((value) => value + 1));
+if (label && button) {
+  const [count, setCount] = signal(0);
 
-// Later:
-stopText();
-stopClick();
+  const stopText = text(label, count); // (node, value)
+  const stopClick = on(button, "click", () => setCount((value) => value + 1));
+
+  // Later:
+  stopText();
+  stopClick();
+}
 ```
 
 Outside `enhance()`, `mount()`, or `root()`, keep returned cleanups.
 
 ## Manual Timer Cleanup
 
+```html
+<div data-clock><time></time></div>
+```
+
 ```js
 import { onCleanup } from "domjuggler/core";
 import { enhance, text } from "domjuggler/dom";
 
-enhance(clock, (root) => {
-  const label = root.querySelector("time");
+const clock = document.querySelector("[data-clock]"); // the <div> you pass in
 
-  if (!label) {
-    return;
-  }
+if (clock) {
+  enhance(clock, (scope) => {
+    const label = scope.querySelector("time"); // <time> selected from scope
 
-  const id = setInterval(() => {
-    text(label, new Date().toLocaleTimeString());
-  }, 1000);
+    if (!label) {
+      return;
+    }
 
-  onCleanup(() => {
-    clearInterval(id);
+    const id = setInterval(() => {
+      text(label, new Date().toLocaleTimeString());
+    }, 1000);
+
+    onCleanup(() => {
+      clearInterval(id);
+    });
   });
-});
+}
 ```
 
 Use the same pattern for observers, sockets, subscriptions, and third-party
@@ -265,26 +293,42 @@ async function insertResults() {
 condition flips. The outgoing branch's scope (effects, cleanups, DOM) is disposed
 on each swap.
 
+```html
+<section data-panel>
+  <button id="toggle">Toggle</button>
+</section>
+```
+
 ```js
 import { signal } from "domjuggler/core";
 import { enhance, on, text, when } from "domjuggler/dom";
 
-const [open, setOpen] = signal(false);
+const panel = document.querySelector("[data-panel]"); // the <section> you pass in
 
-enhance(panel, (root) => {
-  on(root.querySelector("#toggle"), "click", () => setOpen((value) => !value));
+if (panel) {
+  const [open, setOpen] = signal(false);
 
-  when(
-    root,
-    open,
-    () => {
-      const body = document.createElement("div");
-      text(body, message);
-      return body;
-    },
-    () => document.createTextNode("Collapsed"),
-  );
-});
+  enhance(panel, (scope) => {
+    const toggle = scope.querySelector("#toggle"); // <button id="toggle">
+
+    if (!toggle) {
+      return;
+    }
+
+    on(toggle, "click", () => setOpen((value) => !value));
+
+    when(
+      scope, // parent the region is written into
+      open, // condition (signal)
+      () => {
+        const body = document.createElement("div");
+        text(body, "Now open"); // a value, not a node
+        return body;
+      },
+      () => document.createTextNode("Collapsed"),
+    );
+  });
+}
 ```
 
 The branch re-renders only when the boolean actually flips, so unrelated signal
@@ -296,27 +340,34 @@ changes leave the open panel — and any state inside it — untouched.
 keys keep their DOM (moved when needed), new keys mount in list order, and
 removed keys dispose.
 
+```html
+<ul data-todos></ul>
+```
+
 ```js
 import { signal } from "domjuggler/core";
 import { each, enhance, on, text } from "domjuggler/dom";
 
+const list = document.querySelector("[data-todos]"); // the <ul> you pass in
 const [todos, setTodos] = signal([{ id: 1, label: "First" }]);
 
-enhance(list, (root) => {
-  each(
-    root,
-    todos,
-    (todo) => todo.id,
-    (todo) => {
-      const li = document.createElement("li");
-      text(li, todo.label); // rendered once per key
-      on(li.appendChild(removeButton()), "click", () =>
-        setTodos((items) => items.filter((item) => item.id !== todo.id)),
-      );
-      return li;
-    },
-  );
-});
+if (list) {
+  enhance(list, (scope) => {
+    each(
+      scope, // parent the rows are written into
+      todos, // the list (signal)
+      (todo) => todo.id, // key
+      (todo) => {
+        const li = document.createElement("li"); // row node returned to each()
+        text(li, todo.label); // rendered once per key
+        on(li.appendChild(removeButton()), "click", () =>
+          setTodos((items) => items.filter((item) => item.id !== todo.id)),
+        );
+        return li;
+      },
+    );
+  });
+}
 
 function addTodo(label) {
   setTodos((items) => [...items, { id: nextId(), label }]);

@@ -11,6 +11,14 @@ Entry points:
 
 The root entry re-exports the public APIs from the three layer entries.
 
+In the focused snippets below, the **container** is the element you pass in as
+the first argument to `enhance()` / `mount()` / `when()` / `each()` — named
+`root` or `parent`, or for its markup like `panel` / `list`. Inside `enhance()` /
+`mount()` callbacks that same element is named `scope`. **Child elements** such
+as `button` and `label` are selected from it. `count`, `open`, `saving`, … are
+**signals or values**, not DOM nodes. So in `text(label, count)` the first
+argument is the node and the second is the value.
+
 ## Core
 
 Import from `domjuggler/core`.
@@ -124,8 +132,9 @@ For examples, read [DOM Guide](./dom.md) and [Recipes](./recipes.md).
 Creates a disposable scope for existing HTML.
 
 ```js
+// root is the element you pass in; scope is that same element (see naming above).
 const cleanup = enhance(root, (scope) => {
-  text(label, count);
+  text(label, count); // label is a child node, count is a value
 });
 ```
 
@@ -260,6 +269,7 @@ Current behavior:
 Anchored conditional region.
 
 ```js
+// panel = parent element the region is written into; isOpen = condition (signal).
 const cleanup = when(panel, isOpen, renderOpen, renderClosed);
 ```
 
@@ -278,6 +288,7 @@ Current behavior:
 Anchored keyed list region.
 
 ```js
+// list = parent element the rows are written into; users = the list (signal).
 const cleanup = each(list, users, (user) => user.id, renderUser);
 ```
 

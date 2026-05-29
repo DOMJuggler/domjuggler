@@ -68,20 +68,22 @@ strategy your host supports.
 import { signal } from "domjuggler/core";
 import { mount, on, text } from "domjuggler/dom";
 
+// element is the island's own element, passed to init() by the runtime.
 export function init(element, props) {
   const [count, setCount] = signal(props.start ?? 0);
 
   return mount(element, (root) => {
+    // root is that same element, scoped for querying its children.
     root.innerHTML = `<button type="button">Count: <span></span></button>`;
 
-    const button = root.querySelector("button");
-    const label = root.querySelector("span");
+    const button = root.querySelector("button"); // <button>
+    const label = root.querySelector("span"); // <span>, the count readout
 
     if (!button || !label) {
       return;
     }
 
-    text(label, count);
+    text(label, count); // (node, signal)
     on(button, "click", () => setCount((value) => value + 1));
   });
 }
