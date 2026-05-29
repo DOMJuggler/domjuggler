@@ -8,7 +8,6 @@ This repository is publish-oriented and locally validated, but the runtime is st
 
 The current implementation now includes:
 
-- a verified `npm run check:ci` pass as of May 7, 2026
 - a real initial reactive core with signal tracking, lazy memos, automatic effects, batching, owner disposal, and `untrack`
 - `Biome` for unified code style linting and formatting
 - an npm `min-release-age=4` guard in project `.npmrc`

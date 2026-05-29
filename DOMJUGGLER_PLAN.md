@@ -32,7 +32,6 @@ What already exists in the repo:
 
 Important state note:
 
-- the repo was re-verified locally on May 29, 2026 with `npm run check:ci` (build, lint, typecheck, 73 tests across 5 files, `publint`, and `attw` all green)
 - the core runtime is now backed by `src/internal/graph.ts` and `src/internal/owner.ts`
 - `signal`, `memo`, `effect`, `batch`, `root`, `onCleanup`, and `untrack` now have real dependency tracking, lazy memo caching, effect reruns, batching, owner disposal, and untracked reads
 - `text`, `attr`, `prop`, `classList`, and `style` now subscribe through effects when passed accessor values and return cleanup functions
