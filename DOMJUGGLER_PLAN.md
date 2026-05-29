@@ -32,7 +32,7 @@ What already exists in the repo:
 
 Important state note:
 
-- the repo was re-verified locally on May 7, 2026 with `npm run check:ci`
+- the repo was re-verified locally on May 29, 2026 with `npm run check:ci` (build, lint, typecheck, 73 tests across 5 files, `publint`, and `attw` all green)
 - the core runtime is now backed by `src/internal/graph.ts` and `src/internal/owner.ts`
 - `signal`, `memo`, `effect`, `batch`, `root`, `onCleanup`, and `untrack` now have real dependency tracking, lazy memo caching, effect reruns, batching, owner disposal, and untracked reads
 - `text`, `attr`, `prop`, `classList`, and `style` now subscribe through effects when passed accessor values and return cleanup functions
@@ -244,16 +244,27 @@ domjuggler/
   tests/
     unit/
       exports.test.ts
+      core-reactivity.test.ts
     browser/
       smoke.browser.test.ts
+      dom-bindings.browser.test.ts
+      regions.browser.test.ts
   examples/
     enhance-basic/
     islands-basic/
     multi-entry-shared-state/
   docs/
-    architecture.md
+    README.md
+    getting-started.md
+    core.md
+    dom.md
     api.md
+    recipes.md
+    lifecycle-and-cleanup.md
+    architecture.md
     islands.md
+    technical-tutorial.md
+    technical-deep-dive.md
   AGENTS.md
   package.json
   tsconfig.json
