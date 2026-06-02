@@ -39,7 +39,7 @@ Important state note:
 - `mount` now clears existing children before setup and creates an owned disposable root scope
 - `when` and `each` are now anchored DOM region operators: paired comment anchors, one owner scope per active branch or row, keyed list reconciliation with DOM moves, and owner-linked disposal of removed branches and rows (shared helpers live in `src/dom/region.ts`)
 - the main missing runtime work is now islands error handling (`onError`)
-- `enhance` establishes a disposable root cleanup scope, and the islands runtime has basic cancel/retry guards, but islands error handling is still incomplete; Milestone 2 (DOM bindings) is now complete and the Post-Milestone 2 Reactive Contract Review is the next checkpoint
+- `enhance` establishes a disposable root cleanup scope, and the islands runtime has basic cancel/retry guards, but islands error handling is still incomplete; Milestone 2 (DOM bindings) is complete, and the Post-Milestone 2 Reactive Contract Review is now complete (keep-all verdict, recorded below), so the islands `onError` path is the next implementation step
 
 ### Planning update: April 26, 2026
 
@@ -932,6 +932,52 @@ Deliverables:
 - code, tests, and docs updated to match the kept-clauses set in the same change
 - the plan's reactive contract sections rewritten so they describe the actual v1 behavior rather than the inherited Solid-style starting point
 
+### Review outcome (May 31, 2026)
+
+The review is complete. The decisive evidence is that the Milestone 2 DOM layer
+uses **no memos at all** — `when()` and `each()` are built on plain effects plus
+`untrack()`, and `grep` confirms `memo` appears nowhere in `src/dom/` or the
+browser tests, only in the core unit tests. So the memo-correctness clauses are
+not exercised by M2. Despite that, the verdict is **keep all seven clauses**,
+because the memo clauses exist to make the committed public `memo` primitive
+correct, not to serve the current DOM helpers. Dropping them would mean either
+cutting `memo` (not on the table for v1) or shipping a `memo` that double-computes
+in diamond graphs — trading tested correctness for marginal bytes while the size
+targets remain advisory and currently met.
+
+Per-clause verdicts:
+
+- **`check` state + diamond dedup cascade** — KEEP. Not used by M2 (no DOM
+  memos), but it is the mechanism that makes the public `memo` primitive correct
+  for memo-to-memo diamonds. The shared-state-across-entry-points goal will
+  produce memo chains even though the DOM layer does not. Already implemented
+  (`markMemoCheck` / `markMemoSubscribersCheck` / `hasSourceChanged` in
+  `graph.ts`) and tested; cheap to retain.
+- **memo equality collapse** — KEEP. Same rationale: `recomputeMemo` only bumps
+  `version` when `Object.is` reports a change, so an equal recompute does not wake
+  downstream subscribers. Tied to the `memo` primitive, not to M2.
+- **memo throws → stay dirty, retry on next read** — KEEP. A few lines in
+  `recomputeMemo`'s catch (set `dirty`, rethrow). Small, sensible, no DOM reliance.
+- **error collection across the flush queue (drain-then-rethrow)** — KEEP. For
+  enhancement scripts, throw-on-first would leave queued effects unrun and the DOM
+  partially updated; draining then rethrowing the first error is the more robust
+  fit for the enhancement-first use case. Modest complexity in `flushEffects`.
+- **owner finalizer list ordered before children and user cleanups** — KEEP.
+  Strongest case: directly relied on by `each`/`when` so a removed row's DOM
+  removal cleanup runs after its inner bindings detach (`disposeOwner` runs
+  finalizers → children → cleanups in `owner.ts`).
+- **update-depth limit** — KEEP. Cheap, protective safety circuit (`maxUpdateDepth`
+  in `flushEffects`); never part of the public API.
+- **function-valued signal setter convention** — KEEP. The updater form
+  (`setCount((value) => value + 1)`) is used throughout the docs and examples and
+  is standard. Storing a function value still requires the `set(() => fn)`
+  workaround; that ambiguity is accepted for v1.
+
+No clause was dropped or deferred, so no code or test changes were required by the
+review. The reactive contract sections above (`core`, internal graph design,
+ownership, effect lifecycle, error policy) now stand as the confirmed v1 baseline
+rather than an inherited Solid-style draft.
+
 What this section is not:
 
 - it is not a milestone and has no shipping deliverable beyond plan and code consistency
@@ -1044,14 +1090,13 @@ Mitigation:
 
 ## Immediate Next Steps
 
-Milestone 1 (core) and Milestone 2 (DOM bindings, including anchored `when()`
-and keyed `each()`) are complete. The next working session should proceed in
-this order:
+Milestone 1 (core), Milestone 2 (DOM bindings, including anchored `when()` and
+keyed `each()`), and the Post-Milestone 2 Reactive Contract Review (keep-all
+verdict) are complete. The next working session should proceed in this order:
 
-1. Run the Post-Milestone 2 Reactive Contract Review, using the evidence collected during DOM binding and region work (see the evidence notes below).
-2. Implement the islands runtime `onError` hook and wrap stale async init cleanup in `try` / `catch`.
-3. Expand islands strategy coverage (`visible` and `media`) with browser tests.
-4. Build the three examples and finish the docs into a learnable/reference-ready set.
+1. Implement the islands runtime `onError` hook and wrap stale async init cleanup in `try` / `catch`.
+2. Expand islands strategy coverage (`visible` and `media`) with browser tests.
+3. Build the three examples and finish the docs into a learnable/reference-ready set.
 
 Reactive contract evidence gathered while building the DOM region layer:
 
@@ -1065,7 +1110,7 @@ Reactive contract evidence gathered while building the DOM region layer:
 Use this checklist when resuming work:
 
 - preserve the Milestone 1 graph and owner semantics, and the Milestone 2 anchored-region behavior, unless a failing test or documented plan update justifies changing them
-- run the Post-Milestone 2 Reactive Contract Review and record a keep/drop/defer verdict for each clause
+- the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict recorded above); treat the reactive contract sections as the confirmed v1 baseline
 - implement the islands runtime error hook before expanding strategy-specific behavior
 - wrap stale async init cleanup in `try` / `catch` and route failures through the scheduled-hydration `onError` path
 
@@ -1073,10 +1118,12 @@ Use this checklist when resuming work:
 
 The implementation order from this point should be:
 
-1. run the Post-Milestone 2 Reactive Contract Review checkpoint
-2. harden `islands` (add the `onError` path and broaden strategy browser coverage)
-3. add working examples and polish docs into a learnable/reference-ready set
-4. add publish workflow
+1. harden `islands` (add the `onError` path and broaden strategy browser coverage)
+2. add working examples and polish docs into a learnable/reference-ready set
+3. add publish workflow
+
+The Post-Milestone 2 Reactive Contract Review checkpoint is complete (keep-all
+verdict, recorded above).
 
 That keeps us moving toward a publishable package instead of drifting into a large design-only prototype.
 
@@ -1089,7 +1136,7 @@ This is a good stop point for now because:
 - the public entry points are established
 - the remaining work is implementation-heavy rather than architecture-heavy
 
-When work resumes, the Post-Milestone 2 Reactive Contract Review should be the very next priority. Anchored `when()` and keyed `each()` now exercise the core graph's owner disposal, untracking, and synchronous flush guarantees, so there is finally real evidence to decide which Solid-style contract clauses to keep, drop, or defer.
+The Post-Milestone 2 Reactive Contract Review is complete: anchored `when()` and keyed `each()` exercised the core graph's owner disposal, untracking, and synchronous flush guarantees, and the review concluded with a keep-all verdict (recorded above). When work resumes, the islands `onError` path is the next implementation priority.
 
 ## Research Notes
 

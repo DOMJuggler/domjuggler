@@ -66,7 +66,7 @@ Be precise about what works today versus what is planned.
 
 - islands `onError` is planned but not implemented yet
 
-Milestone 2 (DOM bindings) is complete. The next checkpoint is the Post-Milestone 2 Reactive Contract Review in `DOMJUGGLER_PLAN.md`, before islands hardening.
+Milestone 2 (DOM bindings) is complete, and the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded in `DOMJUGGLER_PLAN.md`). The next step is islands hardening, starting with the `onError` path.
 
 ## Architecture Guardrails
 
@@ -83,9 +83,10 @@ Keep these boundaries intact unless there is an explicit architectural decision 
 
 Follow this order unless a task explicitly says otherwise:
 
-1. Run the Post-Milestone 2 Reactive Contract Review checkpoint
-2. Harden islands error handling (`onError`) and strategy coverage
-3. Expand examples and docs
+1. Harden islands error handling (`onError`) and strategy coverage
+2. Expand examples and docs
+
+The Post-Milestone 2 Reactive Contract Review checkpoint is complete (keep-all verdict in `DOMJUGGLER_PLAN.md`).
 
 When in doubt, prefer correctness of:
 

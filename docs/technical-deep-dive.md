@@ -1080,8 +1080,9 @@ That order lets you understand:
 - the islands runtime is already genuinely useful
 
 The DOM layer is now complete: anchored `when()` and keyed `each()` sit on top
-of the graph and owner tree. The next centerpiece is the Post-Milestone 2
-Reactive Contract Review, then hardening islands.
+of the graph and owner tree. The Post-Milestone 2 Reactive Contract Review is
+complete (keep-all verdict), so the next centerpiece is hardening islands,
+starting with the `onError` path.
 
 With [src/internal/graph.ts](../src/internal/graph.ts) and [src/internal/owner.ts](../src/internal/owner.ts) implemented and the DOM region operators built on them, the package has clicked into place:
 
@@ -1094,7 +1095,7 @@ The best current interpretation of the repo is:
 - a working cleanup and owner-disposal model
 - reactive DOM bindings plus anchored conditional/list regions, all with cleanup returns
 - a promising islands runtime
-- a clear next implementation path (contract review, then islands `onError`)
+- a clear next implementation path (islands `onError`, then strategy coverage and examples)
 
 ## Appendix: Harold References Used for This Tutorial
 

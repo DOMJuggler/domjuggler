@@ -305,9 +305,10 @@ npm run check:ci
 
 ## Near-term implementation order
 
-1. Run the post-Milestone 2 reactive contract review.
-2. Harden the generic islands runtime (add the `onError` path).
-3. Add shared-state and multi-entry examples.
+1. Harden the generic islands runtime (add the `onError` path).
+2. Add shared-state and multi-entry examples.
+
+The post-Milestone 2 reactive contract review is complete (keep-all verdict; see `DOMJUGGLER_PLAN.md`).
 
 ## Notes
 
