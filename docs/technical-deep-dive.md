@@ -82,11 +82,14 @@ Validation is spread across a few places:
 - [tests/unit/exports.test.ts](../tests/unit/exports.test.ts) validates the public surface and cleanup scope basics
 - [tests/unit/core-reactivity.test.ts](../tests/unit/core-reactivity.test.ts) validates initial core graph behavior
 - [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts) validates browser DOM access and parts of the islands lifecycle
+- [tests/browser/islands.browser.test.ts](../tests/browser/islands.browser.test.ts) validates the islands `onError` policy, all four activation strategies, and retry/disposal robustness
 - [package.json](../package.json) wires `publint` and `attw` into the release checks
 
 This means the package shape, core runtime, DOM bindings (including anchored
-`when()` and keyed `each()`), and islands runtime are now meaningful. The main
-remaining runtime gap is the islands `onError` hook.
+`when()` and keyed `each()`), and islands runtime are now meaningful and
+complete. The islands `onError` hook now routes scheduled background failures,
+so the remaining work is examples (Milestone 4) and hardening (Milestone 5)
+rather than core runtime gaps.
 
 ## 3. Source Tree Walkthrough
 
@@ -432,9 +435,10 @@ These parts already provide real value:
 
 ### Still scaffolded
 
-These parts exist but are not yet the final runtime:
+These parts exist but are not yet the final deliverable:
 
-- islands `onError` hook
+- the `examples/` directory holds README-only stubs (Milestone 4 not started)
+- Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards) is only partially started
 
 This split matters a lot when you choose examples or try to build production behavior on top of the current code.
 
@@ -783,7 +787,7 @@ This path is also already real enough to use for simple islands work.
 If you are building against the current runtime today, these are the most
 important limitations:
 
-- islands background error handling is still missing its explicit `onError` hook
+- islands background error handling reports through `onError` (defaulting to `console.error`); direct `hydrate()` calls reject to the caller instead
 - `each()` keys must be unique, and a row's `render` runs once per key; drive
   per-row content with signals rather than expecting render to re-run on data
   changes for the same key
@@ -1081,8 +1085,9 @@ That order lets you understand:
 
 The DOM layer is now complete: anchored `when()` and keyed `each()` sit on top
 of the graph and owner tree. The Post-Milestone 2 Reactive Contract Review is
-complete (keep-all verdict), so the next centerpiece is hardening islands,
-starting with the `onError` path.
+complete (keep-all verdict), and Milestone 3 (the islands runtime, including the
+`onError` path and `visible`/`media` browser coverage) is complete, so the next
+centerpiece is the Milestone 4 examples.
 
 With [src/internal/graph.ts](../src/internal/graph.ts) and [src/internal/owner.ts](../src/internal/owner.ts) implemented and the DOM region operators built on them, the package has clicked into place:
 
@@ -1094,8 +1099,8 @@ The best current interpretation of the repo is:
 - a complete reactive core and DOM layer
 - a working cleanup and owner-disposal model
 - reactive DOM bindings plus anchored conditional/list regions, all with cleanup returns
-- a promising islands runtime
-- a clear next implementation path (islands `onError`, then strategy coverage and examples)
+- a complete islands runtime, including the `onError` reporting path and all four activation strategies
+- a clear next implementation path (the Milestone 4 examples, then Milestone 5 hardening)
 
 ## Appendix: Harold References Used for This Tutorial
 

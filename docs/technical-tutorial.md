@@ -36,5 +36,6 @@ The minimum useful mental model:
 
 ## What Not To Assume Yet
 
-The islands runtime is useful today, but explicit `onError` handling for
-background hydration is still planned.
+The islands runtime is complete, including `onError` reporting for scheduled
+background hydration failures. What is still missing is the set of runnable
+examples (Milestone 4) and the Milestone 5 hardening pass.

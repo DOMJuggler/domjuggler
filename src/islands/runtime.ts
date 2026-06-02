@@ -91,19 +91,71 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
       return element.getAttribute('data-media');
     });
 
-  // Fully tears down an island: cancels pending schedule, runs active cleanup,
-  // and removes the element from all tracking maps.
+  // Reports a background hydration failure. Only scheduled start()/scan()
+  // paths route here — direct hydrate() rejects to its caller instead.
+  // Defaults to console.error when no handler is supplied.
+  const onError =
+    options.onError ??
+    ((error: unknown) => {
+      console.error(error);
+    });
+
+  // Resolves the island name defensively for error reporting. getName may
+  // itself be the source of the failure, so a throw here degrades to null
+  // rather than masking the original error.
+  function reportError(error: unknown, element: Element): void {
+    let name: string | null = null;
+
+    try {
+      name = getName(element);
+    } catch {
+      name = null;
+    }
+
+    onError(error, element, name);
+  }
+
+  // Runs every teardown best-effort: a throwing one does not prevent the
+  // others from running. The first error (if any) is rethrown once all have
+  // been attempted, so callers still observe the failure. Falsy entries are
+  // skipped for convenience.
+  function runAll(teardowns: Array<Cleanup | undefined>): void {
+    const errors: unknown[] = [];
+
+    for (const teardown of teardowns) {
+      if (!teardown) {
+        continue;
+      }
+
+      try {
+        teardown();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+
+    if (errors.length > 0) {
+      throw errors[0];
+    }
+  }
+
+  // Fully tears down an island: cancels any pending schedule and runs the
+  // active cleanup. Bookkeeping is cleared up front so that a throwing cleanup
+  // cannot leave the element half-tracked; the teardowns then run best-effort
+  // and the first error is rethrown.
   function disposeElement(element: Element): void {
     tokens.delete(element);
     pending.delete(element);
 
-    scheduled.get(element)?.();
+    const cancelScheduled = scheduled.get(element);
     scheduled.delete(element);
 
-    active.get(element)?.();
+    const cleanup = active.get(element);
     active.delete(element);
 
     hydrated.delete(element);
+
+    runAll([cancelScheduled, cleanup]);
   }
 
   // Hydrates a single island element: resolves its module, extracts the init
@@ -124,8 +176,11 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
     const currentToken = token ?? nextToken++;
     tokens.set(element, currentToken);
 
-    scheduled.get(element)?.();
+    // Clear the scheduled entry before cancelling it, matching disposeElement's
+    // clear-first policy so a throwing cancel cannot leave a stale entry.
+    const cancelScheduled = scheduled.get(element);
     scheduled.delete(element);
+    cancelScheduled?.();
 
     const task = (async () => {
       const name = getName(element);
@@ -150,7 +205,12 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
       const cleanup = maybeCleanup ?? noop;
 
       if (tokens.get(element) !== currentToken) {
+        // The island was disposed or re-scheduled mid-load. Dispose the now
+        // stale result. A throw propagates with the rest of the task: on
+        // scheduled paths the load wrapper's catch routes it to onError; for a
+        // direct hydrate() it rejects to the caller, who owns that call.
         cleanup();
+
         return;
       }
 
@@ -186,14 +246,34 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
     const token = nextToken++;
     tokens.set(element, token);
 
-    const cleanup = scheduleHydration({
-      element,
-      load: () => {
-        void hydrate(element, token);
-      },
-      mediaQuery: getMediaQuery(element),
-      strategy: getStrategy(element),
-    });
+    let cleanup: Cleanup;
+
+    try {
+      // getStrategy / getMediaQuery may throw — treated as a background failure
+      // for this island, not a configuration error of the scan. The media
+      // query is only read for 'media' islands, so a throwing getMediaQuery
+      // never affects islands that do not use it.
+      const strategy = getStrategy(element);
+      const mediaQuery = strategy === 'media' ? getMediaQuery(element) : null;
+
+      cleanup = scheduleHydration({
+        element,
+        load: () => {
+          // Scheduled background hydration: route any failure to onError
+          // instead of leaving an unhandled rejection.
+          void hydrate(element, token).catch((error) => {
+            reportError(error, element);
+          });
+        },
+        mediaQuery,
+        strategy,
+      });
+    } catch (error) {
+      tokens.delete(element);
+      reportError(error, element);
+
+      return noop;
+    }
 
     scheduled.set(element, cleanup);
 
@@ -210,9 +290,9 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
     );
 
     return () => {
-      cleanups.forEach((cleanup) => {
-        cleanup();
-      });
+      // Dispose every discovered island best-effort so one throwing island
+      // cleanup does not strand the rest; the first error still bubbles.
+      runAll(cleanups);
     };
   }
 
@@ -222,13 +302,15 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
     return scan(root);
   }
 
-  // Tears down every tracked island — scheduled, active, or pending.
+  // Tears down every tracked island — scheduled, active, or pending. Every
+  // island is disposed best-effort so a throwing cleanup cannot prevent the
+  // others from being torn down; the first error is rethrown afterwards.
   function destroy(): void {
-    [
+    const elements = [
       ...new Set([...scheduled.keys(), ...active.keys(), ...tokens.keys()]),
-    ].forEach((element) => {
-      disposeElement(element);
-    });
+    ];
+
+    runAll(elements.map((element) => () => disposeElement(element)));
   }
 
   return {

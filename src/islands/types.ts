@@ -36,6 +36,17 @@ export interface IslandRuntimeOptions<Props = unknown> {
   getName?: (element: Element) => string | null;
   getProps?: (element: Element) => Props;
   getStrategy?: (element: Element) => IslandActivationStrategy;
+  // Reports background hydration failures from scheduled `start()` / `scan()`
+  // paths: rejected `resolve`, thrown or rejected `init`, throwing `getName` /
+  // `getProps` / `getStrategy` / `getMediaQuery`, and cleanup that throws while
+  // disposing a stale async init result. Receives the thrown value, host
+  // element, and resolved island name when it could be determined. Direct
+  // `hydrate(element)` calls are caller-owned and reject instead of invoking
+  // this. Defaults to `console.error`. The handler itself must not throw:
+  // depending on the failure it may run synchronously during scheduling (a
+  // throwing `getStrategy` / `getMediaQuery`) or from a promise continuation,
+  // and an exception from it is not caught.
+  onError?: (error: unknown, element: Element, name: string | null) => void;
   resolve: (name: string, element: Element) => Promise<IslandModuleLike<Props>>;
   selector?: string;
 }

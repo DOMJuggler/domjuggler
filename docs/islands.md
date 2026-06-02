@@ -167,6 +167,49 @@ islands.
 runtime.destroy();
 ```
 
+## Error Handling
+
+Background hydration scheduled by `start()` and `scan()` runs on its own — there
+is no caller to catch a rejection — so failures are routed to an `onError`
+handler instead of becoming unhandled rejections.
+
+```js
+const runtime = createIslandRuntime({
+  resolve: (name) => import(`/islands/${name}.js`),
+  onError: (error, element, name) => {
+    reportToMonitoring(error, { island: name, element });
+  },
+});
+```
+
+`onError` receives the thrown value, the host element, and the resolved island
+name (or `null` when the name could not be determined). It defaults to
+`console.error`. The handler must not throw: depending on the failure it may run
+synchronously during scheduling (a throwing `getStrategy` or `getMediaQuery`) or
+from a promise continuation, and an exception from it is not caught.
+
+It is invoked for every scheduled background failure:
+
+- a rejected `resolve()`
+- a thrown or rejected `init()`
+- a throwing `getName`, `getProps`, `getStrategy`, or `getMediaQuery`
+- a cleanup that throws while disposing a stale async init result
+
+A direct `hydrate(element)` call is caller-owned: it rejects (or throws) to you
+instead of going through `onError`, so you handle its failure at the call site.
+
+```js
+try {
+  await runtime.hydrate(element);
+} catch (error) {
+  // handle the direct hydration failure here
+}
+```
+
+Configuration errors from `scan()` itself (an invalid selector, or a root that
+cannot be queried) bubble synchronously from `scan()` rather than through
+`onError`, because they are not per-island hydration failures.
+
 ## Custom Markup
 
 Use runtime options when your host emits different attributes.
@@ -242,9 +285,7 @@ Every island that imports the same module URL shares the same signal closure.
 - `destroy()` is idempotent
 - a failed direct `hydrate()` attempt can be retried later
 - stale async work is guarded by tokens internally
-
-Still planned:
-
-- a dedicated error-reporting policy for background hydration failures
-- broader browser-driven tests around `idle`, `visible`, and `media` strategy
-  cleanup
+- scheduled background failures are reported through `onError`, while direct
+  `hydrate()` failures reject to the caller
+- `load`, `idle`, `visible`, and `media` strategies have browser-driven coverage,
+  including `visible` activation on scroll and `media` match/no-match behavior

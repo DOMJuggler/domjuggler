@@ -1,6 +1,5 @@
 import type { Cleanup } from '../core/types.js';
 import { scheduleTask } from '../internal/scheduler.js';
-import { noop } from '../internal/utils.js';
 import type { IslandActivationStrategy } from './types.js';
 
 export interface ScheduleHydrationOptions {
@@ -47,10 +46,11 @@ export function scheduleHydration({
 
     // Hydrate when the element becomes visible in the viewport.
     case 'visible': {
-      // If IntersectionObserver is unavailable, hydrate immediately.
+      // If IntersectionObserver is unavailable, fall back to a scheduled load.
+      // Scheduling (rather than calling load() synchronously) keeps activation
+      // cancelable and lets the caller register bookkeeping before it fires.
       if (!('IntersectionObserver' in globalThis)) {
-        load();
-        return noop;
+        return scheduleTask(load);
       }
 
       const observer = new IntersectionObserver((entries) => {
@@ -69,18 +69,17 @@ export function scheduleHydration({
 
     // Hydrate when a CSS media query starts matching.
     case 'media': {
-      // No query provided — hydrate immediately.
+      // No query provided — schedule a load (kept async so it stays cancelable
+      // and fires after the caller has registered its bookkeeping).
       if (!mediaQuery) {
-        load();
-        return noop;
+        return scheduleTask(load);
       }
 
       const media = globalThis.matchMedia(mediaQuery);
 
-      // Already matches — hydrate immediately.
+      // Already matches — schedule a load.
       if (media.matches) {
-        load();
-        return noop;
+        return scheduleTask(load);
       }
 
       // Listen for the query to start matching.

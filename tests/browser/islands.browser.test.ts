@@ -1,0 +1,791 @@
+import { afterEach, describe, expect, test } from 'vitest';
+import { createIslandRuntime } from '../../src/islands/index.js';
+
+// Polls until `predicate` is true or the timeout elapses. Used because
+// scheduled hydration resolves across microtasks, idle callbacks, observers,
+// and media-query events rather than on a single predictable turn.
+async function waitFor(
+  predicate: () => boolean,
+  timeout = 1000,
+): Promise<void> {
+  const start = Date.now();
+
+  while (!predicate()) {
+    if (Date.now() - start > timeout) {
+      throw new Error('waitFor timed out');
+    }
+
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 10);
+    });
+  }
+}
+
+// Lets pending microtasks and a macrotask drain so we can assert that
+// something did NOT happen.
+function settle(): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, 30);
+  });
+}
+
+// Narrows the first reported value to an Error for message assertions.
+function firstError(errors: unknown[]): Error {
+  const [first] = errors;
+
+  if (!(first instanceof Error)) {
+    throw new Error('Expected an Error to have been reported.');
+  }
+
+  return first;
+}
+
+// A controllable matchMedia stub. Lets a test register the runtime's change
+// listener, fire it, and observe add/remove calls to prove listener cleanup.
+interface FakeMediaQueryList {
+  added: number;
+  removed: number;
+  handler: ((event: { matches: boolean }) => void) | null;
+  matches: boolean;
+}
+
+function installFakeMatchMedia(initialMatches: boolean): {
+  state: FakeMediaQueryList;
+  restore: () => void;
+} {
+  const state: FakeMediaQueryList = {
+    added: 0,
+    removed: 0,
+    handler: null,
+    matches: initialMatches,
+  };
+
+  const mql = {
+    get matches() {
+      return state.matches;
+    },
+    media: '(stub)',
+    addEventListener: (
+      type: string,
+      handler: (event: { matches: boolean }) => void,
+    ) => {
+      if (type === 'change') {
+        state.added += 1;
+        state.handler = handler;
+      }
+    },
+    removeEventListener: (
+      type: string,
+      handler: (event: { matches: boolean }) => void,
+    ) => {
+      if (type === 'change' && handler === state.handler) {
+        state.removed += 1;
+        state.handler = null;
+      }
+    },
+  };
+
+  const original = globalThis.matchMedia;
+  globalThis.matchMedia = (() =>
+    mql) as unknown as typeof globalThis.matchMedia;
+
+  return {
+    state,
+    restore: () => {
+      globalThis.matchMedia = original;
+    },
+  };
+}
+
+afterEach(() => {
+  window.scrollTo(0, 0);
+  document.body.innerHTML = '';
+});
+
+describe('islands onError (scheduled paths)', () => {
+  test('routes a rejected resolve to onError with element and name', async () => {
+    document.body.innerHTML = '<div data-island="demo"></div>';
+
+    const errors: Array<{
+      error: unknown;
+      element: Element;
+      name: string | null;
+    }> = [];
+
+    const runtime = createIslandRuntime({
+      onError: (error, element, name) => {
+        errors.push({ error, element, name });
+      },
+      resolve: async () => {
+        throw new Error('resolve failed');
+      },
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => errors.length > 0);
+
+    expect(errors).toHaveLength(1);
+
+    const [first] = errors;
+
+    if (!first) {
+      throw new Error('Expected a reported error.');
+    }
+
+    expect((first.error as Error).message).toBe('resolve failed');
+    expect(first.name).toBe('demo');
+    expect(first.element).toBe(document.querySelector('[data-island="demo"]'));
+
+    runtime.destroy();
+  });
+
+  test('routes a thrown init to onError', async () => {
+    document.body.innerHTML = '<div data-island="demo"></div>';
+
+    const errors: unknown[] = [];
+
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init() {
+          throw new Error('init failed');
+        },
+      }),
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => errors.length > 0);
+
+    expect((errors[0] as Error).message).toBe('init failed');
+
+    runtime.destroy();
+  });
+
+  test('routes a throwing getProps to onError, with the name still resolved', async () => {
+    document.body.innerHTML = '<div data-island="demo"></div>';
+
+    const errors: Array<{ error: unknown; name: string | null }> = [];
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      getProps: () => {
+        throw new Error('getProps failed');
+      },
+      onError: (error, _element, name) => {
+        errors.push({ error, name });
+      },
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return undefined;
+        },
+      }),
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => errors.length > 0);
+
+    const [first] = errors;
+
+    if (!first) {
+      throw new Error('Expected a reported error.');
+    }
+
+    expect((first.error as Error).message).toBe('getProps failed');
+    expect(first.name).toBe('demo');
+    expect(initCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
+  test('routes a throwing getName to onError with a null name', async () => {
+    document.body.innerHTML = '<div data-island="demo"></div>';
+
+    const errors: Array<{ error: unknown; name: string | null }> = [];
+
+    const runtime = createIslandRuntime({
+      getName: () => {
+        throw new Error('getName failed');
+      },
+      onError: (error, _element, name) => {
+        errors.push({ error, name });
+      },
+      resolve: async () => ({
+        init() {
+          return undefined;
+        },
+      }),
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => errors.length > 0);
+
+    const [first] = errors;
+
+    if (!first) {
+      throw new Error('Expected a reported error.');
+    }
+
+    expect((first.error as Error).message).toBe('getName failed');
+    expect(first.name).toBeNull();
+
+    runtime.destroy();
+  });
+
+  test('routes a throwing getStrategy to onError synchronously during start', async () => {
+    document.body.innerHTML = '<div data-island="demo"></div>';
+
+    const errors: unknown[] = [];
+
+    const runtime = createIslandRuntime({
+      getStrategy: () => {
+        throw new Error('getStrategy failed');
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init() {
+          return undefined;
+        },
+      }),
+    });
+
+    // getStrategy is read synchronously while scheduling, so the failure is
+    // reported during start() rather than on a later turn.
+    runtime.start(document);
+
+    expect(errors).toHaveLength(1);
+    expect((errors[0] as Error).message).toBe('getStrategy failed');
+
+    runtime.destroy();
+  });
+
+  test('direct hydrate rejects to the caller without invoking onError', async () => {
+    document.body.innerHTML = '<div data-island="demo"></div>';
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let onErrorCalls = 0;
+
+    const runtime = createIslandRuntime({
+      onError: () => {
+        onErrorCalls += 1;
+      },
+      resolve: async () => {
+        throw new Error('resolve failed');
+      },
+    });
+
+    await expect(runtime.hydrate(element)).rejects.toThrow('resolve failed');
+
+    // Give any stray asynchronous reporting a chance to fire.
+    await settle();
+
+    expect(onErrorCalls).toBe(0);
+
+    runtime.destroy();
+  });
+});
+
+describe('islands activation strategies', () => {
+  test('visible: hydrates only once the element is scrolled into view', async () => {
+    document.body.innerHTML =
+      '<div style="height: 5000px"></div>' +
+      '<div data-island="demo" data-client="visible">below the fold</div>';
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return undefined;
+        },
+      }),
+    });
+
+    runtime.start(document);
+
+    // The island sits well below the viewport, so it must not hydrate yet.
+    await settle();
+    expect(initCalls).toBe(0);
+
+    element.scrollIntoView();
+
+    await waitFor(() => initCalls === 1);
+    expect(initCalls).toBe(1);
+
+    runtime.destroy();
+  });
+
+  test('media: hydrates immediately when the query already matches', async () => {
+    document.body.innerHTML =
+      '<div data-island="demo" data-client="media" data-media="(min-width: 1px)"></div>';
+
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return undefined;
+        },
+      }),
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => initCalls === 1);
+    expect(initCalls).toBe(1);
+
+    runtime.destroy();
+  });
+
+  test('media: does not hydrate while the query does not match', async () => {
+    document.body.innerHTML =
+      '<div data-island="demo" data-client="media" data-media="(min-width: 999999px)"></div>';
+
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return undefined;
+        },
+      }),
+    });
+
+    const cleanup = runtime.start(document);
+
+    await settle();
+    expect(initCalls).toBe(0);
+
+    // Cleanup must detach the media-query listener without hydrating.
+    cleanup();
+    await settle();
+    expect(initCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
+  test('media: hydrates when the query starts matching', async () => {
+    const media = installFakeMatchMedia(false);
+
+    try {
+      document.body.innerHTML =
+        '<div data-island="demo" data-client="media" data-media="(stub)"></div>';
+
+      let initCalls = 0;
+
+      const runtime = createIslandRuntime({
+        resolve: async () => ({
+          init() {
+            initCalls += 1;
+            return undefined;
+          },
+        }),
+      });
+
+      runtime.start(document);
+
+      // A change listener is registered while the query does not yet match.
+      expect(media.state.added).toBe(1);
+      expect(initCalls).toBe(0);
+
+      // The query begins matching.
+      media.state.matches = true;
+      media.state.handler?.({ matches: true });
+
+      await waitFor(() => initCalls === 1);
+      expect(initCalls).toBe(1);
+
+      runtime.destroy();
+    } finally {
+      media.restore();
+    }
+  });
+
+  test('media: removes its change listener on cleanup', async () => {
+    const media = installFakeMatchMedia(false);
+
+    try {
+      document.body.innerHTML =
+        '<div data-island="demo" data-client="media" data-media="(stub)"></div>';
+
+      let initCalls = 0;
+
+      const runtime = createIslandRuntime({
+        resolve: async () => ({
+          init() {
+            initCalls += 1;
+            return undefined;
+          },
+        }),
+      });
+
+      const cleanup = runtime.start(document);
+
+      expect(media.state.added).toBe(1);
+
+      cleanup();
+
+      // The listener was detached, so a later match cannot hydrate.
+      expect(media.state.removed).toBe(1);
+      expect(media.state.handler).toBeNull();
+
+      media.state.matches = true;
+      await settle();
+      expect(initCalls).toBe(0);
+
+      runtime.destroy();
+    } finally {
+      media.restore();
+    }
+  });
+
+  test('idle: hydrates when the browser becomes idle', async () => {
+    document.body.innerHTML =
+      '<div data-island="demo" data-client="idle"></div>';
+
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return undefined;
+        },
+      }),
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => initCalls === 1, 2000);
+    expect(initCalls).toBe(1);
+
+    runtime.destroy();
+  });
+
+  test('idle: cleanup cancels the scheduled activation', async () => {
+    document.body.innerHTML =
+      '<div data-island="demo" data-client="idle"></div>';
+
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return undefined;
+        },
+      }),
+    });
+
+    const cleanup = runtime.start(document);
+    cleanup();
+
+    await settle();
+    expect(initCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
+  test('does not read the media query for non-media islands', () => {
+    document.body.innerHTML =
+      '<div data-island="demo" data-client="load"></div>';
+
+    let mediaReads = 0;
+
+    const runtime = createIslandRuntime({
+      getMediaQuery: () => {
+        mediaReads += 1;
+        return null;
+      },
+      resolve: async () => ({
+        init() {
+          return undefined;
+        },
+      }),
+    });
+
+    runtime.start(document);
+
+    expect(mediaReads).toBe(0);
+
+    runtime.destroy();
+  });
+});
+
+describe('islands onError (additional cases)', () => {
+  test('routes a rejected async init to onError', async () => {
+    document.body.innerHTML = '<div data-island="demo"></div>';
+
+    const errors: unknown[] = [];
+
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init: async () => {
+          throw new Error('init rejected');
+        },
+      }),
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => errors.length > 0);
+    expect(firstError(errors).message).toBe('init rejected');
+
+    runtime.destroy();
+  });
+
+  test('routes a throwing getMediaQuery to onError for media islands', () => {
+    document.body.innerHTML =
+      '<div data-island="demo" data-client="media"></div>';
+
+    const errors: unknown[] = [];
+
+    const runtime = createIslandRuntime({
+      getMediaQuery: () => {
+        throw new Error('getMediaQuery failed');
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init() {
+          return undefined;
+        },
+      }),
+    });
+
+    // getMediaQuery is read synchronously while scheduling a media island.
+    runtime.start(document);
+
+    expect(errors).toHaveLength(1);
+    expect(firstError(errors).message).toBe('getMediaQuery failed');
+
+    runtime.destroy();
+  });
+
+  test('defaults onError to console.error', async () => {
+    document.body.innerHTML = '<div data-island="demo"></div>';
+
+    const calls: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => {
+      calls.push(args[0]);
+    };
+
+    try {
+      const runtime = createIslandRuntime({
+        resolve: async () => {
+          throw new Error('resolve failed');
+        },
+      });
+
+      runtime.start(document);
+
+      await waitFor(() => calls.length > 0);
+      expect(firstError(calls).message).toBe('resolve failed');
+
+      runtime.destroy();
+    } finally {
+      console.error = original;
+    }
+  });
+});
+
+describe('islands retry and disposal robustness', () => {
+  test('a synchronously-activated island can be retried by a later scan', async () => {
+    // A matching media island activates on the next task. The bug this guards
+    // against left a stale scheduled entry so a rescan never retried.
+    const media = installFakeMatchMedia(true);
+
+    try {
+      document.body.innerHTML =
+        '<div data-island="demo" data-client="media" data-media="(stub)"></div>';
+
+      let attempts = 0;
+      let fail = true;
+      let initCalls = 0;
+      const errors: unknown[] = [];
+
+      const runtime = createIslandRuntime({
+        onError: (error) => {
+          errors.push(error);
+        },
+        resolve: async () => {
+          attempts += 1;
+
+          if (fail) {
+            throw new Error('resolve failed');
+          }
+
+          return {
+            init() {
+              initCalls += 1;
+              return undefined;
+            },
+          };
+        },
+      });
+
+      runtime.start(document);
+
+      await waitFor(() => errors.length === 1);
+      expect(attempts).toBe(1);
+
+      // Rescanning the same element must retry now that it is no longer
+      // tracked as scheduled or pending.
+      fail = false;
+      runtime.start(document);
+
+      await waitFor(() => initCalls === 1);
+      expect(attempts).toBe(2);
+
+      runtime.destroy();
+    } finally {
+      media.restore();
+    }
+  });
+
+  test('scheduled: a throwing stale cleanup is routed to onError', async () => {
+    document.body.innerHTML = '<div data-island="demo"></div>';
+
+    const errors: unknown[] = [];
+    let initStarted = false;
+    let releaseInit = (): void => {};
+    const initGate = new Promise<void>((resolve) => {
+      releaseInit = resolve;
+    });
+
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init: async () => {
+          initStarted = true;
+          await initGate;
+          return () => {
+            throw new Error('stale cleanup failed');
+          };
+        },
+      }),
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => initStarted);
+
+    // Dispose while init is still in flight so the resolved result is stale.
+    runtime.destroy();
+    releaseInit();
+
+    await waitFor(() => errors.length > 0);
+    expect(firstError(errors).message).toBe('stale cleanup failed');
+  });
+
+  test('direct hydrate: a throwing stale cleanup rejects to the caller without onError', async () => {
+    document.body.innerHTML = '<div data-island="demo"></div>';
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    const errors: unknown[] = [];
+    let initStarted = false;
+    let releaseInit = (): void => {};
+    const initGate = new Promise<void>((resolve) => {
+      releaseInit = resolve;
+    });
+
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init: async () => {
+          initStarted = true;
+          await initGate;
+          return () => {
+            throw new Error('stale cleanup failed');
+          };
+        },
+      }),
+    });
+
+    const hydratePromise = runtime.hydrate(element);
+
+    await waitFor(() => initStarted);
+
+    runtime.destroy();
+    releaseInit();
+
+    await expect(hydratePromise).rejects.toThrow('stale cleanup failed');
+
+    // The direct path is caller-owned, so onError must not fire.
+    await settle();
+    expect(errors).toHaveLength(0);
+  });
+
+  test('destroy disposes every island even when one cleanup throws', async () => {
+    document.body.innerHTML =
+      '<div data-island="a"></div>' +
+      '<div data-island="b"></div>' +
+      '<div data-island="c"></div>';
+
+    const cleaned: string[] = [];
+    let inits = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async (name) => ({
+        init() {
+          inits += 1;
+
+          return () => {
+            cleaned.push(name);
+
+            if (name === 'a') {
+              throw new Error('cleanup a failed');
+            }
+          };
+        },
+      }),
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => inits === 3);
+
+    // The first cleanup error bubbles, but every island is still disposed.
+    expect(() => {
+      runtime.destroy();
+    }).toThrow('cleanup a failed');
+
+    expect(cleaned.sort()).toEqual(['a', 'b', 'c']);
+  });
+});

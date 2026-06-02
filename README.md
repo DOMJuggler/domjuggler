@@ -16,9 +16,10 @@ The current implementation now includes:
 - reactive `text()`, `attr()`, `prop()`, `classList()`, and `style()` bindings for accessor values, with returned cleanup functions for standalone use
 - distinct `mount()` owned-root behavior that clears existing children before setup
 - anchored `when()` conditional regions and keyed `each()` list regions, each with owner-scoped disposal of removed branches and rows
-- basic islands lifecycle guards for canceling scheduled load hydration, disposing active islands, and retrying after failed hydration
+- islands lifecycle guards for canceling scheduled load hydration, disposing active islands, retrying after failed hydration, and reporting scheduled background failures through `onError`
+- islands `load`, `idle`, `visible`, and `media` activation strategies
 
-The main missing runtime work is now the planned islands `onError` path.
+The runtime is now feature-complete; the remaining work is examples (Milestone 4) and hardening (Milestone 5).
 
 ## Docs
 
@@ -305,10 +306,10 @@ npm run check:ci
 
 ## Near-term implementation order
 
-1. Harden the generic islands runtime (add the `onError` path).
-2. Add shared-state and multi-entry examples.
+1. Add the `enhance-basic`, `islands-basic`, and `multi-entry-shared-state` examples (Milestone 4).
+2. Harden every lifecycle surface with leak-focused and benchmark coverage (Milestone 5).
 
-The post-Milestone 2 reactive contract review is complete (keep-all verdict; see `DOMJUGGLER_PLAN.md`).
+The post-Milestone 2 reactive contract review (keep-all verdict) and Milestone 3 (islands runtime, including the `onError` path and `visible`/`media` browser coverage) are complete; see `DOMJUGGLER_PLAN.md`.
 
 ## Notes
 

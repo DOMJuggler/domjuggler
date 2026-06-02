@@ -26,7 +26,7 @@ Current architectural decisions:
 
 Current gaps:
 
-- islands error handling still needs a dedicated policy beyond basic lifecycle guards and smoke tests
+- the three runnable examples (Milestone 4) and the Milestone 5 hardening pass (leak tests, benchmarks, duplicate-init guards) are still outstanding; the islands error-reporting policy (`onError`) is now in place
 
 ## Package Boundaries
 

@@ -60,13 +60,15 @@ Be precise about what works today versus what is planned.
 - `on()` returning event-listener cleanup and registering it with the current owner scope when present
 - reactive `text()`, `attr()`, `prop()`, `classList()`, and `style()` bindings for accessor values, with returned cleanup functions and static values kept as one-shot writes
 - anchored `when()` conditional regions and keyed `each()` list regions, using paired comment anchors and one owner scope per active branch or row, with owner-linked disposal
-- islands scanning, scheduling, hydration guards, explicit disposal, and retry-after-failure
+- islands scanning, scheduling, hydration guards, explicit disposal, retry-after-failure, and the `onError` background-failure reporting path
+- islands `load`, `idle`, `visible`, and `media` activation strategies, with browser coverage for all four
 
 ### Still scaffolded or partial
 
-- islands `onError` is planned but not implemented yet
+- examples are README-only stubs (Milestone 4 not started)
+- Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards) is only partially started
 
-Milestone 2 (DOM bindings) is complete, and the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded in `DOMJUGGLER_PLAN.md`). The next step is islands hardening, starting with the `onError` path.
+Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded in `DOMJUGGLER_PLAN.md`), and Milestone 3 (islands runtime, including `onError`) is complete. The next step is Milestone 4: building the three examples and keeping docs in sync.
 
 ## Architecture Guardrails
 
@@ -83,10 +85,10 @@ Keep these boundaries intact unless there is an explicit architectural decision 
 
 Follow this order unless a task explicitly says otherwise:
 
-1. Harden islands error handling (`onError`) and strategy coverage
-2. Expand examples and docs
+1. Build the three Milestone 4 examples, leading with `multi-entry-shared-state`
+2. Keep docs in sync, then begin Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards)
 
-The Post-Milestone 2 Reactive Contract Review checkpoint is complete (keep-all verdict in `DOMJUGGLER_PLAN.md`).
+The Post-Milestone 2 Reactive Contract Review checkpoint and Milestone 3 (islands runtime, including `onError`) are complete (recorded in `DOMJUGGLER_PLAN.md`).
 
 When in doubt, prefer correctness of:
 

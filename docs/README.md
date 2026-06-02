@@ -41,7 +41,9 @@ Already implemented:
 - anchored `when()` conditional regions
 - anchored keyed `each()` list regions
 - host-agnostic islands scanning, scheduling, hydration, cleanup, and retry
+- islands `onError` reporting for scheduled background failures, and `load` /
+  `idle` / `visible` / `media` activation strategies
 
 Still planned:
 
-- islands `onError`
+- the three runnable examples (Milestone 4) and Milestone 5 hardening

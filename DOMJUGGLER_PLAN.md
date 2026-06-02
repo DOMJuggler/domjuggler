@@ -38,8 +38,8 @@ Important state note:
 - `on` now returns event-listener cleanup and registers it with the current owner scope when present
 - `mount` now clears existing children before setup and creates an owned disposable root scope
 - `when` and `each` are now anchored DOM region operators: paired comment anchors, one owner scope per active branch or row, keyed list reconciliation with DOM moves, and owner-linked disposal of removed branches and rows (shared helpers live in `src/dom/region.ts`)
-- the main missing runtime work is now islands error handling (`onError`)
-- `enhance` establishes a disposable root cleanup scope, and the islands runtime has basic cancel/retry guards, but islands error handling is still incomplete; Milestone 2 (DOM bindings) is complete, and the Post-Milestone 2 Reactive Contract Review is now complete (keep-all verdict, recorded below), so the islands `onError` path is the next implementation step
+- the islands runtime is now feature-complete, including the `onError` reporting path
+- `enhance` establishes a disposable root cleanup scope, and the islands runtime has cancel/retry guards plus a complete `onError` path; Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded below), and Milestone 3 (islands runtime) is now complete, so the remaining runtime work is Milestone 4 (examples and shared state) and Milestone 5 (hardening)
 
 ### Planning update: April 26, 2026
 
@@ -286,7 +286,7 @@ The current scaffold is aligned with the intended package boundary:
 
 The current scaffold is intentionally incomplete in these ways:
 
-- islands runtime now covers basic scheduling cancellation, explicit disposal, and retry-after-failure behavior, but it still needs clearer error handling and broader integration tests
+- the islands runtime is now complete — scheduling cancellation, explicit disposal, retry-after-failure, the `onError` reporting policy, and browser coverage for all four activation strategies — so the remaining gaps are the Milestone 4 examples and the Milestone 5 hardening pass
 
 `when` and `each` are no longer scaffolds: they are anchored DOM region operators with paired comment anchors, per-branch/per-row owner scopes, and keyed list reconciliation, covered by browser tests in `tests/browser/regions.browser.test.ts`.
 
@@ -565,7 +565,7 @@ Island module contract:
 export function init(el: Element, props: unknown): void | (() => void)
 ```
 
-Runtime option addition planned before Milestone 3 implementation:
+Runtime option for background failure reporting (implemented in Milestone 3):
 
 ```ts
 onError?: (error: unknown, element: Element, name: string | null) => void
@@ -997,10 +997,11 @@ Implement:
 
 Status:
 
-- initial runtime scaffolded
-- basic cancel/dispose/retry guards now exist, but scheduled background failures still need an `onError` path and broader strategy-driven browser tests still need work
+- runtime complete: scanning, strategy dispatch, dynamic module loading, safe props parsing, cleanup registration, and the error reporting policy are all implemented
+- cancel/dispose/retry guards exist, and the `onError` path now routes every scheduled background failure (rejected `resolve`, thrown/rejected `init`, throwing `getName`/`getProps`/`getStrategy`/`getMediaQuery`, and stale async init cleanup throws) while direct `hydrate()` still rejects to its caller without invoking `onError`
+- browser coverage added for the `onError` paths, the retry/disposal-robustness paths, and the `idle`, `visible`, and `media` strategies (`tests/browser/islands.browser.test.ts`); full `check:ci` green at 94 tests
 
-Definition of done:
+Definition of done (met):
 
 - multiple islands can initialize independently on one static page, dispose/retry/error-reporting behavior is covered by tests, and `visible` plus `media` strategies have browser coverage
 
@@ -1091,12 +1092,14 @@ Mitigation:
 ## Immediate Next Steps
 
 Milestone 1 (core), Milestone 2 (DOM bindings, including anchored `when()` and
-keyed `each()`), and the Post-Milestone 2 Reactive Contract Review (keep-all
-verdict) are complete. The next working session should proceed in this order:
+keyed `each()`), the Post-Milestone 2 Reactive Contract Review (keep-all
+verdict), and Milestone 3 (islands runtime, including the `onError` path and
+`visible`/`media` browser coverage) are complete. The next working session
+should proceed in this order:
 
-1. Implement the islands runtime `onError` hook and wrap stale async init cleanup in `try` / `catch`.
-2. Expand islands strategy coverage (`visible` and `media`) with browser tests.
-3. Build the three examples and finish the docs into a learnable/reference-ready set.
+1. Build the three examples (`enhance-basic`, `islands-basic`, `multi-entry-shared-state`) so each runs and the shared-state example propagates updates across entry points (Milestone 4).
+2. Keep the split docs in sync with the now-complete islands behavior, including the `onError` policy.
+3. Begin Milestone 5 hardening: duplicate-init guards, clearer runtime warnings, leak-focused tests across every lifecycle surface, and benchmark coverage.
 
 Reactive contract evidence gathered while building the DOM region layer:
 
@@ -1109,21 +1112,22 @@ Reactive contract evidence gathered while building the DOM region layer:
 
 Use this checklist when resuming work:
 
-- preserve the Milestone 1 graph and owner semantics, and the Milestone 2 anchored-region behavior, unless a failing test or documented plan update justifies changing them
+- preserve the Milestone 1 graph and owner semantics, the Milestone 2 anchored-region behavior, and the Milestone 3 islands lifecycle/error contract, unless a failing test or documented plan update justifies changing them
 - the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict recorded above); treat the reactive contract sections as the confirmed v1 baseline
-- implement the islands runtime error hook before expanding strategy-specific behavior
-- wrap stale async init cleanup in `try` / `catch` and route failures through the scheduled-hydration `onError` path
+- the islands runtime is complete: the `onError` path routes scheduled background failures while direct `hydrate()` rejects to its caller, and `visible`/`media` strategies have browser coverage
+- start Milestone 4 with the three examples, leading with `multi-entry-shared-state` since it exercises the headline shared-state feature
 
 ## Practical Build Order
 
 The implementation order from this point should be:
 
-1. harden `islands` (add the `onError` path and broaden strategy browser coverage)
-2. add working examples and polish docs into a learnable/reference-ready set
+1. add working examples and polish docs into a learnable/reference-ready set (Milestone 4)
+2. harden every lifecycle surface with leak-focused and benchmark coverage (Milestone 5)
 3. add publish workflow
 
 The Post-Milestone 2 Reactive Contract Review checkpoint is complete (keep-all
-verdict, recorded above).
+verdict, recorded above), and Milestone 3 (islands runtime, including the
+`onError` path) is complete.
 
 That keeps us moving toward a publishable package instead of drifting into a large design-only prototype.
 
@@ -1136,7 +1140,7 @@ This is a good stop point for now because:
 - the public entry points are established
 - the remaining work is implementation-heavy rather than architecture-heavy
 
-The Post-Milestone 2 Reactive Contract Review is complete: anchored `when()` and keyed `each()` exercised the core graph's owner disposal, untracking, and synchronous flush guarantees, and the review concluded with a keep-all verdict (recorded above). When work resumes, the islands `onError` path is the next implementation priority.
+The Post-Milestone 2 Reactive Contract Review is complete: anchored `when()` and keyed `each()` exercised the core graph's owner disposal, untracking, and synchronous flush guarantees, and the review concluded with a keep-all verdict (recorded above). Milestone 3 (islands runtime) is also complete, including the `onError` reporting path and `visible`/`media` browser coverage. When work resumes, building the three Milestone 4 examples is the next implementation priority.
 
 ## Research Notes
 

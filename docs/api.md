@@ -354,6 +354,11 @@ Current behavior:
 - `getProps(element)`
 - `getStrategy(element)`
 - `getMediaQuery(element)`
+- `onError(error, element, name)` — reports scheduled background hydration
+  failures; defaults to `console.error`. Direct `hydrate()` failures reject to
+  the caller instead. The handler must not throw — depending on the failure it
+  may run synchronously during scheduling or from a promise continuation, and an
+  exception from it is not caught.
 
 ### Island Module Shapes
 
@@ -379,7 +384,7 @@ export default { init(element, props) {} };
 - `IslandRuntime`
 - `IslandRuntimeOptions`
 
-Still planned:
+Implemented in Milestone 3:
 
-- explicit `onError` behavior for background hydration failures
-- broader browser-driven tests for `idle`, `visible`, and `media` cleanup
+- `onError` reporting for background hydration failures (scheduled paths only)
+- browser-driven coverage for `load`, `idle`, `visible`, and `media` strategies
