@@ -86,8 +86,8 @@ Keep these boundaries intact unless there is an explicit architectural decision 
 
 Follow this order unless a task explicitly says otherwise:
 
-1. Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards)
-2. Publish workflow (CI on tags with npm trusted publishing)
+1. Milestone 5 hardening: size-reporting script (reports, never gates), publish-contents verification (`dist`-only), leak-focused tests, cross-browser matrix, benchmarks, and development-only DX guards **only if** a clean zero-production-cost mechanism exists (otherwise deferred)
+2. Manual `npm publish` once Milestone 5 is green — no CI/CD, GitHub Actions, or trusted publishing (explicitly out of scope)
 
 The Post-Milestone 2 Reactive Contract Review checkpoint and Milestone 3 (islands runtime, including `onError`) are complete (recorded in `DOMJUGGLER_PLAN.md`).
 
