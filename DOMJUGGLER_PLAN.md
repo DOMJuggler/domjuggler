@@ -39,7 +39,7 @@ Important state note:
 - `mount` now clears existing children before setup and creates an owned disposable root scope
 - `when` and `each` are now anchored DOM region operators: paired comment anchors, one owner scope per active branch or row, keyed list reconciliation with DOM moves, and owner-linked disposal of removed branches and rows (shared helpers live in `src/dom/region.ts`)
 - the islands runtime is now feature-complete, including the `onError` reporting path
-- `enhance` establishes a disposable root cleanup scope, and the islands runtime has cancel/retry guards plus a complete `onError` path; Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded below), and Milestone 3 (islands runtime) is now complete, and Milestone 4 (seven runnable examples and shared state) is complete, so the remaining work is Milestone 5 (hardening)
+- `enhance` establishes a disposable root cleanup scope, and the islands runtime has cancel/retry guards plus a complete `onError` path; Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded below), and Milestone 3 (islands runtime) is now complete, and Milestone 4 (seven runnable examples and shared state) is complete, so the remaining work is Milestone 5 (hardening) and Milestone 6 (release documentation polish)
 
 ### Planning update: April 26, 2026
 
@@ -286,7 +286,7 @@ The current scaffold is aligned with the intended package boundary:
 
 The current scaffold is intentionally incomplete in these ways:
 
-- the islands runtime is now complete — scheduling cancellation, explicit disposal, retry-after-failure, the `onError` reporting policy, and browser coverage for all four activation strategies — and the Milestone 4 examples are complete (seven runnable examples), so the remaining gap is the Milestone 5 hardening pass
+- the islands runtime is now complete — scheduling cancellation, explicit disposal, retry-after-failure, the `onError` reporting policy, and browser coverage for all four activation strategies — and the Milestone 4 examples are complete (seven runnable examples), so the remaining gaps are the Milestone 5 hardening pass and the Milestone 6 release documentation polish
 
 `when` and `each` are no longer scaffolds: they are anchored DOM region operators with paired comment anchors, per-branch/per-row owner scopes, and keyed list reconciliation, covered by browser tests in `tests/browser/regions.browser.test.ts`.
 
@@ -1075,10 +1075,18 @@ Definition of done:
 Implement:
 
 - **Development-only DX guards (conditional).** Optionally add duplicate-init
-  guards and clearer runtime warnings (for example, warning when a `visible`
-  island has zero size, or when the same element is initialized twice). Hard
-  constraint: these must run **only in development and add zero cost — and zero
-  bytes — to production usage**. Because the library is shipped as plain ESM with
+  guards and clearer runtime warnings. Candidates, in rough priority order:
+  - warn when `enhance()` or a binding (`text`/`attr`/`prop`/`classList`/`style`/`on`)
+    targets an element that does not exist. This is the highest-value guard:
+    because domjuggler has no SSR of its own, the server markup and the client's
+    structural expectations can drift, and today that failure is **silent** (a
+    missing-element binding just no-ops behind an `if (!el) return` guard). A
+    dev-only warning converts that silent drift into a loud signal.
+  - warn when a `visible` island has zero size (it may never activate).
+  - warn when the same element is initialized twice.
+
+  Hard constraint: these must run **only in development and add zero cost — and
+  zero bytes — to production usage**. Because the library is shipped as plain ESM with
   no required bundler and no current dev/prod build split, this needs a viable
   mechanism first (e.g. a separate dev build/entry, or a build-time `__DEV__`
   flag that is stripped from the production output). If no clean, low-complexity
@@ -1117,6 +1125,41 @@ Definition of done:
 - leak-focused tests or documented manual leak-check procedures cover every public lifecycle path that exists by release-candidate time
 - the development-only DX guards are either shipped behind a dev-only mechanism with zero production cost, or deliberately deferred with a note here
 
+## Milestone 6: Release Documentation Polish
+
+A lightweight documentation pass that sits between Milestone 5 and the first
+publish. It does not touch the runtime; it makes the docs release-ready.
+
+Implement:
+
+- **Document the `enhance` vs `mount` SSR boundary explicitly.** Because
+  domjuggler brings no SSR of its own (the host produces the HTML), the docs
+  should frame the choice in terms of its consequences, not just a decision rule:
+  - `enhance()` keeps server-rendered content in the initial HTML (good for SEO,
+    progressive enhancement, no-JS, and avoiding layout shift) but couples the
+    client to that markup's structure — a renamed/restructured element silently
+    breaks a binding.
+  - `mount()` decouples client from server markup but renders client-only, so
+    that region has **no** server-rendered content (not crawlable, invisible
+    without JS, possible layout shift).
+  - Note the upside this model buys: no VDOM hydration-mismatch bug class, since
+    `enhance()` reads and binds rather than reconciling a client render.
+  - Land this in `docs/dom.md`, cross-linked from `docs/architecture.md` and
+    `docs/islands.md`.
+- **Final pre-publish docs review** against the shipped public API and the
+  published `dist`: README accurate for the npm listing, no stale planned-vs-real
+  claims, examples and API snapshot match the released surface.
+
+Status:
+
+- not started
+
+Definition of done:
+
+- the `enhance`-vs-`mount` SSR/SEO/no-JS trade is documented with named
+  consequences, not just a decision rule
+- docs are reviewed against the final public API before the first publish
+
 ## Risks and Mitigations
 
 ### Risk: `tsdown` beta rough edges
@@ -1152,6 +1195,23 @@ Mitigation:
 - use data attributes or user-defined selectors
 - keep path resolution and server markup outside the package
 
+### Risk: server and client markup drift (no SSR of its own)
+
+Because domjuggler does not render HTML, the server markup and the client's
+structural expectations live in two places and can drift. With `enhance()` this
+fails **silently** — a binding whose target element no longer exists simply
+no-ops behind an `if (!el) return` guard — rather than as a loud error.
+
+Mitigation:
+
+- the enhancement-first model removes the VDOM hydration-mismatch bug class
+  entirely (`enhance()` reads and binds; it never reconciles a client render
+  against the server tree), so the only residual issue is structural drift
+- add a development-only warning when `enhance()` or a binding targets a missing
+  element, turning silent drift into a loud signal (Milestone 5 dev guards)
+- document the `enhance`-vs-`mount` SSR/SEO/no-JS trade so authors choose
+  deliberately per island (Milestone 6)
+
 ## Immediate Next Steps
 
 Milestone 1 (core), Milestone 2 (DOM bindings, including anchored `when()` and
@@ -1186,7 +1246,8 @@ The implementation order from this point should be:
 
 1. ~~add working examples and polish docs into a learnable/reference-ready set (Milestone 4)~~ — done (seven runnable examples)
 2. harden every lifecycle surface with leak-focused and benchmark coverage, add a size-reporting script, and verify publish contents (Milestone 5)
-3. publish manually with `npm publish` once Milestone 5 is green (no CI/CD)
+3. polish docs for release: the `enhance`-vs-`mount` SSR boundary guidance and a final pre-publish docs review (Milestone 6)
+4. publish manually with `npm publish` once Milestones 5 and 6 are green (no CI/CD)
 
 The Post-Milestone 2 Reactive Contract Review checkpoint is complete (keep-all
 verdict, recorded above), and Milestone 3 (islands runtime, including the
