@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>islands-basic — domjuggler</title>
+  </head>
+  <body>
+    <p><a href="/">← all examples</a></p>
+    <article>
+      <h1>islands-basic</h1>
+
+      <p>This island activates immediately (default <code>load</code> strategy):</p>
+      <div data-island="counter" data-props='{"start":3}'></div>
+
+      <p style="margin-top: 120vh">
+        This island uses a separate module that is only fetched once scrolled
+        into view (<code>data-client="visible"</code>). Open the Network tab
+        and watch for <code>lazy-panel.ts</code> to load as you scroll here:
+      </p>
+      <!--
+        The placeholder gives the island a real box so IntersectionObserver can
+        detect it (an empty zero-height div is unreliable). mount() replaces it
+        on hydration.
+      -->
+      <div data-island="lazy-panel" data-client="visible">
+        <p>Placeholder — not hydrated yet. Scroll here to load the module.</p>
+      </div>
+    </article>
+
+    <script type="module" src="./islands.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dynamic-list — domjuggler</title>
+    <style>
+      li.done span {
+        text-decoration: line-through;
+        opacity: 0.6;
+      }
+    </style>
+  </head>
+  <body>
+    <p><a href="/">← all examples</a></p>
+    <h1>dynamic-list</h1>
+    <p>
+      <code>when()</code> swaps the empty-state, and <code>each()</code> is a
+      keyed list. Add, remove, and reverse — reversing <em>moves</em> existing
+      rows (keyed by id) instead of re-rendering them, so each row keeps its
+      checkbox state. Removing a row disposes its scope (watch the console).
+    </p>
+
+    <div id="app">
+      <form>
+        <input type="text" placeholder="New todo" aria-label="New todo" />
+        <button type="submit">Add</button>
+      </form>
+      <button type="button" id="reverse">Reverse</button>
+
+      <ul id="list"></ul>
+      <div id="status"></div>
+    </div>
+
+    <script type="module" src="./app.ts"></script>
+  </body>
+</html>

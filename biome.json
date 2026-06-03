@@ -4,6 +4,7 @@
     "includes": [
       "**",
       "!!dist",
+      "!!examples/dist",
       "!!.vitest",
       "!!coverage",
       "!!playwright-report",

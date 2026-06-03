@@ -146,7 +146,11 @@ flips, and `each()` reconciles a keyed list. See the
 HTML:
 
 ```html
-<div data-island="counter" data-client="visible" data-props='{"start":10}'></div>
+<!-- The placeholder gives a `visible` island a real box before hydration; an
+     empty zero-height element is unreliable with IntersectionObserver. -->
+<div data-island="counter" data-client="visible" data-props='{"start":10}'>
+  <p>Loading…</p>
+</div>
 ```
 
 Runtime bootstrap:

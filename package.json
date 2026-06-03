@@ -32,16 +32,19 @@
   "scripts": {
     "build": "tsdown",
     "dev": "tsdown --watch",
+    "examples:dev": "vite --config examples/vite.config.ts",
+    "examples:build": "vite build --config examples/vite.config.ts",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:examples": "tsc --noEmit -p examples/tsconfig.json",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:watch": "vitest --project unit",
     "test:browser": "vitest run --project browser",
     "lint:package": "publint",
     "lint:types": "attw --pack . --profile esm-only",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run lint:package && npm run lint:types",
+    "check": "npm run lint && npm run typecheck && npm run typecheck:examples && npm run test && npm run lint:package && npm run lint:types",
     "check:ci": "npm run build && npm run check",
     "prepublishOnly": "npm run check:ci"
   },
@@ -62,6 +65,7 @@
     "publint": "0.3.18",
     "tsdown": "0.21.7",
     "typescript": "6.0.2",
+    "vite": "8.0.6",
     "vitest": "4.1.2"
   }
 }

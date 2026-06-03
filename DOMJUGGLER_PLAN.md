@@ -39,7 +39,7 @@ Important state note:
 - `mount` now clears existing children before setup and creates an owned disposable root scope
 - `when` and `each` are now anchored DOM region operators: paired comment anchors, one owner scope per active branch or row, keyed list reconciliation with DOM moves, and owner-linked disposal of removed branches and rows (shared helpers live in `src/dom/region.ts`)
 - the islands runtime is now feature-complete, including the `onError` reporting path
-- `enhance` establishes a disposable root cleanup scope, and the islands runtime has cancel/retry guards plus a complete `onError` path; Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded below), and Milestone 3 (islands runtime) is now complete, so the remaining runtime work is Milestone 4 (examples and shared state) and Milestone 5 (hardening)
+- `enhance` establishes a disposable root cleanup scope, and the islands runtime has cancel/retry guards plus a complete `onError` path; Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded below), and Milestone 3 (islands runtime) is now complete, and Milestone 4 (seven runnable examples and shared state) is complete, so the remaining work is Milestone 5 (hardening)
 
 ### Planning update: April 26, 2026
 
@@ -286,7 +286,7 @@ The current scaffold is aligned with the intended package boundary:
 
 The current scaffold is intentionally incomplete in these ways:
 
-- the islands runtime is now complete — scheduling cancellation, explicit disposal, retry-after-failure, the `onError` reporting policy, and browser coverage for all four activation strategies — so the remaining gaps are the Milestone 4 examples and the Milestone 5 hardening pass
+- the islands runtime is now complete — scheduling cancellation, explicit disposal, retry-after-failure, the `onError` reporting policy, and browser coverage for all four activation strategies — and the Milestone 4 examples are complete (seven runnable examples), so the remaining gap is the Milestone 5 hardening pass
 
 `when` and `each` are no longer scaffolds: they are anchored DOM region operators with paired comment anchors, per-branch/per-row owner scopes, and keyed list reconciliation, covered by browser tests in `tests/browser/regions.browser.test.ts`.
 
@@ -1027,11 +1027,24 @@ Implement:
 
 Status:
 
+- the examples are now runnable, not README-only: each has a real `index.html` plus entry modules under `examples/`, served by a dev-only Vite config (`examples/vite.config.ts`) wired through `npm run examples:dev` (and `npm run examples:build` for headless resolution checks)
+- the three originally-planned examples are joined by four more, for seven total:
+  - `enhance-basic` — enhances existing server-rendered HTML (`enhance`, `text`, `on`)
+  - `mount-basic` — reads seed data from the HTML and mounts a client-built component (`mount`)
+  - `dynamic-list` — `when()` conditional plus keyed `each()` list, with `classList` and per-row `onCleanup` disposal
+  - `reactive-bindings` — `attr`, `prop`, `classList`, `style`, driven by a `memo`
+  - `async-data` — fetch with loading/error/loaded states via `when()` and `prop`
+  - `islands-basic` — `createIslandRuntime` activating a `load` island and a `visible` island (separate lazy-loaded module) with a static resolver map and `onError`
+  - `multi-entry-shared-state` — two independent `<script type="module">` entry points importing one shared `signal` module
+- `examples/vite.config.ts` aliases the public package specifiers (`domjuggler`, `domjuggler/core`, `domjuggler/dom`, `domjuggler/islands`) to the library source, so the examples run with live reload and exercise the real public API surface; `vite` is a dev-only dependency and the published package is unaffected
+- example sources are type-checked: `examples/tsconfig.json` (aliasing the package specifiers to source) plus `npm run typecheck:examples`, wired into `check`; `examples/vite.config.ts` is excluded to avoid a `@types/node` dependency
+- example READMEs link to the live files, include run instructions, and the islands README bootstrap matches the real resolver/`onError` shape
+- `examples/dist` is gitignored and excluded from Biome; the example sources pass `biome check`
 - initial split docs are in place, but they must keep evolving with each public behavior change
 
 Definition of done:
 
-- all three examples run, and the shared-state example reflects updates across entry points
+- all examples run, and the shared-state example reflects updates across entry points — met (`npm run examples:dev`; `examples:build` transforms 55 modules and emits 8 HTML pages)
 - docs are organized by reader intent, avoid stale planned-vs-real claims, include cleanup guidance for every lifecycle API, cover all current public APIs with examples, and can serve as source material for generated docs or a documentation site
 
 ## Milestone 5: Hardening
@@ -1042,6 +1055,7 @@ Implement:
 - clearer runtime warnings
 - package validation scripts
 - browser smoke tests
+- cross-browser browser test coverage across Chromium, Firefox, and WebKit/Safari for DOM bindings, regions, and islands activation strategies
 - memory leak testing for all ready lifecycle surfaces, including repeated binding cleanup, enhancement disposal, mount replacement, anchored region removal, island cancellation, retry, destroy, and stale async cleanup
 - benchmark coverage
 
@@ -1097,9 +1111,9 @@ verdict), and Milestone 3 (islands runtime, including the `onError` path and
 `visible`/`media` browser coverage) are complete. The next working session
 should proceed in this order:
 
-1. Build the three examples (`enhance-basic`, `islands-basic`, `multi-entry-shared-state`) so each runs and the shared-state example propagates updates across entry points (Milestone 4).
-2. Keep the split docs in sync with the now-complete islands behavior, including the `onError` policy.
-3. Begin Milestone 5 hardening: duplicate-init guards, clearer runtime warnings, leak-focused tests across every lifecycle surface, and benchmark coverage.
+1. ~~Build the Milestone 4 examples so each runs and the shared-state example propagates updates across entry points.~~ Done — seven runnable examples via `npm run examples:dev`; `examples:build` validates resolution headlessly.
+2. Keep the split docs in sync with the now-complete islands behavior, including the `onError` policy. (Example READMEs and the islands README bootstrap are aligned; the `docs/` set should still be reviewed against the live examples.)
+3. Begin Milestone 5 hardening: duplicate-init guards, clearer runtime warnings, leak-focused tests across every lifecycle surface, and benchmark coverage. This is the next working priority.
 
 Reactive contract evidence gathered while building the DOM region layer:
 
@@ -1115,13 +1129,13 @@ Use this checklist when resuming work:
 - preserve the Milestone 1 graph and owner semantics, the Milestone 2 anchored-region behavior, and the Milestone 3 islands lifecycle/error contract, unless a failing test or documented plan update justifies changing them
 - the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict recorded above); treat the reactive contract sections as the confirmed v1 baseline
 - the islands runtime is complete: the `onError` path routes scheduled background failures while direct `hydrate()` rejects to its caller, and `visible`/`media` strategies have browser coverage
-- start Milestone 4 with the three examples, leading with `multi-entry-shared-state` since it exercises the headline shared-state feature
+- Milestone 4 examples are complete and runnable (`npm run examples:dev`); the next working priority is Milestone 5 hardening (duplicate-init guards, runtime warnings, leak-focused tests, benchmarks)
 
 ## Practical Build Order
 
 The implementation order from this point should be:
 
-1. add working examples and polish docs into a learnable/reference-ready set (Milestone 4)
+1. ~~add working examples and polish docs into a learnable/reference-ready set (Milestone 4)~~ — done (seven runnable examples)
 2. harden every lifecycle surface with leak-focused and benchmark coverage (Milestone 5)
 3. add publish workflow
 
@@ -1140,7 +1154,7 @@ This is a good stop point for now because:
 - the public entry points are established
 - the remaining work is implementation-heavy rather than architecture-heavy
 
-The Post-Milestone 2 Reactive Contract Review is complete: anchored `when()` and keyed `each()` exercised the core graph's owner disposal, untracking, and synchronous flush guarantees, and the review concluded with a keep-all verdict (recorded above). Milestone 3 (islands runtime) is also complete, including the `onError` reporting path and `visible`/`media` browser coverage. When work resumes, building the three Milestone 4 examples is the next implementation priority.
+The Post-Milestone 2 Reactive Contract Review is complete: anchored `when()` and keyed `each()` exercised the core graph's owner disposal, untracking, and synchronous flush guarantees, and the review concluded with a keep-all verdict (recorded above). Milestone 3 (islands runtime) is also complete, including the `onError` reporting path and `visible`/`media` browser coverage. Milestone 4 is also complete (seven runnable examples), so when work resumes, the Milestone 5 hardening pass is the next implementation priority.
 
 ## Research Notes
 

@@ -26,7 +26,7 @@ Current architectural decisions:
 
 Current gaps:
 
-- the three runnable examples (Milestone 4) and the Milestone 5 hardening pass (leak tests, benchmarks, duplicate-init guards) are still outstanding; the islands error-reporting policy (`onError`) is now in place
+- the Milestone 5 hardening pass (leak tests, benchmarks, duplicate-init guards) is still outstanding; the seven runnable examples (Milestone 4, under `examples/`, served by `npm run examples:dev`) and the islands error-reporting policy (`onError`) are now in place
 
 ## Package Boundaries
 
@@ -56,5 +56,5 @@ The repo keeps separate unit and browser projects:
 - browser tests cover DOM bindings, anchored `when()`/`each()` regions, cleanup
   ownership, mount/enhance behavior, and islands lifecycle smoke paths
 
-`npm run check:ci` builds, lints, typechecks, runs all tests, and validates
-package/type exports.
+`npm run check:ci` builds, lints, typechecks the library and the example
+sources, runs all tests, and validates package/type exports.

@@ -46,4 +46,7 @@ Already implemented:
 
 Still planned:
 
-- the three runnable examples (Milestone 4) and Milestone 5 hardening
+- Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards)
+
+The seven runnable examples (Milestone 4) are in place under `examples/`; run
+them with `npm run examples:dev`.

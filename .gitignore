@@ -1,5 +1,6 @@
 node_modules
 dist
+examples/dist
 .vitest
 .vitest-attachments
 **/__screenshots__

@@ -3,17 +3,46 @@
 This example shows the generic islands runtime: static HTML marks interactive
 regions, and each island module activates only when its strategy fires.
 
+## Run it
+
+From the repository root:
+
+```bash
+npm run examples:dev
+```
+
+Then open the printed URL and go to `/islands-basic/`. The first island
+(`counter`) activates on `load`. The second (`lazy-panel`) only activates once
+scrolled into view (`data-client="visible"`).
+
+To see the lazy load: open the **Network** tab, then scroll down to the second
+island. You should see `lazy-panel.ts` requested only at that moment — its
+module is not fetched on page load. The two islands use **different** modules on
+purpose; if they shared one, the second would hit the ES-module cache and you'd
+see no request.
+
+The live files are [`index.html`](./index.html), the runtime bootstrap
+[`islands.ts`](./islands.ts), and the island modules
+[`islands/counter.ts`](./islands/counter.ts) and
+[`islands/lazy-panel.ts`](./islands/lazy-panel.ts).
+
 ## HTML
 
 ```html
 <article>
   <h1>Static article</h1>
 
+  <!-- activates on load -->
   <div data-island="counter" data-props='{"start":3}'></div>
-  <div data-island="counter" data-client="visible" data-props='{"start":10}'></div>
+
+  <!-- separate module, fetched only when scrolled into view; the placeholder
+       gives it a real box so IntersectionObserver can detect it -->
+  <div data-island="lazy-panel" data-client="visible">
+    <p>Placeholder — not hydrated yet.</p>
+  </div>
 </article>
 
-<script type="module" src="/assets/islands.js"></script>
+<script type="module" src="./islands.ts"></script>
 ```
 
 ## Runtime Bootstrap
@@ -21,8 +50,27 @@ regions, and each island module activates only when its strategy fires.
 ```js
 import { createIslandRuntime } from "domjuggler/islands";
 
+// A static resolver map keeps a bundler's dynamic-import analysis happy and
+// mirrors how a real site maps island names to built chunks.
+const modules = {
+  counter: () => import("./islands/counter.js"),
+  "lazy-panel": () => import("./islands/lazy-panel.js"),
+};
+
 const runtime = createIslandRuntime({
-  resolve: (name) => import(`/assets/islands/${name}.js`),
+  resolve: (name) => {
+    const load = modules[name];
+    if (!load) {
+      throw new Error(`Unknown island: ${name}`);
+    }
+    return load();
+  },
+  // Scheduled (load/idle/visible/media) background failures are reported here,
+  // defaulting to console.error. Direct hydrate() calls reject to their caller
+  // instead.
+  onError: (error, _element, name) => {
+    console.error(`Island "${name}" failed to activate`, error);
+  },
 });
 
 const cleanup = runtime.start(document);

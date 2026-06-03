@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>reactive-bindings — domjuggler</title>
+    <style>
+      #name.invalid {
+        outline: 2px solid crimson;
+      }
+      #name.valid {
+        outline: 2px solid seagreen;
+      }
+      #bar {
+        height: 8px;
+        width: 0;
+        margin: 0.5rem 0;
+        transition: width 0.15s, background 0.15s;
+      }
+    </style>
+  </head>
+  <body>
+    <p><a href="/">← all examples</a></p>
+    <h1>reactive-bindings</h1>
+    <p>
+      Live form binding with <code>attr()</code>, <code>prop()</code>,
+      <code>classList()</code>, <code>style()</code>, <code>text()</code>, and a
+      <code>memo()</code>. Type in the field and watch the hint, outline,
+      strength bar, and submit button react.
+    </p>
+
+    <form id="form">
+      <label>Username <input id="name" type="text" /></label>
+      <div id="bar"></div>
+      <p id="hint"></p>
+      <button id="submit" type="submit">Create account</button>
+    </form>
+
+    <script type="module" src="./app.ts"></script>
+  </body>
+</html>

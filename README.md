@@ -19,7 +19,7 @@ The current implementation now includes:
 - islands lifecycle guards for canceling scheduled load hydration, disposing active islands, retrying after failed hydration, and reporting scheduled background failures through `onError`
 - islands `load`, `idle`, `visible`, and `media` activation strategies
 
-The runtime is now feature-complete; the remaining work is examples (Milestone 4) and hardening (Milestone 5).
+The runtime is now feature-complete, and seven runnable examples (Milestone 4) live under `examples/` — run them with `npm run examples:dev`. The remaining work is hardening (Milestone 5).
 
 ## Docs
 
@@ -175,8 +175,11 @@ This is the **mount pattern** above, lazy-loaded: the runtime scans for `data-is
   <!-- activates on page load (default) -->
   <div data-island="counter" data-props='{"start":3}'></div>
 
-  <!-- activates when scrolled into view -->
-  <div data-island="counter" data-client="visible" data-props='{"start":10}'></div>
+  <!-- activates when scrolled into view; placeholder gives it a real box so
+       IntersectionObserver can detect it (an empty zero-height div is unreliable) -->
+  <div data-island="counter" data-client="visible" data-props='{"start":10}'>
+    <p>Loading…</p>
+  </div>
 </article>
 
 <script type="module" src="/islands.js"></script>
@@ -297,16 +300,23 @@ npm run lint:fix
 npm run lint:package
 npm run lint:types
 npm run typecheck
+npm run typecheck:examples
 npm run test
 npm run test:unit
 npm run test:browser
 npm run check
 npm run check:ci
+npm run examples:dev
+npm run examples:build
 ```
+
+The `examples:*` scripts run the example apps under `examples/` with Vite (a
+dev-only dependency). `examples:dev` serves them with live reload; the published
+package is unaffected.
 
 ## Near-term implementation order
 
-1. Add the `enhance-basic`, `islands-basic`, and `multi-entry-shared-state` examples (Milestone 4).
+1. ~~Add the Milestone 4 examples.~~ Done — seven runnable examples under `examples/`, via `npm run examples:dev`.
 2. Harden every lifecycle surface with leak-focused and benchmark coverage (Milestone 5).
 
 The post-Milestone 2 reactive contract review (keep-all verdict) and Milestone 3 (islands runtime, including the `onError` path and `visible`/`media` browser coverage) are complete; see `DOMJUGGLER_PLAN.md`.

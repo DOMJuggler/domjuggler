@@ -63,12 +63,13 @@ Be precise about what works today versus what is planned.
 - islands scanning, scheduling, hydration guards, explicit disposal, retry-after-failure, and the `onError` background-failure reporting path
 - islands `load`, `idle`, `visible`, and `media` activation strategies, with browser coverage for all four
 
+- seven runnable examples under `examples/` (Milestone 4): `enhance-basic`, `mount-basic`, `dynamic-list`, `reactive-bindings`, `async-data`, `islands-basic`, and `multi-entry-shared-state`, each with a real `index.html` plus entry modules, served by `npm run examples:dev` via a dev-only Vite config (`examples/vite.config.ts`); example sources are type-checked via `npm run typecheck:examples`
+
 ### Still scaffolded or partial
 
-- examples are README-only stubs (Milestone 4 not started)
 - Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards) is only partially started
 
-Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded in `DOMJUGGLER_PLAN.md`), and Milestone 3 (islands runtime, including `onError`) is complete. The next step is Milestone 4: building the three examples and keeping docs in sync.
+Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded in `DOMJUGGLER_PLAN.md`), Milestone 3 (islands runtime, including `onError`) is complete, and Milestone 4 (seven runnable examples) is complete. The next step is Milestone 5 hardening.
 
 ## Architecture Guardrails
 
@@ -85,8 +86,8 @@ Keep these boundaries intact unless there is an explicit architectural decision 
 
 Follow this order unless a task explicitly says otherwise:
 
-1. Build the three Milestone 4 examples, leading with `multi-entry-shared-state`
-2. Keep docs in sync, then begin Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards)
+1. Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards)
+2. Publish workflow (CI on tags with npm trusted publishing)
 
 The Post-Milestone 2 Reactive Contract Review checkpoint and Milestone 3 (islands runtime, including `onError`) are complete (recorded in `DOMJUGGLER_PLAN.md`).
 
@@ -113,6 +114,21 @@ Do not improvise a different reactive model without updating the plan first.
 
 ## Docs and Examples Rules
 
+After any bigger change — a completed milestone, a new/changed public API, a new
+script or workflow, or anything that shifts "works today" vs. "planned" — update
+the docs in the same change before considering the task done. The status claims
+live in several places that drift independently, so sweep all of them:
+
+- `README.md` (status, scripts, near-term order, inline examples)
+- `AGENTS.md` (Current Truth, Implementation Priorities)
+- `DOMJUGGLER_PLAN.md` (milestone status, next steps, checklist)
+- `docs/` (especially `README.md`, `architecture.md`, `technical-tutorial.md`,
+  `technical-deep-dive.md`, and any per-API guide whose behavior changed)
+
+Grep for stale phrases (e.g. an old milestone number or "not started") across all
+`.md` files rather than fixing only the one you happened to open. Routine bug
+fixes, internal renames, and wording-only edits do not require a docs sweep.
+
 When writing docs, examples, or explanations:
 
 - clearly separate "works today" from "planned"
@@ -130,6 +146,7 @@ If you change a relevant area, prefer running the matching checks:
 - `npm run test:browser` for DOM or islands behavior
 - `npm test` for the full unit + browser test suite
 - `npm run typecheck` for public API or typing changes
+- `npm run typecheck:examples` when changing anything under `examples/`
 - `npm run lint` for repo-wide formatting/lint validation
 
 If a change affects package shape or exports, also consider:

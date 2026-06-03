@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>mount-basic — domjuggler</title>
+  </head>
+  <body>
+    <p><a href="/">← all examples</a></p>
+    <h1>mount-basic</h1>
+
+    <!--
+      Seed data rendered by the server and kept in the HTML. A JSON script tag
+      is a safe handoff: the browser does not execute it, and it avoids the
+      escaping pitfalls of stuffing JSON into an attribute.
+    -->
+    <script type="application/json" id="seed-data">
+      { "name": "Ada", "count": 5 }
+    </script>
+
+    <!-- Empty container the client owns. mount() renders into it. -->
+    <div id="app"></div>
+
+    <script type="module" src="./app.ts"></script>
+  </body>
+</html>

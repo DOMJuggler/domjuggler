@@ -34,7 +34,10 @@ Default markup:
   data-island="counter"
   data-client="visible"
   data-props='{"start":10}'
-></div>
+>
+  <!-- Placeholder so a `visible` island has a real box before hydration. -->
+  <p>Loading…</p>
+</div>
 ```
 
 Default attributes:
@@ -128,6 +131,29 @@ Example media island:
   data-media="(max-width: 768px)"
 ></div>
 ```
+
+### `visible` islands need a sized element
+
+The `visible` strategy observes the island element with `IntersectionObserver`.
+An **empty island element has zero height**, and a zero-area box is unreliable
+with `IntersectionObserver` — it may never report as visible, so the island
+never activates and its module is never fetched.
+
+Give every `visible` (and any deferred) island server-rendered placeholder
+content so the element has a real box before hydration:
+
+```html
+<!-- Activates and fetches its module only when scrolled into view. -->
+<div data-island="chart" data-client="visible">
+  <p>Loading chart…</p>
+</div>
+```
+
+`mount()` clears the placeholder when the island activates, so it is replaced by
+the island's own DOM. This is also the right progressive-enhancement shape: the
+placeholder is visible before (and if) JavaScript runs. If you cannot ship
+placeholder content, give the element a non-zero size another way (for example a
+`min-height` in CSS).
 
 ## Runtime Methods
 

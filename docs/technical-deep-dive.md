@@ -88,8 +88,8 @@ Validation is spread across a few places:
 This means the package shape, core runtime, DOM bindings (including anchored
 `when()` and keyed `each()`), and islands runtime are now meaningful and
 complete. The islands `onError` hook now routes scheduled background failures,
-so the remaining work is examples (Milestone 4) and hardening (Milestone 5)
-rather than core runtime gaps.
+and the Milestone 4 examples are runnable under `examples/`, so the remaining
+work is hardening (Milestone 5) rather than core runtime gaps.
 
 ## 3. Source Tree Walkthrough
 
@@ -437,10 +437,12 @@ These parts already provide real value:
 
 These parts exist but are not yet the final deliverable:
 
-- the `examples/` directory holds README-only stubs (Milestone 4 not started)
 - Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards) is only partially started
 
-This split matters a lot when you choose examples or try to build production behavior on top of the current code.
+The `examples/` directory now holds seven runnable examples (Milestone 4) — each
+with a real `index.html` plus entry modules, served by `npm run examples:dev`.
+
+This split matters a lot when you try to build production behavior on top of the current code.
 
 ## 5. Usage Cases and How They Map to the API
 
@@ -679,14 +681,18 @@ Recommended API:
 - `createIslandRuntime()`
 - HTML `data-island`, `data-client`, and `data-props`
 
-Example host markup:
+Example host markup (the placeholder gives a `visible` island a real box so
+`IntersectionObserver` can detect it — an empty zero-height element is
+unreliable):
 
 ```html
 <div
   data-island="newsletter-signup"
   data-client="visible"
   data-props='{"listId":"weekly"}'
-></div>
+>
+  <p>Loading…</p>
+</div>
 ```
 
 Example runtime:
@@ -928,7 +934,10 @@ Example Harold template:
   data-island="newsletter-signup"
   data-client="visible"
   data-props='{"listId":"weekly"}'
-></div>
+>
+  {{! placeholder so the visible island has a real box before hydration }}
+  <p>Loading…</p>
+</div>
 
 <div
   data-island="mobile-menu"
@@ -1086,8 +1095,9 @@ That order lets you understand:
 The DOM layer is now complete: anchored `when()` and keyed `each()` sit on top
 of the graph and owner tree. The Post-Milestone 2 Reactive Contract Review is
 complete (keep-all verdict), and Milestone 3 (the islands runtime, including the
-`onError` path and `visible`/`media` browser coverage) is complete, so the next
-centerpiece is the Milestone 4 examples.
+`onError` path and `visible`/`media` browser coverage) is complete, and the
+Milestone 4 examples are runnable under `examples/`, so the next centerpiece is
+the Milestone 5 hardening pass.
 
 With [src/internal/graph.ts](../src/internal/graph.ts) and [src/internal/owner.ts](../src/internal/owner.ts) implemented and the DOM region operators built on them, the package has clicked into place:
 
@@ -1100,7 +1110,8 @@ The best current interpretation of the repo is:
 - a working cleanup and owner-disposal model
 - reactive DOM bindings plus anchored conditional/list regions, all with cleanup returns
 - a complete islands runtime, including the `onError` reporting path and all four activation strategies
-- a clear next implementation path (the Milestone 4 examples, then Milestone 5 hardening)
+- seven runnable examples under `examples/` (Milestone 4), served by `npm run examples:dev`
+- a clear next implementation path (Milestone 5 hardening)
 
 ## Appendix: Harold References Used for This Tutorial
 

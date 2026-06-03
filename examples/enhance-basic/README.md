@@ -3,6 +3,17 @@
 This example shows the `enhance()` pattern: HTML already exists, and
 `domjuggler` attaches behavior without clearing or rebuilding it.
 
+## Run it
+
+From the repository root:
+
+```bash
+npm run examples:dev
+```
+
+Then open the printed URL and go to `/enhance-basic/`. The live files are
+[`index.html`](./index.html) and [`counter.ts`](./counter.ts).
+
 ## HTML
 
 ```html

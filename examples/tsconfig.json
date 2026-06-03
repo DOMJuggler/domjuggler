@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "isolatedDeclarations": false,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "paths": {
+      "domjuggler": ["../src/index.ts"],
+      "domjuggler/core": ["../src/core/index.ts"],
+      "domjuggler/dom": ["../src/dom/index.ts"],
+      "domjuggler/islands": ["../src/islands/index.ts"]
+    }
+  },
+  "include": ["**/*.ts"],
+  "exclude": ["vite.config.ts", "dist"]
+}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>async-data — domjuggler</title>
+    <style>
+      #output {
+        margin-top: 1rem;
+        min-height: 3rem;
+      }
+      .error {
+        color: crimson;
+      }
+    </style>
+  </head>
+  <body>
+    <p><a href="/">← all examples</a></p>
+    <h1>async-data</h1>
+    <p>
+      Fetching with <code>when()</code> + signals: a status signal drives the
+      loading, error, and loaded regions. The fetch here is simulated so the
+      error path is easy to trigger.
+    </p>
+
+    <div id="app">
+      <button id="load" type="button">Load profile</button>
+      <label>
+        <input id="fail" type="checkbox" /> Simulate failure
+      </label>
+
+      <div id="output"></div>
+    </div>
+
+    <script type="module" src="./app.ts"></script>
+  </body>
+</html>
