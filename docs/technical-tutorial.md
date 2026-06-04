@@ -37,6 +37,8 @@ The minimum useful mental model:
 ## What Not To Assume Yet
 
 The islands runtime is complete, including `onError` reporting for scheduled
-background hydration failures, and the runnable examples (Milestone 4) are in
-place under `examples/` (`npm run examples:dev`). What is still missing is the
-Milestone 5 hardening pass.
+background hydration failures, the runnable examples (Milestone 4) are in place
+under `examples/` (`npm run examples:dev`), and the Milestone 5 hardening pass is
+in place (size report, publish-contents gate, leak-focused tests, an opt-in
+cross-browser matrix, and a benchmark harness; dev guards deferred for v1). What
+is still planned is the Milestone 6 release documentation polish.

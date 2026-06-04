@@ -13,14 +13,14 @@ It should feel closer to Solid's reactive model than to a VDOM framework, but st
 
 ## Current Status
 
-This document now reflects the actual early implementation state of the repository.
+This document now reflects the actual implementation state of the repository.
 
 What already exists in the repo:
 
 - `package.json` with ESM-only package metadata, manual `exports`, and npm-oriented scripts
 - project `.npmrc` with `min-release-age=4`
 - `tsconfig.json` and `tsconfig.build.json` with strict TypeScript settings
-- `tsdown.config.ts` with multi-entry ESM library output targeting the browser
+- `tsdown.config.ts` with multi-entry, minified ESM library output targeting the browser
 - `vitest.config.ts` with separate unit and browser projects
 - `biome.json` with unified formatting and linting rules
 - public source entry points under `src/core`, `src/dom`, and `src/islands`
@@ -39,7 +39,7 @@ Important state note:
 - `mount` now clears existing children before setup and creates an owned disposable root scope
 - `when` and `each` are now anchored DOM region operators: paired comment anchors, one owner scope per active branch or row, keyed list reconciliation with DOM moves, and owner-linked disposal of removed branches and rows (shared helpers live in `src/dom/region.ts`)
 - the islands runtime is now feature-complete, including the `onError` reporting path
-- `enhance` establishes a disposable root cleanup scope, and the islands runtime has cancel/retry guards plus a complete `onError` path; Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded below), and Milestone 3 (islands runtime) is now complete, and Milestone 4 (seven runnable examples and shared state) is complete, so the remaining work is Milestone 5 (hardening) and Milestone 6 (release documentation polish)
+- `enhance` establishes a disposable root cleanup scope, and the islands runtime has cancel/retry guards plus a complete `onError` path; Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded below), and Milestone 3 (islands runtime) is now complete, and Milestone 4 (seven runnable examples and shared state) is complete, and Milestone 5 (hardening — size-reporting script, publish-contents gate, leak-focused tests, opt-in cross-browser matrix, and a benchmark harness; dev guards deferred) is now complete, so the remaining work is Milestone 6 (release documentation polish)
 
 ### Planning update: April 26, 2026
 
@@ -172,6 +172,14 @@ Reason:
 - internals stay private
 - we can switch to unbundle mode later if we want to expose deeper module structure
 
+The published output is **minified** (`minify: true` in `tsdown.config.ts`, using
+tsdown's native Oxc minifier) with sourcemaps retained. domjuggler requires no
+bundler, so consumers load these files directly in the browser and download
+exactly this output; minifying it is the right default rather than deferring
+minification to a consumer build step. Public export names are preserved; only
+internal locals are mangled. The `npm run size` report measures this minified
+output.
+
 ### Supply-chain guard
 
 Use npm's package age gate in project config:
@@ -284,9 +292,9 @@ The current scaffold is aligned with the intended package boundary:
 - the root entry point now uses curated named exports instead of `export *`
 - islands internals are no longer exported from the public islands entry point
 
-The current scaffold is intentionally incomplete in these ways:
+Only one gap remains, and it is documentation, not runtime:
 
-- the islands runtime is now complete — scheduling cancellation, explicit disposal, retry-after-failure, the `onError` reporting policy, and browser coverage for all four activation strategies — and the Milestone 4 examples are complete (seven runnable examples), so the remaining gaps are the Milestone 5 hardening pass and the Milestone 6 release documentation polish
+- the islands runtime is now complete — scheduling cancellation, explicit disposal, retry-after-failure, the `onError` reporting policy, and browser coverage for all four activation strategies — and the Milestone 4 examples are complete (seven runnable examples), and the Milestone 5 hardening pass is complete (bar the deferred dev guards), so the remaining gap is the Milestone 6 release documentation polish
 
 `when` and `each` are no longer scaffolds: they are anchored DOM region operators with paired comment anchors, per-branch/per-row owner scopes, and keyed list reconciliation, covered by browser tests in `tests/browser/regions.browser.test.ts`.
 
@@ -296,7 +304,7 @@ The core runtime is no longer placeholder-only:
 - `owner.ts` now implements the owner tree, per-run cleanup reset, child-owner disposal, and graph finalizers
 - focused unit tests now cover the initial core behavior expected for Milestone 1
 
-This is acceptable for the current stopping point because the repository now has the right publish-oriented shape and a real core runtime, while the DOM and islands gaps are still clearly marked as later milestones.
+The repository now has the right publish-oriented shape, a complete reactive core, a complete DOM layer, a complete islands runtime, and the Milestone 5 hardening tooling — the DOM and islands work that earlier drafts of this section listed as later milestones is done. Only the Milestone 6 documentation polish remains before the first publish.
 
 ## API Design
 
@@ -701,15 +709,22 @@ Current package scripts:
 
 - `build`
 - `dev`
+- `examples:dev`
+- `examples:build`
 - `lint`
 - `lint:fix`
 - `typecheck`
-- `test`
+- `typecheck:examples`
+- `test` (full suite: unit + browser on Chromium + Firefox + WebKit)
 - `test:unit`
 - `test:watch`
-- `test:browser`
+- `test:browser:install` (first-time Playwright browser download; no sudo)
+- `test:browser` (browser tests, Chromium only)
+- `bench` (benchmark harness; reports only)
 - `lint:package`
 - `lint:types`
+- `size` (size report; reports only)
+- `check:pack` (publish-contents gate; part of `check`)
 - `check`
 - `check:ci`
 - `prepublishOnly`
@@ -1022,7 +1037,7 @@ Status:
 
 - runtime complete: scanning, strategy dispatch, dynamic module loading, safe props parsing, cleanup registration, and the error reporting policy are all implemented
 - cancel/dispose/retry guards exist, and the `onError` path now routes every scheduled background failure (rejected `resolve`, thrown/rejected `init`, throwing `getName`/`getProps`/`getStrategy`/`getMediaQuery`, and stale async init cleanup throws) while direct `hydrate()` still rejects to its caller without invoking `onError`
-- browser coverage added for the `onError` paths, the retry/disposal-robustness paths, and the `idle`, `visible`, and `media` strategies (`tests/browser/islands.browser.test.ts`); full `check:ci` green at 94 tests
+- browser coverage added for the `onError` paths, the retry/disposal-robustness paths, and the `idle`, `visible`, and `media` strategies (`tests/browser/islands.browser.test.ts`); full `check:ci` green
 
 Definition of done (met):
 
@@ -1113,17 +1128,85 @@ publishing. Publishing is manual and local (see Publishing Strategy).
 
 Status:
 
-- partially started through Biome, browser smoke coverage, and local package-quality verification (`publint` + `attw` in `check:ci`)
-- not started: dev-only DX guards, the size-reporting script, the cross-browser matrix (currently Chromium only), leak-focused tests, and the benchmark harness
+- complete, bar the deliberately deferred dev guards:
+  - **size-reporting script** — `npm run size` (`scripts/size.mjs`) measures each
+    published entry's transitive import closure from the real built `dist/`,
+    reporting per-file gzipped and raw totals. It reports only and never gates;
+    `check:ci` is unchanged. The build is minified (see "Build output policy"),
+    and the closure walk handles minified output correctly. Current gzipped
+    sizes: core ≈ 1.83 KB and islands ≈ 1.44 KB (both under their advisory
+    targets), dom ≈ 3.52 KB (just over the 3 KB advisory target), root
+    ≈ 5.03 KB. Over-target entries are acceptable since size is a goal, not a
+    gate.
+  - **publish-contents verification** — `npm run check:pack`
+    (`scripts/check-pack.mjs`) runs `npm pack --dry-run --json` and fails if any
+    file outside `dist/` (plus the package metadata npm always includes) would be
+    published, or if a required entry point is missing. Unlike the size script,
+    this one gates and is wired into `check`.
+  - **leak-focused tests** — `tests/unit/leaks.test.ts` (core graph/owner
+    accounting) and `tests/browser/leaks.browser.test.ts` (bindings, `enhance`,
+    `mount` replacement, anchored `when`/`each` regions, and island
+    start/destroy, load cancellation, mid-load stale cleanup, and retry). These
+    are deterministic accounting checks rather than GC probes: a leaked
+    subscription surfaces as a node that keeps running after disposal, and
+    unbalanced teardown surfaces as a mismatched cleanup count. Each group
+    includes a control assertion so the checks cannot pass by simply not
+    reacting.
+  - **cross-browser matrix** — `vitest.config.ts` reads `DOMJUGGLER_BROWSERS`
+    (comma-separated). `npm test` sets all three, so it runs the full unit +
+    Chromium/Firefox/WebKit suite; `check` and `test:browser` default to Chromium
+    so the gate stays green on a machine with only Chromium installed. Verified
+    green on all three engines (278 tests). Browsers are installed once via
+    `npm run test:browser:install`; some Linux systems additionally need
+    `sudo npx playwright install-deps` if a browser fails to launch.
+  - **benchmark harness** — `npm run bench` (`bench/`, via `vitest bench`, no new
+    dependency) covers signal fan-out, simple and layered memo diamonds, and
+    batched vs. unbatched writes (core, Node), plus keyed `each` reconciliation
+    for append/prepend/reverse/shuffle (browser). Reports only; never a gate. It
+    confirms the plan's perf claims (e.g. batched writes ≈ 35× faster than
+    unbatched; fan-out scales roughly linearly).
+- the Chromium gate `check:ci` (build, lint, typecheck, typecheck:examples,
+  unit + Chromium browser tests, publint, attw, check:pack) is green at 112
+  tests; the full cross-browser suite (`npm test`) is 278 tests across Chromium,
+  Firefox, and WebKit.
 
-Definition of done:
+### Development-only DX guards — deferred for v1
+
+The dev-only DX guards (warn on a missing `enhance`/binding target, a zero-size
+`visible` island, or a double-init) are **deferred for v1**, which this milestone
+explicitly permits ("If no clean, low-complexity mechanism exists, drop this item
+for v1 rather than shipping warning code into the production bundle").
+
+The hard constraint is zero production cost — zero bytes and zero runtime — for
+the warnings. domjuggler ships plain ESM whose primary audience loads it in the
+browser with no bundler, and no mechanism satisfies that constraint for that
+audience:
+
+- a build-time `__DEV__` flag stripped from the published output leaves the
+  published code with no warnings at all, so no consumer (dev or prod) ever sees
+  them;
+- a dual build plus a `development` export condition only helps bundler users
+  (Vite/webpack); the no-bundler audience — the users most exposed to silent
+  server/client markup drift — still gets nothing, in exchange for real
+  build/export/validation complexity and doubled output;
+- a runtime `process.env.NODE_ENV` / `typeof process` guard both ships bytes to
+  production and, in a no-bundler browser where `process` is undefined, runs the
+  warning path in production.
+
+So none ship. The residual markup-drift risk is addressed by documentation
+instead — the Milestone 6 `enhance`-vs-`mount` SSR boundary guidance, so authors
+choose deliberately per region. Revisit only if domjuggler later grows a
+first-class dev build aimed at bundler users.
+
+Definition of done (met / deferred):
 
 - release candidate package passes build, tests, `publint`, and `attw`, and a
-  `--dry-run` confirms the tarball contains only the built `dist`
+  `--dry-run` confirms the tarball contains only the built `dist` — met, and now
+  enforced on every `check` by `check:pack`
 - the size of each published entry is known and reported by a size script (small
-  size is a goal, not a gate)
-- leak-focused tests or documented manual leak-check procedures cover every public lifecycle path that exists by release-candidate time
-- the development-only DX guards are either shipped behind a dev-only mechanism with zero production cost, or deliberately deferred with a note here
+  size is a goal, not a gate) — met (`npm run size`)
+- leak-focused tests or documented manual leak-check procedures cover every public lifecycle path that exists by release-candidate time — met (`tests/unit/leaks.test.ts`, `tests/browser/leaks.browser.test.ts`)
+- the development-only DX guards are either shipped behind a dev-only mechanism with zero production cost, or deliberately deferred with a note here — deferred, with the rationale recorded above
 
 ## Milestone 6: Release Documentation Polish
 
@@ -1207,22 +1290,27 @@ Mitigation:
 - the enhancement-first model removes the VDOM hydration-mismatch bug class
   entirely (`enhance()` reads and binds; it never reconciles a client render
   against the server tree), so the only residual issue is structural drift
-- add a development-only warning when `enhance()` or a binding targets a missing
-  element, turning silent drift into a loud signal (Milestone 5 dev guards)
-- document the `enhance`-vs-`mount` SSR/SEO/no-JS trade so authors choose
-  deliberately per island (Milestone 6)
+- a development-only warning when `enhance()` or a binding targets a missing
+  element was considered (the Milestone 5 dev guards) but is **deferred for v1**:
+  no zero-production-cost mechanism reaches the no-bundler audience (see the
+  Milestone 5 "Development-only DX guards — deferred for v1" note)
+- so documentation carries this mitigation instead: document the
+  `enhance`-vs-`mount` SSR/SEO/no-JS trade so authors choose deliberately per
+  island (Milestone 6)
 
 ## Immediate Next Steps
 
-Milestone 1 (core), Milestone 2 (DOM bindings, including anchored `when()` and
-keyed `each()`), the Post-Milestone 2 Reactive Contract Review (keep-all
-verdict), and Milestone 3 (islands runtime, including the `onError` path and
-`visible`/`media` browser coverage) are complete. The next working session
-should proceed in this order:
+Milestones 1–5 are complete: the reactive core, the DOM bindings (anchored
+`when()` and keyed `each()`), the Post-Milestone 2 Reactive Contract Review
+(keep-all verdict), the islands runtime (including the `onError` path and
+`visible`/`media` browser coverage), the seven runnable examples, and the
+hardening pass (size report, publish-contents gate, leak-focused tests, opt-in
+cross-browser matrix, and benchmark harness; dev guards deferred for v1). The
+next working session should proceed in this order:
 
-1. ~~Build the Milestone 4 examples so each runs and the shared-state example propagates updates across entry points.~~ Done — seven runnable examples via `npm run examples:dev`; `examples:build` validates resolution headlessly.
-2. Keep the split docs in sync with the now-complete islands behavior, including the `onError` policy. (Example READMEs and the islands README bootstrap are aligned; the `docs/` set should still be reviewed against the live examples.)
-3. Begin Milestone 5 hardening (next working priority): a size-reporting script and publish-contents verification, leak-focused tests across every lifecycle surface, the cross-browser matrix, benchmark coverage, and — only if a clean dev-only mechanism exists — development-only DX guards. No CI/publish pipeline.
+1. ~~Build the Milestone 4 examples~~ and ~~begin Milestone 5 hardening~~. Done — seven runnable examples via `npm run examples:dev`, plus `npm run size`, `npm run check:pack`, leak-focused tests, the `npm test` cross-browser matrix, and `npm run bench`.
+2. Milestone 6 release documentation polish: document the `enhance`-vs-`mount` SSR/SEO/no-JS trade in `docs/dom.md` (cross-linked from `docs/architecture.md` and `docs/islands.md`), and do a final pre-publish docs review against the shipped public API and the published `dist`.
+3. Publish manually with `npm publish` once Milestone 6 is green. No CI/publish pipeline.
 
 Reactive contract evidence gathered while building the DOM region layer:
 
@@ -1238,16 +1326,16 @@ Use this checklist when resuming work:
 - preserve the Milestone 1 graph and owner semantics, the Milestone 2 anchored-region behavior, and the Milestone 3 islands lifecycle/error contract, unless a failing test or documented plan update justifies changing them
 - the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict recorded above); treat the reactive contract sections as the confirmed v1 baseline
 - the islands runtime is complete: the `onError` path routes scheduled background failures while direct `hydrate()` rejects to its caller, and `visible`/`media` strategies have browser coverage
-- Milestone 4 examples are complete and runnable (`npm run examples:dev`); the next working priority is Milestone 5 hardening (size-reporting script, publish-contents verification, leak-focused tests, cross-browser matrix, benchmarks, and dev-only DX guards only if a clean zero-prod-cost mechanism exists) — no CI/publish pipeline
+- Milestone 5 hardening is complete: `npm run size` (reports), `npm run check:pack` (publish-contents gate, part of `check`), leak-focused tests (`tests/unit/leaks.test.ts`, `tests/browser/leaks.browser.test.ts`), a cross-browser matrix (`npm test` runs Chromium + Firefox + WebKit; `check` stays on Chromium), and a benchmark harness (`npm run bench`); dev-only DX guards are deferred for v1. The next priority is Milestone 6 release documentation polish, then a manual publish — no CI/publish pipeline
 
 ## Practical Build Order
 
 The implementation order from this point should be:
 
 1. ~~add working examples and polish docs into a learnable/reference-ready set (Milestone 4)~~ — done (seven runnable examples)
-2. harden every lifecycle surface with leak-focused and benchmark coverage, add a size-reporting script, and verify publish contents (Milestone 5)
+2. ~~harden every lifecycle surface with leak-focused and benchmark coverage, add a size-reporting script, and verify publish contents (Milestone 5)~~ — done (dev guards deferred for v1)
 3. polish docs for release: the `enhance`-vs-`mount` SSR boundary guidance and a final pre-publish docs review (Milestone 6)
-4. publish manually with `npm publish` once Milestones 5 and 6 are green (no CI/CD)
+4. publish manually with `npm publish` once Milestone 6 is green (no CI/CD)
 
 The Post-Milestone 2 Reactive Contract Review checkpoint is complete (keep-all
 verdict, recorded above), and Milestone 3 (islands runtime, including the
@@ -1262,9 +1350,9 @@ This is a good stop point for now because:
 - the repo shape is now decided
 - the package tooling is chosen
 - the public entry points are established
-- the remaining work is implementation-heavy rather than architecture-heavy
+- the remaining work is documentation polish (Milestone 6), not implementation or architecture
 
-The Post-Milestone 2 Reactive Contract Review is complete: anchored `when()` and keyed `each()` exercised the core graph's owner disposal, untracking, and synchronous flush guarantees, and the review concluded with a keep-all verdict (recorded above). Milestone 3 (islands runtime) is also complete, including the `onError` reporting path and `visible`/`media` browser coverage. Milestone 4 is also complete (seven runnable examples), so when work resumes, the Milestone 5 hardening pass is the next implementation priority.
+The Post-Milestone 2 Reactive Contract Review is complete: anchored `when()` and keyed `each()` exercised the core graph's owner disposal, untracking, and synchronous flush guarantees, and the review concluded with a keep-all verdict (recorded above). Milestone 3 (islands runtime) is also complete, including the `onError` reporting path and `visible`/`media` browser coverage. Milestone 4 (seven runnable examples) and Milestone 5 (hardening — size report, publish-contents gate, leak-focused tests, opt-in cross-browser matrix, and benchmark harness; dev guards deferred for v1) are also complete, so when work resumes, the Milestone 6 release documentation polish is the next implementation priority, then a manual publish.
 
 ## Research Notes
 

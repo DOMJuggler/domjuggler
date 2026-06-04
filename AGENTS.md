@@ -18,6 +18,13 @@ This file is intentionally brief. For deeper context, also read:
 3. [docs/technical-tutorial.md](./docs/technical-tutorial.md)
 4. [README.md](./README.md)
 
+> **Reviewing this file is mandatory on every bigger change.** Any change that
+> completes a milestone, adds or changes a public API, adds or changes a script
+> or workflow, shifts the implementation order, or moves something between "works
+> today" and "planned" is not done until `AGENTS.md` has been re-read and updated
+> in the same change. See [When To Update This File](#when-to-update-this-file)
+> for the exact triggers and the small-change exceptions.
+
 ## Project Shape
 
 `domjuggler` is a tiny browser-first, ESM-only library with three public layers:
@@ -64,12 +71,14 @@ Be precise about what works today versus what is planned.
 - islands `load`, `idle`, `visible`, and `media` activation strategies, with browser coverage for all four
 
 - seven runnable examples under `examples/` (Milestone 4): `enhance-basic`, `mount-basic`, `dynamic-list`, `reactive-bindings`, `async-data`, `islands-basic`, and `multi-entry-shared-state`, each with a real `index.html` plus entry modules, served by `npm run examples:dev` via a dev-only Vite config (`examples/vite.config.ts`); example sources are type-checked via `npm run typecheck:examples`
+- Milestone 5 hardening tooling: a size-reporting script (`npm run size`, reports only, `scripts/size.mjs`), publish-contents verification (`npm run check:pack`, gated in `check`, `scripts/check-pack.mjs`), leak-focused tests for every lifecycle surface (`tests/unit/leaks.test.ts`, `tests/browser/leaks.browser.test.ts`), a cross-browser matrix (`npm test` runs Chromium + Firefox + WebKit via the `DOMJUGGLER_BROWSERS` env; `check` stays on Chromium), and a benchmark harness (`npm run bench`, `bench/`)
 
 ### Still scaffolded or partial
 
-- Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards) is only partially started
+- Milestone 6 release documentation polish has not started (the `enhance`-vs-`mount` SSR/SEO/no-JS trade plus a final pre-publish docs review)
+- development-only DX guards are **deferred for v1**: no clean, low-complexity mechanism delivers dev warnings to the no-bundler audience at zero production cost, so none ship (rationale recorded in `DOMJUGGLER_PLAN.md`)
 
-Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded in `DOMJUGGLER_PLAN.md`), Milestone 3 (islands runtime, including `onError`) is complete, and Milestone 4 (seven runnable examples) is complete. The next step is Milestone 5 hardening.
+Milestone 2 (DOM bindings) is complete, the Post-Milestone 2 Reactive Contract Review is complete (keep-all verdict, recorded in `DOMJUGGLER_PLAN.md`), Milestone 3 (islands runtime, including `onError`) is complete, Milestone 4 (seven runnable examples) is complete, and Milestone 5 (hardening) is complete bar the deferred dev guards. The next step is Milestone 6 release documentation polish, then a manual publish.
 
 ## Architecture Guardrails
 
@@ -86,9 +95,9 @@ Keep these boundaries intact unless there is an explicit architectural decision 
 
 Follow this order unless a task explicitly says otherwise:
 
-1. Milestone 5 hardening: size-reporting script (reports, never gates), publish-contents verification (`dist`-only), leak-focused tests, cross-browser matrix, benchmarks, and development-only DX guards **only if** a clean zero-production-cost mechanism exists (otherwise deferred)
+1. ~~Milestone 5 hardening~~ — done: size-reporting script (`npm run size`, reports only), publish-contents verification (`npm run check:pack`, gated in `check`), leak-focused tests, cross-browser matrix (`npm test` runs all three engines), and benchmarks (`npm run bench`). Development-only DX guards were evaluated and **deferred for v1** (no clean zero-production-cost mechanism reaches the no-bundler audience).
 2. Milestone 6 release documentation polish: document the `enhance`-vs-`mount` SSR/SEO/no-JS trade (domjuggler brings no SSR of its own) and do a final pre-publish docs review
-3. Manual `npm publish` once Milestones 5 and 6 are green — no CI/CD, GitHub Actions, or trusted publishing (explicitly out of scope)
+3. Manual `npm publish` once Milestone 6 is green — no CI/CD, GitHub Actions, or trusted publishing (explicitly out of scope)
 
 The Post-Milestone 2 Reactive Contract Review checkpoint and Milestone 3 (islands runtime, including `onError`) are complete (recorded in `DOMJUGGLER_PLAN.md`).
 
@@ -145,7 +154,7 @@ If you change a relevant area, prefer running the matching checks:
 
 - `npm run test:unit` for focused core/public-surface changes
 - `npm run test:browser` for DOM or islands behavior
-- `npm test` for the full unit + browser test suite
+- `npm test` for the full suite — unit + browser on Chromium, Firefox, and WebKit (run `npm run test:browser:install` once first)
 - `npm run typecheck` for public API or typing changes
 - `npm run typecheck:examples` when changing anything under `examples/`
 - `npm run lint` for repo-wide formatting/lint validation
@@ -157,7 +166,15 @@ If a change affects package shape or exports, also consider:
 
 ## When To Update This File
 
-Keep this file up to date when major changes would make the current guidance misleading.
+Reviewing this file is a **mandatory step of every bigger change** — not an
+optional afterthought. On any change that completes a milestone, adds or changes
+a public API, adds a script or workflow, shifts the implementation order or core
+runtime model, or moves something between "works today" and "planned", you must
+re-read `AGENTS.md` and update it in the same change before the work counts as
+done. This is the same trigger as the docs sweep in
+[Docs and Examples Rules](#docs-and-examples-rules), which already lists
+`AGENTS.md`. Beyond those triggers, also keep it current whenever stale guidance
+would mislead an informed agent.
 
 Update `AGENTS.md` when there is a meaningful change to:
 

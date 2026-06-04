@@ -46,7 +46,10 @@ Already implemented:
 
 Still planned:
 
-- Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards)
+- Milestone 6 release documentation polish (the `enhance`-vs-`mount` SSR/SEO/no-JS trade and a final pre-publish docs review)
 
-The seven runnable examples (Milestone 4) are in place under `examples/`; run
-them with `npm run examples:dev`.
+The seven runnable examples (Milestone 4) are in place under `examples/` (run
+them with `npm run examples:dev`), and the Milestone 5 hardening pass is in place
+(`npm run size`, `npm run check:pack`, leak-focused tests, the `npm test`
+cross-browser matrix, and `npm run bench`); development-only DX guards are
+deferred for v1.

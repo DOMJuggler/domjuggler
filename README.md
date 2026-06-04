@@ -4,7 +4,7 @@ Tiny browser-first fine-grained reactivity and islands runtime for static sites.
 
 ## Status
 
-This repository is publish-oriented and locally validated, but the runtime is still in its early implementation phase.
+This repository is a release candidate: the runtime is feature-complete and locally validated, with only the Milestone 6 documentation polish remaining before the first publish.
 
 The current implementation now includes:
 
@@ -19,7 +19,7 @@ The current implementation now includes:
 - islands lifecycle guards for canceling scheduled load hydration, disposing active islands, retrying after failed hydration, and reporting scheduled background failures through `onError`
 - islands `load`, `idle`, `visible`, and `media` activation strategies
 
-The runtime is now feature-complete, and seven runnable examples (Milestone 4) live under `examples/` — run them with `npm run examples:dev`. The remaining work is hardening (Milestone 5).
+The runtime is now feature-complete, seven runnable examples (Milestone 4) live under `examples/` (run them with `npm run examples:dev`), and the Milestone 5 hardening pass is in place: a size-reporting script (`npm run size`), publish-contents verification (`npm run check:pack`, gated by `check`), leak-focused tests across every lifecycle surface, a cross-browser test matrix (`npm test` runs Chromium + Firefox + WebKit), and a benchmark harness (`npm run bench`). Development-only DX guards are deferred for v1 (see `DOMJUGGLER_PLAN.md`). The remaining work is the Milestone 6 release documentation polish, then a manual publish.
 
 ## Docs
 
@@ -303,9 +303,14 @@ npm run typecheck
 npm run typecheck:examples
 npm run test
 npm run test:unit
+npm run test:watch
+npm run test:browser:install
 npm run test:browser
 npm run check
 npm run check:ci
+npm run check:pack
+npm run size
+npm run bench
 npm run examples:dev
 npm run examples:build
 ```
@@ -314,16 +319,60 @@ The `examples:*` scripts run the example apps under `examples/` with Vite (a
 dev-only dependency). `examples:dev` serves them with live reload; the published
 package is unaffected.
 
+`size` and `bench` report only — they never gate the build. `check:pack`
+verifies the published tarball is `dist`-only and is part of `check`. `npm test`
+runs the full Chromium + Firefox + WebKit matrix (see [Testing](#testing));
+`npm run check` and `npm run test:browser` stay on Chromium so the gate runs
+without all three browsers. `npm run check` assumes a prior build — its
+`check:pack`, `publint`, and `attw` steps validate the built `dist/` — so on a
+fresh clone run `npm run check:ci`, which builds first.
+
+## Testing
+
+First-time setup — install the Playwright browsers once (downloads Chromium,
+Firefox, and WebKit, no `sudo`):
+
+```bash
+npm install
+npm run test:browser:install
+```
+
+Then:
+
+```bash
+npm test              # everything: unit + browser on Chromium, Firefox, and WebKit
+npm run test:unit     # unit tests only (Node, no browser)
+npm run test:browser  # browser tests on Chromium only
+npm run test:watch    # unit tests in watch mode
+```
+
+`npm test` is the full suite and runs all three browser engines. `npm run check`
+is the gate (lint, types, unit + Chromium browser tests, package checks) and
+stays on Chromium, so it runs without all three browsers installed.
+
+On some Linux systems the browsers also need shared system libraries (e.g.
+`libevent`, `libavif`, `libwoff1`). If a browser fails to launch, install them
+once — this is the only step that needs `sudo`, so it stays manual:
+
+```bash
+sudo npx playwright install-deps
+```
+
 ## Near-term implementation order
 
 1. ~~Add the Milestone 4 examples.~~ Done — seven runnable examples under `examples/`, via `npm run examples:dev`.
-2. Harden every lifecycle surface with leak-focused and benchmark coverage (Milestone 5).
+2. ~~Harden every lifecycle surface with leak-focused and benchmark coverage (Milestone 5).~~ Done — leak-focused tests, a benchmark harness (`npm run bench`), a size-reporting script (`npm run size`), publish-contents verification (`npm run check:pack`), and a cross-browser matrix (`npm test` runs Chromium + Firefox + WebKit); development-only DX guards are deferred for v1.
+3. Polish the docs for release (Milestone 6): document the `enhance`-vs-`mount` SSR/SEO/no-JS trade and do a final pre-publish docs review, then publish manually.
 
 The post-Milestone 2 reactive contract review (keep-all verdict) and Milestone 3 (islands runtime, including the `onError` path and `visible`/`media` browser coverage) are complete; see `DOMJUGGLER_PLAN.md`.
 
 ## Notes
 
-- The package is ESM-only by design.
-- Browser tests require Playwright browser binaries such as `npx playwright install chromium`.
+- The package is ESM-only by design, and ships **minified** with source maps (consumers load it directly, no bundler required).
+- Browser tests need Playwright browsers — see [Testing](#testing) for first-time setup.
 - Harold-specific helpers are intentionally out of scope for this repo.
 - The detailed roadmap lives in `DOMJUGGLER_PLAN.md`.
+
+## License
+
+[MIT](./LICENSE) © Julian Ćwirko

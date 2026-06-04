@@ -88,8 +88,11 @@ Validation is spread across a few places:
 This means the package shape, core runtime, DOM bindings (including anchored
 `when()` and keyed `each()`), and islands runtime are now meaningful and
 complete. The islands `onError` hook now routes scheduled background failures,
-and the Milestone 4 examples are runnable under `examples/`, so the remaining
-work is hardening (Milestone 5) rather than core runtime gaps.
+the Milestone 4 examples are runnable under `examples/`, and the Milestone 5
+hardening pass is in place (size report, publish-contents gate, leak-focused
+tests, an opt-in cross-browser matrix, and a benchmark harness; dev guards
+deferred for v1), so the remaining work is the Milestone 6 release documentation
+polish rather than core runtime gaps.
 
 ## 3. Source Tree Walkthrough
 
@@ -437,7 +440,7 @@ These parts already provide real value:
 
 These parts exist but are not yet the final deliverable:
 
-- Milestone 5 hardening (leak tests, benchmarks, duplicate-init guards) is only partially started
+- Milestone 6 release documentation polish (the `enhance`-vs-`mount` SSR/SEO/no-JS trade and a final pre-publish docs review) has not started; the Milestone 5 hardening pass is in place (leak-focused tests, a benchmark harness, a size report, a publish-contents gate, and an opt-in cross-browser matrix), with development-only DX guards deferred for v1
 
 The `examples/` directory now holds seven runnable examples (Milestone 4) — each
 with a real `index.html` plus entry modules, served by `npm run examples:dev`.
@@ -913,7 +916,7 @@ if (root) {
 }
 ```
 
-This works even before the fine-grained graph is finished because it relies on:
+This works without touching the fine-grained graph at all, because it relies on:
 
 - static HTML from Harold
 - one enhancement entry
@@ -1080,7 +1083,7 @@ That order lets you understand:
 - the already-working cleanup model
 - the progressive-enhancement story
 - the current islands runtime
-- the main unfinished core
+- the reactive core internals
 
 ## 10. Final Takeaway
 
@@ -1095,9 +1098,10 @@ That order lets you understand:
 The DOM layer is now complete: anchored `when()` and keyed `each()` sit on top
 of the graph and owner tree. The Post-Milestone 2 Reactive Contract Review is
 complete (keep-all verdict), and Milestone 3 (the islands runtime, including the
-`onError` path and `visible`/`media` browser coverage) is complete, and the
-Milestone 4 examples are runnable under `examples/`, so the next centerpiece is
-the Milestone 5 hardening pass.
+`onError` path and `visible`/`media` browser coverage) is complete, the
+Milestone 4 examples are runnable under `examples/`, and the Milestone 5
+hardening pass is complete (dev guards deferred for v1), so the next centerpiece
+is the Milestone 6 release documentation polish.
 
 With [src/internal/graph.ts](../src/internal/graph.ts) and [src/internal/owner.ts](../src/internal/owner.ts) implemented and the DOM region operators built on them, the package has clicked into place:
 
@@ -1111,7 +1115,8 @@ The best current interpretation of the repo is:
 - reactive DOM bindings plus anchored conditional/list regions, all with cleanup returns
 - a complete islands runtime, including the `onError` reporting path and all four activation strategies
 - seven runnable examples under `examples/` (Milestone 4), served by `npm run examples:dev`
-- a clear next implementation path (Milestone 5 hardening)
+- a completed hardening pass (Milestone 5): leak-focused tests, a benchmark harness, a size report, a publish-contents gate, and an opt-in cross-browser matrix; dev guards deferred for v1
+- a clear next implementation path (Milestone 6 release documentation polish)
 
 ## Appendix: Harold References Used for This Tutorial
 

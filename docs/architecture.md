@@ -26,7 +26,7 @@ Current architectural decisions:
 
 Current gaps:
 
-- the Milestone 5 hardening pass (leak tests, benchmarks, duplicate-init guards) is still outstanding; the seven runnable examples (Milestone 4, under `examples/`, served by `npm run examples:dev`) and the islands error-reporting policy (`onError`) are now in place
+- the Milestone 6 release documentation polish is still outstanding; the seven runnable examples (Milestone 4, under `examples/`, served by `npm run examples:dev`), the islands error-reporting policy (`onError`), and the Milestone 5 hardening pass (size report, publish-contents gate, leak-focused tests, an opt-in cross-browser matrix, and a benchmark harness; dev guards deferred for v1) are now in place
 
 ## Package Boundaries
 
@@ -57,4 +57,6 @@ The repo keeps separate unit and browser projects:
   ownership, mount/enhance behavior, and islands lifecycle smoke paths
 
 `npm run check:ci` builds, lints, typechecks the library and the example
-sources, runs all tests, and validates package/type exports.
+sources, runs the unit tests and the Chromium browser tests, validates
+package/type exports, and verifies the publish contents. The full Chromium +
+Firefox + WebKit suite runs separately via `npm test`.

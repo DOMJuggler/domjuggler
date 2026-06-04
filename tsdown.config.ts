@@ -11,6 +11,11 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   format: ['esm'],
   platform: 'browser',
   target: ['es2022'],
+  // Ship minified ESM: the published files are loaded directly in the browser
+  // (domjuggler requires no bundler), so the consumer downloads exactly this.
+  // tsdown's native Oxc minifier mangles locals and drops dead code without
+  // touching the public exports; sourcemaps below keep it debuggable.
+  minify: true,
   clean: true,
   sourcemap: true,
   dts: {
