@@ -1,7 +1,6 @@
 # domjuggler Docs
 
-This docs folder is the learning path and current reference for `domjuggler`.
-It should describe what works now, not what we merely plan to build later.
+This docs folder is the learning path and reference for `domjuggler`.
 
 ## Start Here
 
@@ -22,8 +21,7 @@ JavaScript-owned single-page app when you want one.
 - [Recipes](./recipes.md) shows common user-facing patterns:
   counters, toggles, forms, delegated events, standalone bindings, shared state,
   and rescanning inserted HTML.
-- [API Reference](./api.md) lists every public function and type that exists
-  today.
+- [API Reference](./api.md) lists every public function and type.
 - [Architecture](./architecture.md) explains package boundaries and internal
   design choices.
 - [Technical Reading Path](./technical-tutorial.md) points maintainers through
@@ -31,9 +29,7 @@ JavaScript-owned single-page app when you want one.
 - [Technical Deep Dive](./technical-deep-dive.md) keeps the longer source-tree
   walkthrough.
 
-## Current Reality
-
-Already implemented:
+## What's Included
 
 - `signal`, `memo`, `effect`, `batch`, `root`, `onCleanup`, and `untrack`
 - `enhance()` for existing HTML
@@ -46,12 +42,4 @@ Already implemented:
 - islands `onError` reporting for scheduled background failures, and `load` /
   `idle` / `visible` / `media` activation strategies
 
-Still planned:
-
-- Milestone 6 release documentation polish (the `enhance`-vs-`mount` SSR/SEO/no-JS trade and a final pre-publish docs review)
-
-The seven runnable examples (Milestone 4) are in place under `examples/` (run
-them with `npm run examples:dev`), and the Milestone 5 hardening pass is in place
-(`npm run size`, `npm run check:pack`, leak-focused tests, the `npm test`
-cross-browser matrix, and `npm run bench`); development-only DX guards are
-deferred for v1.
+Runnable examples live under `examples/` (`npm run examples:dev`).

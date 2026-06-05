@@ -1,6 +1,6 @@
 # API Reference
 
-This is the current public surface. Planned behavior is called out explicitly.
+This is the public surface.
 
 Entry points:
 
@@ -31,7 +31,7 @@ Creates a getter/setter pair.
 const [count, setCount] = signal(0);
 ```
 
-Current behavior:
+Behavior:
 
 - getter reads current value
 - setter accepts a value or updater function
@@ -47,7 +47,7 @@ Creates a lazy cached computation.
 const doubled = memo(() => count() * 2);
 ```
 
-Current behavior:
+Behavior:
 
 - runs on first read
 - caches the result
@@ -65,7 +65,7 @@ const cleanup = effect(() => {
 });
 ```
 
-Current behavior:
+Behavior:
 
 - returns cleanup
 - reruns are queued and deduplicated
@@ -138,7 +138,7 @@ const cleanup = enhance(root, (scope) => {
 });
 ```
 
-Current behavior:
+Behavior:
 
 - preserves existing children
 - runs setup immediately
@@ -159,7 +159,7 @@ const cleanup = mount(root, (scope) => {
 });
 ```
 
-Current behavior:
+Behavior:
 
 - clears existing children before setup
 - then behaves like `enhance()`
@@ -175,7 +175,7 @@ text(label, "Ready");
 text(label, () => status());
 ```
 
-Current behavior:
+Behavior:
 
 - static values write once and return no-op cleanup
 - accessor values update through an effect
@@ -190,7 +190,7 @@ Sets or removes an attribute.
 attr(button, "aria-expanded", () => (open() ? "true" : "false"));
 ```
 
-Current behavior:
+Behavior:
 
 - `false`, `null`, and `undefined` remove the attribute
 - all other values are stringified and set
@@ -221,7 +221,7 @@ Accepted values:
 - readonly string array
 - object map of class names to booleans
 
-Current behavior:
+Behavior:
 
 - string and array values are split on whitespace
 - object-map truthy values add classes
@@ -242,7 +242,7 @@ Accepted values:
 - CSS declaration string
 - object map of property names to string, number, null, or undefined
 
-Current behavior:
+Behavior:
 
 - unrelated inline styles are preserved
 - missing controlled properties are cleared on later updates
@@ -258,7 +258,7 @@ Adds an event listener.
 const cleanup = on(button, "click", handler);
 ```
 
-Current behavior:
+Behavior:
 
 - returns listener cleanup
 - registers cleanup with current owner when one exists
@@ -273,7 +273,7 @@ Anchored conditional region.
 const cleanup = when(panel, isOpen, renderOpen, renderClosed);
 ```
 
-Current behavior:
+Behavior:
 
 - inserts paired comment anchors into `parent`
 - renders `render` while `condition` is truthy, `fallback` while falsy
@@ -292,7 +292,7 @@ Anchored keyed list region.
 const cleanup = each(list, users, (user) => user.id, renderUser);
 ```
 
-Current behavior:
+Behavior:
 
 - inserts paired comment anchors into `parent`
 - renders one scope per item; `render(item, index, key)` returns a node,
@@ -334,7 +334,7 @@ Runtime methods:
 - `hydrate(element)`
 - `destroy()`
 
-Current behavior:
+Behavior:
 
 - default selector is `[data-island]`
 - default island name comes from `data-island`
@@ -384,7 +384,7 @@ export default { init(element, props) {} };
 - `IslandRuntime`
 - `IslandRuntimeOptions`
 
-Implemented in Milestone 3:
+Islands error and activation behavior:
 
 - `onError` reporting for background hydration failures (scheduled paths only)
-- browser-driven coverage for `load`, `idle`, `visible`, and `media` strategies
+- `load`, `idle`, `visible`, and `media` activation strategies

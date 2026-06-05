@@ -4,22 +4,12 @@ This is the long source-tree walkthrough for maintainers. New users should
 start with [Docs Home](./README.md) and [Getting Started](./getting-started.md).
 
 This guide is for engineers who want to understand how `domjuggler` is
-structured today, how the pieces fit together, and how it can be used across
+structured, how the pieces fit together, and how it can be used across
 progressive-enhancement, islands, and single-page-app workflows.
 
-Important context up front:
-
-- the package scaffold, checks, and docs are in place
-- the core reactive graph and owner tree now have an initial real implementation
-- the cleanup scope and islands runtime already have useful behavior
-- the simple DOM write helpers now react to accessor values and return cleanup functions
-- `mount()` now owns and clears its container before setup
-- `when()` and `each()` are anchored DOM region operators with owner-scoped disposal
-
-Read this as a "how the system is built and where it is going" walkthrough,
-not as the first consumer API tutorial.
-For practical cleanup rules and memory-leak prevention examples, read
-[Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
+Read this as a "how the system is built" walkthrough, not as the first consumer
+API tutorial. For practical cleanup rules and memory-leak prevention examples,
+read [Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
 
 ## 1. The Mental Model
 
@@ -65,12 +55,12 @@ private.
 
 The library build is configured in [tsdown.config.ts](../tsdown.config.ts).
 
-What it currently does:
+It:
 
 - builds multiple ESM entry points
 - targets browsers, not Node
 - outputs to `dist/`
-- emits declaration files and sourcemaps
+- emits minified output and declaration files (no source maps)
 
 The result is a small package shape that works well across the spectrum: progressively-enhanced pages, islands, multi-entry browser projects, and JavaScript-owned single-page apps.
 
@@ -85,14 +75,12 @@ Validation is spread across a few places:
 - [tests/browser/islands.browser.test.ts](../tests/browser/islands.browser.test.ts) validates the islands `onError` policy, all four activation strategies, and retry/disposal robustness
 - [package.json](../package.json) wires `publint` and `attw` into the release checks
 
-This means the package shape, core runtime, DOM bindings (including anchored
-`when()` and keyed `each()`), and islands runtime are now meaningful and
-complete. The islands `onError` hook now routes scheduled background failures,
-the Milestone 4 examples are runnable under `examples/`, and the Milestone 5
-hardening pass is in place (size report, publish-contents gate, leak-focused
-tests, an opt-in cross-browser matrix, and a benchmark harness; dev guards
-deferred for v1), so the remaining work is the Milestone 6 release documentation
-polish rather than core runtime gaps.
+The unit and browser projects cover the public surface, the core graph, the DOM
+bindings (including anchored `when()` and keyed `each()`), and the islands
+runtime — including the `onError` policy and all four activation strategies.
+Leak-focused tests, a benchmark harness, a size report, a publish-contents gate,
+and an opt-in cross-browser matrix round out the validation (see
+[Architecture](./architecture.md) for the tooling overview).
 
 ## 3. Source Tree Walkthrough
 
@@ -146,7 +134,7 @@ It provides:
 - `onCleanup(cleanup)`
 - `runCleanups(cleanups)`
 
-How it works today:
+How it works:
 
 - `onCleanup()` appends into the active owner cleanup list
 - `runCleanups()` drains an explicit cleanup array in reverse order
@@ -158,9 +146,9 @@ This gives the project owner-linked LIFO cleanup behavior.
 
 [src/core/root.ts](../src/core/root.ts) creates an owner boundary and gives you a `dispose()` function for the created scope.
 
-Current behavior:
+It:
 
-- it creates an owner boundary
+- creates an owner boundary
 - it lets nested code register cleanups via `onCleanup()`
 - it owns nested effects and memos created inside the root
 - calling the returned dispose function tears down child owners and cleanups
@@ -172,7 +160,7 @@ Current behavior:
 - a getter
 - a setter
 
-What works today:
+It supports:
 
 - reading the current value
 - writing a raw value
@@ -186,7 +174,7 @@ What works today:
 
 [src/core/memo.ts](../src/core/memo.ts) creates a lazy cached computation.
 
-Today it:
+It:
 
 - tracks upstream sources when read
 - caches its value
@@ -198,7 +186,7 @@ Today it:
 
 [src/core/effect.ts](../src/core/effect.ts) creates an eager computation.
 
-What works today:
+It behaves as follows:
 
 - `fn` runs once immediately
 - `onCleanup()` calls inside the effect are captured
@@ -213,7 +201,7 @@ What works today:
 - [src/core/batch.ts](../src/core/batch.ts)
 - [src/core/untrack.ts](../src/core/untrack.ts)
 
-Implemented behavior:
+Behavior:
 
 - `batch()` coalesces downstream effect work and flushes synchronously on outermost exit
 - `untrack()` suppresses dependency collection without changing owner context
@@ -223,14 +211,14 @@ Implemented behavior:
 - [src/internal/graph.ts](../src/internal/graph.ts)
 - [src/internal/owner.ts](../src/internal/owner.ts)
 
-These are now the initial Milestone 1 runtime foundation:
+These hold the runtime foundation:
 
 - `SignalNode`, `MemoNode`, and `EffectNode`
 - `clean`, `check`, `dirty`, `running`, and `disposed` states
 - synchronous flush queue with effect deduplication
 - nested owner tree disposal
 
-This core is intentionally small, but it is no longer placeholder-only.
+This core is intentionally small.
 
 ### DOM layer
 
@@ -252,7 +240,7 @@ Relevant files:
 
 #### `enhance()`
 
-[src/dom/enhance.ts](../src/dom/enhance.ts) is the most useful DOM helper right now.
+[src/dom/enhance.ts](../src/dom/enhance.ts) is the primary DOM helper.
 
 It:
 
@@ -260,7 +248,7 @@ It:
 - runs a setup function against an existing DOM subtree
 - returns a combined cleanup that first runs the setup cleanup, then disposes the root scope
 
-This is the key progressive-enhancement primitive in the current scaffold.
+This is the key progressive-enhancement primitive.
 
 #### `mount()`
 
@@ -278,7 +266,7 @@ These all accept static values or `MaybeAccessor` values:
 - [src/dom/class-list.ts](../src/dom/class-list.ts)
 - [src/dom/style.ts](../src/dom/style.ts)
 
-Today:
+Behavior:
 
 - `text()` writes `textContent`, replaces the target node's children with text, and updates when an accessor changes
 - `attr()` sets or removes an attribute and updates when an accessor changes
@@ -291,15 +279,13 @@ Accessor values are bound through effects. Inside `enhance()` or `root()` those 
 
 #### `on()`
 
-[src/dom/on.ts](../src/dom/on.ts) is fully useful already.
-
-It:
+[src/dom/on.ts](../src/dom/on.ts):
 
 - adds an event listener
 - returns a cleanup function that removes it
 - registers that cleanup with the current owner scope when called inside `enhance()` or `root()`
 
-This pairs naturally with `enhance()` and the current cleanup scope behavior.
+This pairs naturally with `enhance()` and the cleanup scope behavior.
 
 #### `when()` and `each()`
 
@@ -356,7 +342,7 @@ That keeps the host contract simple and prevents leaking internal runtime detail
 
 Important detail:
 
-- the current runtime already accepts `init` exports, default function exports, and default objects with `init`
+- the runtime accepts `init` exports, default function exports, and default objects with `init`
 
 That makes island modules flexible without making the runtime host-specific.
 
@@ -381,8 +367,6 @@ Key internal functions:
 - `scan()`: finds island elements and schedules each one
 - `start()`: alias for `scan()`
 - `destroy()`: disposes all tracked islands
-
-This means the islands layer is the most behaviorally complete part of the current runtime.
 
 #### Scanning and prop parsing
 
@@ -418,34 +402,21 @@ This file is a good example of the package style:
 - keep host behavior declarative through attributes and options
 - hide platform-specific branching inside internal helpers
 
-## 4. What Already Works vs What Is Planned
+## 4. Runtime Capabilities at a Glance
 
-### Already useful today
+The runtime provides:
 
-These parts already provide real value:
-
-- public package shape and exports
-- build and package validation setup
 - `signal()`, `memo()`, `effect()`, `batch()`, and `untrack()` backed by the core graph
 - `onCleanup()` and `runCleanups()`
 - `root()` as an owner-linked disposable cleanup boundary
-- `enhance()` as a disposable setup scope
+- `enhance()` as a disposable setup scope and `mount()` as an owned-root scope
 - `on()` returning listener cleanup and registering it with the current owner scope when present
-- reactive `text()`, `attr()`, `prop()`, `classList()`, and `style()` bindings for accessor values
-- direct cleanup returns from DOM write helpers
+- reactive `text()`, `attr()`, `prop()`, `classList()`, and `style()` bindings for accessor values, with direct cleanup returns
 - anchored `when()` conditional regions and keyed `each()` list regions, with owner-scoped disposal
-- islands scanning, scheduling, hydration guards, explicit disposal, and retry-after-failure
+- islands scanning, scheduling, hydration guards, explicit disposal, retry-after-failure, and the `onError` reporting path
 
-### Still scaffolded
-
-These parts exist but are not yet the final deliverable:
-
-- Milestone 6 release documentation polish (the `enhance`-vs-`mount` SSR/SEO/no-JS trade and a final pre-publish docs review) has not started; the Milestone 5 hardening pass is in place (leak-focused tests, a benchmark harness, a size report, a publish-contents gate, and an opt-in cross-browser matrix), with development-only DX guards deferred for v1
-
-The `examples/` directory now holds seven runnable examples (Milestone 4) — each
-with a real `index.html` plus entry modules, served by `npm run examples:dev`.
-
-This split matters a lot when you try to build production behavior on top of the current code.
+The `examples/` directory holds seven runnable examples — each with a real
+`index.html` plus entry modules, served by `npm run examples:dev`.
 
 ## 5. Usage Cases and How They Map to the API
 
@@ -465,7 +436,7 @@ Recommended API:
 - `on()`
 - `text()`, `attr()`, `prop()`, `classList()`, `style()`
 
-What works today:
+Example:
 
 ```ts
 import { enhance, on, text } from 'domjuggler';
@@ -494,7 +465,7 @@ if (root) {
 }
 ```
 
-Why this works now:
+Why this works:
 
 - no reactive graph needed
 - `enhance()` gives you disposal
@@ -557,7 +528,7 @@ style(panel, {
 });
 ```
 
-Current caveat:
+Caveat:
 
 - object-map `classList()` is the most ergonomic shape for boolean state, while string and array values patch their listed classes
 
@@ -601,7 +572,7 @@ const cleanup = enhance(root, (scope) => {
 });
 ```
 
-This already maps cleanly to progressive enhancement use cases.
+This maps cleanly to progressive enhancement use cases.
 
 ### Case 5: Reactive DOM bindings
 
@@ -625,7 +596,7 @@ enhance(root, () => {
 });
 ```
 
-This model now works for the simple DOM write helpers. Static values still perform one write; accessor values allocate effects owned by the current scope or by the cleanup returned from the helper.
+This is the model for the simple DOM write helpers. Static values perform one write; accessor values allocate effects owned by the current scope or by the cleanup returned from the helper.
 
 ### Case 6: Conditionals and keyed lists
 
@@ -641,14 +612,14 @@ Recommended API:
 - `when()`
 - `each()`
 
-Current state:
+Behavior:
 
 - anchored DOM region operators
 - `when()` swaps branches between paired comment anchors on a boolean flip
 - `each()` does keyed reconciliation with DOM moves for persistent keys
 - removing a branch or row disposes its child owner and cleanups
 
-This is implemented and exercised by the region browser tests.
+This is exercised by the region browser tests.
 
 ### Case 7: Self-owned client root
 
@@ -663,7 +634,7 @@ Recommended API:
 
 - `mount()`
 
-Current state:
+Behavior:
 
 - `mount()` clears existing children before setup and owns the container contents
 - clearing is synchronous; if setup throws, `mount()` does not restore the previous children
@@ -763,9 +734,9 @@ Because `scan()` accepts any `ParentNode`, you can start the runtime once and re
 
 ## 6. A Practical "How It Is Built" Call Flow
 
-Here is a useful way to read the current codebase from top to bottom.
+Here is a useful way to read the codebase from top to bottom.
 
-### Enhancement call flow today
+### Enhancement call flow
 
 1. Consumer imports from [src/index.ts](../src/index.ts) or [src/dom/index.ts](../src/dom/index.ts).
 2. `enhance(root, setup)` in [src/dom/enhance.ts](../src/dom/enhance.ts) creates a root scope via [src/core/root.ts](../src/core/root.ts).
@@ -774,9 +745,9 @@ Here is a useful way to read the current codebase from top to bottom.
 5. Any `onCleanup()` calls made inside the scope register teardown work.
 6. Calling the returned cleanup first runs the setup cleanup, then disposes the root owner and its cleanups.
 
-This path is already real and test-covered.
+This path is test-covered.
 
-### Island runtime call flow today
+### Island runtime call flow
 
 1. Consumer calls `createIslandRuntime()` from [src/islands/runtime.ts](../src/islands/runtime.ts).
 2. `start()` calls `scan()`.
@@ -789,19 +760,17 @@ This path is already real and test-covered.
 9. The returned cleanup is stored in `active`.
 10. `destroy()` or per-element disposal runs cleanup and clears runtime bookkeeping.
 
-This path is also already real enough to use for simple islands work.
+## 7. Sharp Edges to Keep in Mind
 
-## 7. Current Sharp Edges to Keep in Mind
-
-If you are building against the current runtime today, these are the most
-important limitations:
+These are the most important limitations to keep in mind when building against
+the runtime:
 
 - islands background error handling reports through `onError` (defaulting to `console.error`); direct `hydrate()` calls reject to the caller instead
 - `each()` keys must be unique, and a row's `render` runs once per key; drive
   per-row content with signals rather than expecting render to re-run on data
   changes for the same key
 
-The safest way to use the current runtime is:
+The safest way to use the runtime is:
 
 - use `enhance()` for setup/cleanup scoping
 - use `on()` for listener lifecycle; inside `enhance()` it is scope-owned automatically, outside a scope keep the returned cleanup
@@ -1065,56 +1034,22 @@ Less ideal SSG matches (better served by the `mount()` SPA model instead):
 If you are onboarding a teammate, this order works well:
 
 1. [README.md](../README.md)
-2. [DOMJUGGLER_PLAN.md](../DOMJUGGLER_PLAN.md)
-3. [src/index.ts](../src/index.ts)
-4. [src/core/cleanup.ts](../src/core/cleanup.ts)
-5. [src/core/root.ts](../src/core/root.ts)
-6. [src/dom/enhance.ts](../src/dom/enhance.ts)
-7. [src/islands/runtime.ts](../src/islands/runtime.ts)
-8. [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts)
-9. [src/internal/graph.ts](../src/internal/graph.ts)
-10. [src/internal/owner.ts](../src/internal/owner.ts)
+2. [src/index.ts](../src/index.ts)
+3. [src/core/cleanup.ts](../src/core/cleanup.ts)
+4. [src/core/root.ts](../src/core/root.ts)
+5. [src/dom/enhance.ts](../src/dom/enhance.ts)
+6. [src/islands/runtime.ts](../src/islands/runtime.ts)
+7. [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts)
+8. [src/internal/graph.ts](../src/internal/graph.ts)
+9. [src/internal/owner.ts](../src/internal/owner.ts)
 
 That order lets you understand:
 
 - the public intent
-- the already-working cleanup model
+- the cleanup model
 - the progressive-enhancement story
-- the current islands runtime
+- the islands runtime
 - the reactive core internals
-
-## 10. Final Takeaway
-
-`domjuggler` already has a solid package boundary and a credible browser-first shape:
-
-- the build is real
-- exports are curated
-- the core reactive graph is real
-- owner-linked cleanup scopes are real
-- the islands runtime is already genuinely useful
-
-The DOM layer is now complete: anchored `when()` and keyed `each()` sit on top
-of the graph and owner tree. The Post-Milestone 2 Reactive Contract Review is
-complete (keep-all verdict), and Milestone 3 (the islands runtime, including the
-`onError` path and `visible`/`media` browser coverage) is complete, the
-Milestone 4 examples are runnable under `examples/`, and the Milestone 5
-hardening pass is complete (dev guards deferred for v1), so the next centerpiece
-is the Milestone 6 release documentation polish.
-
-With [src/internal/graph.ts](../src/internal/graph.ts) and [src/internal/owner.ts](../src/internal/owner.ts) implemented and the DOM region operators built on them, the package has clicked into place:
-
-- `when()` and `each()` are anchored DOM operators with owner-scoped disposal
-- shared state across small browser entries uses the real core
-
-The best current interpretation of the repo is:
-
-- a complete reactive core and DOM layer
-- a working cleanup and owner-disposal model
-- reactive DOM bindings plus anchored conditional/list regions, all with cleanup returns
-- a complete islands runtime, including the `onError` reporting path and all four activation strategies
-- seven runnable examples under `examples/` (Milestone 4), served by `npm run examples:dev`
-- a completed hardening pass (Milestone 5): leak-focused tests, a benchmark harness, a size report, a publish-contents gate, and an opt-in cross-browser matrix; dev guards deferred for v1
-- a clear next implementation path (Milestone 6 release documentation polish)
 
 ## Appendix: Static Site Generator Integration
 

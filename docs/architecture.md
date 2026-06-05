@@ -13,7 +13,7 @@ For practical cleanup and memory-leak prevention guidance, read
 [Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
 For implementation details, read [Technical Deep Dive](./technical-deep-dive.md).
 
-Current architectural decisions:
+Architectural decisions:
 
 - `core` uses a synchronous push-pull graph with lazy cached memos and outer-batch flushing
 - `dom` preserves existing HTML by default, with cleanup-returning reactive write bindings for targeted nodes
@@ -23,10 +23,6 @@ Current architectural decisions:
 - `islands` only exposes the runtime and public types; prop parsing, scanning, and scheduling stay internal
 - the root package surface is curated explicitly rather than flattened through `export *`
 - code style, import ordering, and formatting are handled through Biome instead of split ESLint/Prettier setup
-
-Current gaps:
-
-- the Milestone 6 release documentation polish is still outstanding; the seven runnable examples (Milestone 4, under `examples/`, served by `npm run examples:dev`), the islands error-reporting policy (`onError`), and the Milestone 5 hardening pass (size report, publish-contents gate, leak-focused tests, an opt-in cross-browser matrix, and a benchmark harness; dev guards deferred for v1) are now in place
 
 ## Package Boundaries
 
@@ -48,6 +44,12 @@ exist.
 `mount()` is the explicit exception. It clears the root before setup because the
 client runtime owns that container.
 
+Because domjuggler renders no HTML of its own, this choice is also the SSR
+boundary: `enhance()` keeps server-rendered content (and couples to its
+structure), while `mount()` produces a client-only region. Neither path has a
+virtual-DOM hydration-mismatch failure mode. See
+[Choosing `enhance()` vs `mount()`: the SSR boundary](./dom.md#choosing-enhance-vs-mount-the-ssr-boundary).
+
 ## Testing Shape
 
 The repo keeps separate unit and browser projects:
@@ -60,3 +62,8 @@ The repo keeps separate unit and browser projects:
 sources, runs the unit tests and the Chromium browser tests, validates
 package/type exports, and verifies the publish contents. The full Chromium +
 Firefox + WebKit suite runs separately via `npm test`.
+
+`npm run check:release` is the same gate as `check` but swaps the Chromium-only
+browser run for the full three-engine matrix. It is what `prepublishOnly`
+(`npm run build && npm run check:release`) runs, so every publish is built fresh
+and verified on all three browsers.

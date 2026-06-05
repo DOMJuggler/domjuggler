@@ -158,7 +158,7 @@ root((dispose) => {
 If there is no current owner, `onCleanup()` does nothing. For standalone code,
 keep and call the cleanup yourself.
 
-## Current Guarantees
+## Guarantees
 
 - effect cleanup runs before rerun and on disposal
 - root disposal tears down child effects and nested roots

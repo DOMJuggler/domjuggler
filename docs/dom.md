@@ -86,6 +86,47 @@ Behavior:
 - cleanup stops future work but does not restore old DOM
 - if setup throws, cleared children are not restored
 
+## Choosing `enhance()` vs `mount()`: the SSR boundary
+
+domjuggler brings no server-side rendering of its own — the host (a static site
+generator, a backend, or a template) produces the HTML. So the choice between
+`enhance()` and `mount()` is really a choice about *where the markup for a region
+comes from*, and it has consequences beyond the decision rule.
+
+`enhance()` keeps the server-rendered content in the initial HTML:
+
+- the content is in the page before any JavaScript runs — good for SEO, for
+  readers without JavaScript, and for avoiding layout shift
+- but it couples your setup to that markup's structure: if a template renames or
+  restructures an element your setup queries, that drift surfaces only in your
+  own selector code. The bindings themselves take a real node — `text()`,
+  `attr()`, and the rest throw if you hand them `null` — so an unguarded
+  `scope.querySelector(...)` that no longer matches throws, while a guarded
+  selector (`const el = scope.querySelector(...); if (!el) return;`) silently
+  skips its binding. domjuggler ships no dev-only warning for a missing target
+  (a deliberate choice — no zero-cost mechanism reaches the no-bundler
+  audience), so the markup contract is yours to keep
+
+`mount()` renders the region from the client:
+
+- it decouples the script from the server markup — the script owns the contents
+- but that region has **no** server-rendered content: it is not crawlable, it is
+  invisible without JavaScript, and it can cause layout shift as it fills in
+
+The upside of this model, on both sides, is that domjuggler has no virtual-DOM
+hydration-mismatch bug class: `enhance()` reads existing nodes and binds to them
+rather than reconciling a fresh client render against the server tree, and
+`mount()` starts from an empty container. There is no "server and client
+rendered different trees" failure mode to debug.
+
+Practical rule: use `enhance()` when the region's existing HTML is part of what
+the user should see (and you accept coupling to that markup); use `mount()` when
+the script renders the region's contents from scratch (and you accept that the
+region is client-only). The same boundary applies inside islands — an island
+marker that already contains server-rendered content can `enhance(el, …)`, while
+an empty marker uses `mount(el, …)`. See [Islands](./islands.md) and
+[Architecture](./architecture.md).
+
 ## `text(node, value)`
 
 Sets `textContent`.

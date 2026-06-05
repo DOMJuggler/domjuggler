@@ -95,6 +95,12 @@ export function init(element, props) {
 The cleanup returned from `init()` is owned by the island runtime. Returning the
 cleanup from `mount()` or `enhance()` is the usual pattern.
 
+Whether an island uses `mount()` or `enhance()` is the same SSR-boundary choice
+covered in the DOM guide: a marker that already contains server-rendered content
+can `enhance(element, …)` to keep that content; an empty marker uses
+`mount(element, …)` to render client-only. See
+[Choosing `enhance()` vs `mount()`: the SSR boundary](./dom.md#choosing-enhance-vs-mount-the-ssr-boundary).
+
 ## Accepted Module Shapes
 
 The runtime accepts:
@@ -303,7 +309,7 @@ export const [count, setCount] = signal(0);
 
 Every island that imports the same module URL shares the same signal closure.
 
-## Current Lifecycle Guarantees
+## Lifecycle Guarantees
 
 - multiple islands hydrate independently
 - canceling scheduled `load` hydration prevents queued work from running

@@ -1,6 +1,6 @@
 # Recipes
 
-These examples use only behavior that exists today.
+Common user-facing patterns, each using the public API.
 
 ## Counter In Existing HTML
 

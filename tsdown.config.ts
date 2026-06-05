@@ -14,13 +14,15 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   // Ship minified ESM: the published files are loaded directly in the browser
   // (domjuggler requires no bundler), so the consumer downloads exactly this.
   // tsdown's native Oxc minifier mangles locals and drops dead code without
-  // touching the public exports; sourcemaps below keep it debuggable.
+  // touching the public exports. Source maps are not published: they would be
+  // the bulk of the package, and we do not ship `src/`, so declaration maps in
+  // particular would only point at files that are not in the tarball.
   minify: true,
   clean: true,
-  sourcemap: true,
+  sourcemap: false,
   dts: {
     tsconfig: 'tsconfig.build.json',
-    sourcemap: true,
+    sourcemap: false,
   },
 });
 
