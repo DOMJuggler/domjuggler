@@ -1,6 +1,8 @@
 # domjuggler
 
-Tiny browser-first fine-grained reactivity and islands runtime for static sites.
+Tiny browser-first reactivity runtime: enhance HTML, hydrate islands, or build an SPA.
+
+Its main use case is server-rendered content — pages and apps from any static site generator or backend: use `enhance()` to add reactive behavior to server-rendered HTML, and the islands runtime to hydrate interactive regions on demand. Building a JavaScript-owned single-page app is also possible — `mount()` with `when()`/`each()` gives you client-rendered views — but it is a secondary path, not the primary focus. It is a rendering and reactivity runtime, not a framework: v1 ships no built-in router, so SPA navigation is bring-your-own (the history API or a small routing library).
 
 ## Status
 
@@ -370,7 +372,7 @@ The post-Milestone 2 reactive contract review (keep-all verdict) and Milestone 3
 
 - The package is ESM-only by design, and ships **minified** with source maps (consumers load it directly, no bundler required).
 - Browser tests need Playwright browsers — see [Testing](#testing) for first-time setup.
-- Harold-specific helpers are intentionally out of scope for this repo.
+- Generator-specific or framework-specific helpers are intentionally out of scope for this repo; the runtime stays host-agnostic.
 - The detailed roadmap lives in `DOMJUGGLER_PLAN.md`.
 
 ## License

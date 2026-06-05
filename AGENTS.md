@@ -27,7 +27,10 @@ This file is intentionally brief. For deeper context, also read:
 
 ## Project Shape
 
-`domjuggler` is a tiny browser-first, ESM-only library with three public layers:
+`domjuggler` is a tiny browser-first, ESM-only client-side runtime. Its main
+use is progressive enhancement and islands over server-rendered HTML;
+JavaScript-owned SPAs are also possible (a secondary path), so it is not tied to
+static sites. It has three public layers:
 
 - `core`: fine-grained reactive primitives
 - `dom`: DOM-first enhancement helpers

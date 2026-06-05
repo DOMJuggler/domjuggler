@@ -12,8 +12,10 @@ It should describe what works now, not what we merely plan to build later.
 5. [Islands](./islands.md)
 
 That order teaches the library from the outside in: first how to use it on a
-page, then how cleanup works, then how the reactive graph and islands runtime
-fit underneath.
+page or in an app, then how cleanup works, then how the reactive graph and
+islands runtime fit underneath. The primary focus is progressive enhancement
+and islands over server-rendered HTML; the same primitives also let you build a
+JavaScript-owned single-page app when you want one.
 
 ## Task Guides
 

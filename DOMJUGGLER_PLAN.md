@@ -2,14 +2,21 @@
 
 ## Goal
 
-Build `domjuggler` as a tiny, TypeScript-only, browser-first library for:
+Build `domjuggler` as a tiny, TypeScript-only, browser-first client-side runtime for:
 
 - fine-grained reactivity
 - DOM-first progressive enhancement
 - many small client entry points
-- future islands architecture in static sites
+- an islands architecture for interactive regions
 
-It should feel closer to Solid's reactive model than to a VDOM framework, but stay smaller, more direct, and more HTML-first.
+Its primary target is server-rendered content — pages and apps from any static
+site generator or backend. JavaScript-owned single-page apps (`mount()` plus
+`when()`/`each()`) are also possible, but are a secondary path rather than the
+primary focus, so the runtime is not tied to static sites. It is a rendering and
+reactivity runtime rather than a full framework: v1 ships no router, so SPA
+navigation is bring-your-own (see "It will not, in v1" below). It should feel
+closer to Solid's reactive model than to a VDOM framework, but stay smaller,
+more direct, and more HTML-first.
 
 ## Current Status
 
@@ -69,8 +76,8 @@ It will:
 
 It will not, in v1:
 
-- include Harold-specific helpers
-- include Handlebars integration
+- include generator-specific helpers
+- include templating-engine integration
 - require JSX
 - require a compiler
 - use a VDOM
@@ -555,7 +562,7 @@ Initial `each` reconciliation strategy:
 
 ## `islands`
 
-This layer must stay host-agnostic so Harold or any other static-site tool can consume it.
+This layer must stay host-agnostic so any static-site generator or other host can consume it.
 
 Primary API:
 

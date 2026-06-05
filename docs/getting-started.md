@@ -1,12 +1,15 @@
 # Getting Started
 
-`domjuggler` is a small browser-first library for adding reactive behavior to
-static HTML.
+`domjuggler` is a small browser-first reactivity runtime. Its main use is
+adding reactive behavior to server-rendered HTML and hydrating interactive
+islands. Building a JavaScript-owned single-page app is also possible (a
+secondary path, not the primary focus), so it is not tied to static sites.
 
 The main decision:
 
 - use `enhance()` when HTML already exists and should stay in place
-- use `mount()` when JavaScript owns the container contents
+- use `mount()` when JavaScript owns the container contents (this is the
+  building block for SPA-style views, combined with `when()`/`each()`)
 
 ## Install And Import
 

@@ -6,7 +6,7 @@
 - `dom` for DOM-first enhancement utilities
 - `islands` for host-agnostic island bootstrapping
 
-The main architectural rule is that `core` knows nothing about the DOM, and `islands` stays generic enough for any static-site host to adopt.
+The main architectural rule is that `core` knows nothing about the DOM, and `islands` stays generic enough for any static-site generator, server, or other host to adopt.
 
 For the learning path, start with [Docs Home](./README.md).
 For practical cleanup and memory-leak prevention guidance, read

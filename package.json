@@ -1,7 +1,7 @@
 {
   "name": "domjuggler",
   "version": "0.1.0",
-  "description": "Tiny browser-first fine-grained reactivity and islands runtime for static sites.",
+  "description": "Tiny browser-first reactivity runtime: enhance HTML, hydrate islands, or build an SPA.",
   "type": "module",
   "license": "MIT",
   "sideEffects": false,
@@ -56,6 +56,9 @@
     "reactivity",
     "signals",
     "islands",
+    "spa",
+    "single-page-app",
+    "progressive-enhancement",
     "static-site",
     "browser",
     "esm",

@@ -4,8 +4,8 @@ This is the long source-tree walkthrough for maintainers. New users should
 start with [Docs Home](./README.md) and [Getting Started](./getting-started.md).
 
 This guide is for engineers who want to understand how `domjuggler` is
-structured today, how the pieces fit together, and how it can be used in
-static-site workflows.
+structured today, how the pieces fit together, and how it can be used across
+progressive-enhancement, islands, and single-page-app workflows.
 
 Important context up front:
 
@@ -27,7 +27,7 @@ For practical cleanup rules and memory-leak prevention examples, read
 
 - `core`: fine-grained reactive primitives
 - `dom`: DOM-first enhancement helpers
-- `islands`: host-agnostic client bootstrapping for static HTML
+- `islands`: host-agnostic client bootstrapping for interactive regions
 
 The package is intentionally browser-first and ESM-only.
 
@@ -72,7 +72,7 @@ What it currently does:
 - outputs to `dist/`
 - emits declaration files and sourcemaps
 
-The result is a small package shape that works well for static-site or multi-entry browser projects.
+The result is a small package shape that works well across the spectrum: progressively-enhanced pages, islands, multi-entry browser projects, and JavaScript-owned single-page apps.
 
 ### Validation and tests
 
@@ -810,19 +810,22 @@ The safest way to use the current runtime is:
 - use `when()` and `each()` for conditional and keyed-list DOM regions
 - use islands for host-agnostic delayed activation
 
-## 8. How This Fits a Static Site Generator Like Harold
+## 8. How This Fits a Static Site Generator
 
-This is where `domjuggler` makes the most sense.
+Pairing `domjuggler` with a static site generator (SSG) such as Eleventy,
+Astro, Hugo, Jekyll, or any Markdown-plus-templates tool is one of its most
+natural use cases (though far from the only one — the same primitives also drive
+JavaScript-owned SPA views via `mount()` plus `when()`/`each()`, with navigation
+left to the history API or a small routing library of your choice).
 
-Harold's current docs describe a workflow where:
+A typical SSG workflow looks like:
 
-- you author source files under `src/`
-- Harold emits static HTML, CSS, and copied assets into `build/`
-- custom JavaScript belongs under `src/assets/js`
-- templates are written with Handlebars and content with Markdown
-- assets are referenced from generated pages with site-aware paths
+- you author source files (Markdown content plus templates/partials)
+- the generator emits static HTML, CSS, and copied assets into a build folder
+- custom JavaScript lives in an assets directory
+- assets are referenced from generated pages by path
 
-From `domjuggler`'s perspective, Harold is a very good fit because Harold already gives you:
+From `domjuggler`'s perspective an SSG is a very good fit because it already gives you:
 
 - server-rendered HTML
 - clean asset directories
@@ -831,7 +834,7 @@ From `domjuggler`'s perspective, Harold is a very good fit because Harold alread
 
 ### Integration rule of thumb
 
-Use Harold for:
+Use the generator for:
 
 - HTML generation
 - layout structure
@@ -844,7 +847,7 @@ Use `domjuggler` for:
 - managing cleanup
 - delaying hydration of specific interactive islands
 
-### The two realistic Harold integration models
+### The two realistic integration models
 
 #### Option A: Progressive enhancement entries
 
@@ -853,14 +856,14 @@ Best when:
 - most of the page is static
 - you only need a few interactive pockets
 
-Typical Harold structure:
+A typical project structure:
 
 ```text
 src/
   pages/
-    index.hbs
+    index.html
   partials/
-    header.hbs
+    header.html
   assets/
     js/
       counter.js
@@ -873,20 +876,17 @@ src/
         islands.js
 ```
 
-In this setup, Harold outputs those files under `build/assets/...`.
+The generator outputs those files under the build folder's `assets/...` tree.
 
-Example template:
+Example template (templating syntax varies by generator — plain HTML shown):
 
-```hbs
+```html
 <section data-counter>
   <p data-label>0</p>
   <button type="button" data-button>Increment</button>
 </section>
 
-<script
-  type="module"
-  src="{{relativePath 'assets/js/counter.js'}}"
-></script>
+<script type="module" src="/assets/js/counter.js"></script>
 ```
 
 Example client file:
@@ -918,7 +918,7 @@ if (root) {
 
 This works without touching the fine-grained graph at all, because it relies on:
 
-- static HTML from Harold
+- static HTML from the generator
 - one enhancement entry
 - manual event-driven DOM updates
 
@@ -930,15 +930,15 @@ Best when:
 - widgets should hydrate only on demand
 - multiple islands may appear on the same page
 
-Example Harold template:
+Example template:
 
-```hbs
+```html
 <div
   data-island="newsletter-signup"
   data-client="visible"
   data-props='{"listId":"weekly"}'
 >
-  {{! placeholder so the visible island has a real box before hydration }}
+  <!-- placeholder so the visible island has a real box before hydration -->
   <p>Loading…</p>
 </div>
 
@@ -948,10 +948,7 @@ Example Harold template:
   data-props='{"breakpoint":"(max-width: 768px)"}'
 ></div>
 
-<script
-  type="module"
-  src="{{relativePath 'assets/js/islands-runtime.js'}}"
-></script>
+<script type="module" src="/assets/js/islands-runtime.js"></script>
 ```
 
 Example runtime bootstrap:
@@ -976,13 +973,13 @@ export function init(element, props) {
 }
 ```
 
-This pattern matches Harold especially well because Harold already emits the exact kind of HTML contract the runtime wants:
+This pattern fits any SSG well, because generators already emit the exact kind of HTML contract the runtime wants:
 
 - element
 - attributes
 - serialized props
 
-### Important bundling note for Harold users
+### Important bundling note
 
 If you load browser modules directly from generated HTML, the browser cannot resolve bare npm specifiers like:
 
@@ -994,22 +991,23 @@ unless you also add an import map or a bundling step.
 
 So in practice you usually choose one of these:
 
-1. Bundle your Harold client entry files so `domjuggler` is folded into the emitted browser module.
-2. Copy the built `domjuggler/dist` files into Harold's `assets` tree and import them by path.
+1. Bundle your client entry files so `domjuggler` is folded into the emitted browser module.
+2. Copy the built `domjuggler/dist` files into your generator's `assets` tree and import them by path.
 
 For a static-site workflow, option 2 is often simple enough during early development.
 
-### Recommended Harold workflow once `domjuggler` is published
+### Recommended workflow once `domjuggler` is published
 
-1. Keep content and templates in Harold.
-2. Keep tiny client entry files in `src/assets/js`.
+1. Keep content and templates in your generator.
+2. Keep tiny client entry files in the assets directory.
 3. Bundle those entries with `domjuggler` for browser delivery.
 4. Use `enhance()` for tiny page behaviors.
 5. Use `createIslandRuntime()` when activation timing matters.
 
-### Handling Harold subdirectory hosting
+### Handling subdirectory hosting
 
-Harold docs expose a `hostDirName` helper for subdirectory deployments.
+Many generators expose a base-path or host-directory helper for sites deployed
+under a subdirectory.
 
 That matters for island dynamic imports because this is fine at root hosting:
 
@@ -1024,10 +1022,10 @@ A practical pattern is:
 1. expose the host directory name on the page shell
 2. compute a runtime base path in your client entry
 
-Example template shell:
+Example template shell (substitute your generator's base-path value):
 
-```hbs
-<html data-host-dir-name="{{hostDirName}}">
+```html
+<html data-host-dir-name="my-subdir">
 ```
 
 Example runtime helper:
@@ -1043,7 +1041,7 @@ createIslandRuntime({
 }).start(document);
 ```
 
-### Harold-specific use cases that fit well
+### Use cases that fit well
 
 Good matches:
 
@@ -1056,9 +1054,9 @@ Good matches:
 - image lightboxes
 - small filters and sorters for content lists
 
-Less ideal matches:
+Less ideal SSG matches (better served by the `mount()` SPA model instead):
 
-- a big SPA-like application shell
+- a big SPA-like application shell driven entirely from static HTML
 - a component tree that wants VDOM diffing
 - workflows that assume JSX, SSR hydration markers, or a compiler
 
@@ -1118,9 +1116,8 @@ The best current interpretation of the repo is:
 - a completed hardening pass (Milestone 5): leak-focused tests, a benchmark harness, a size report, a publish-contents gate, and an opt-in cross-browser matrix; dev guards deferred for v1
 - a clear next implementation path (Milestone 6 release documentation polish)
 
-## Appendix: Harold References Used for This Tutorial
+## Appendix: Static Site Generator Integration
 
-These Harold docs were used to ground the integration advice:
-
-- https://www.haroldjs.com/docs/guides.html
-- https://www.haroldjs.com/docs/recipes.html
+The integration advice above is generator-agnostic. Map the generic steps onto
+whichever SSG you use: its template syntax, its assets/build directories, and
+its base-path helper for subdirectory deployments.
