@@ -8,7 +8,7 @@
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": ">=24",
+      "version": ">=24.11",
       "onFail": "error"
     }
   },
@@ -56,11 +56,9 @@
     "lint:types": "npm_config_dry_run= attw --pack . --profile esm-only",
     "size": "node scripts/size.mjs",
     "check:pack": "node scripts/check-pack.mjs",
-    "check": "npm run lint && npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test:unit && npm run test:browser && npm run lint:package && npm run lint:types && npm run check:pack",
-    "check:ci": "npm run build && npm run check",
-    "check:release": "npm run lint && npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test && npm run lint:package && npm run lint:types && npm run check:pack",
+    "check": "npm run build && npm run lint && npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test && npm run lint:package && npm run lint:types && npm run check:pack",
     "precommit": "npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm test",
-    "prepublishOnly": "npm run build && npm run check:release",
+    "prepublishOnly": "npm run check",
     "prepare": "husky"
   },
   "lint-staged": {
@@ -79,17 +77,17 @@
     "typescript"
   ],
   "devDependencies": {
-    "@arethetypeswrong/cli": "0.18.2",
-    "@biomejs/biome": "2.4.10",
+    "@arethetypeswrong/cli": "^0.18.3",
+    "@biomejs/biome": "^2.4.16",
     "@types/node": "^24.12.4",
-    "@vitest/browser-playwright": "4.1.2",
+    "@vitest/browser-playwright": "^4.1.8",
     "husky": "^9.1.7",
     "lint-staged": "^17.0.7",
-    "playwright": "1.59.1",
-    "publint": "0.3.18",
-    "tsdown": "0.21.7",
-    "typescript": "6.0.2",
-    "vite": "8.0.6",
-    "vitest": "4.1.2"
+    "playwright": "^1.60.0",
+    "publint": "^0.3.21",
+    "tsdown": "^0.22.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.16",
+    "vitest": "^4.1.8"
   }
 }

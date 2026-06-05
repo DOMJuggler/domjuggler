@@ -83,7 +83,7 @@ Supporting tooling:
 - leak-focused tests for every lifecycle surface (`tests/unit/leaks.test.ts`,
   `tests/browser/leaks.browser.test.ts`)
 - a cross-browser matrix (`npm test` runs Chromium + Firefox + WebKit via the
-  `DOMJUGGLER_BROWSERS` env; `check` stays on Chromium)
+  `DOMJUGGLER_BROWSERS` env; `check` runs the same full matrix)
 - a benchmark harness (`npm run bench`, `bench/`)
 
 Development-only DX guards (e.g. warning when a binding targets a missing

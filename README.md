@@ -95,7 +95,7 @@ Playwright (Chromium, Firefox, WebKit). `publint` and `attw` validate the
 published package. See [AGENTS.md](./AGENTS.md) for contributor conventions and
 package boundaries.
 
-Development requires Node `>=24`. First-time setup installs the Playwright
+Development requires Node `>=24.11`. First-time setup installs the Playwright
 browsers once (no `sudo`):
 
 ```bash
@@ -111,16 +111,15 @@ npm test              # unit + browser on Chromium, Firefox, and WebKit
 npm run test:unit     # unit tests only (Node)
 npm run test:browser  # browser tests on Chromium only
 npm run precommit     # typecheck (lib + examples + scripts) + unit + full Chromium+Firefox+WebKit tests
-npm run check         # gate: lint, types, unit + Chromium tests, package checks (assumes a prior build)
-npm run check:ci      # build first, then check
-npm run check:release # like check, but runs the full Chromium+Firefox+WebKit matrix
+npm run check         # full gate: build, lint, types, full Chromium+Firefox+WebKit tests, package checks
 npm run examples:dev  # run the examples/ apps with live reload
 npm run size          # report gzipped size per entry (never gates)
 npm run bench         # benchmark harness (never gates)
 ```
 
-`npm run check` is the gate and stays on Chromium, so it runs without all three
-browsers installed; `npm test` runs the full cross-browser matrix. On some Linux
+`npm run check` is the full gate: it builds fresh, then lints, typechecks, runs
+the full cross-browser matrix, and validates the package — so it needs all three
+Playwright browsers installed (`npm run test:browser:install`). On some Linux
 systems the browsers also need shared system libraries — if one fails to launch,
 run `sudo npx playwright install-deps` once (the only step that needs `sudo`).
 
@@ -131,9 +130,9 @@ three engines (Chromium, Firefox, WebKit). It is a strict gate by design, so it
 needs all three Playwright browsers installed (`npm run test:browser:install`).
 Bypass it when needed with `git commit --no-verify`.
 
-Publishing runs `prepublishOnly` (`npm run build && npm run check:release`), so
-every publish builds fresh and tests on all three browser engines — install them
-first with `npm run test:browser:install`.
+Publishing runs `prepublishOnly` (`npm run check`), so every publish builds fresh
+and tests on all three browser engines — install them first with
+`npm run test:browser:install`.
 
 ## Notes
 
