@@ -5,6 +5,13 @@
   "type": "module",
   "license": "MIT",
   "sideEffects": false,
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=24",
+      "onFail": "error"
+    }
+  },
   "files": [
     "dist"
   ],
@@ -38,6 +45,7 @@
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:examples": "tsc --noEmit -p examples/tsconfig.json",
+    "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json",
     "test": "DOMJUGGLER_BROWSERS=chromium,firefox,webkit vitest run",
     "test:unit": "vitest run --project unit",
     "test:watch": "vitest --project unit",
@@ -48,10 +56,15 @@
     "lint:types": "npm_config_dry_run= attw --pack . --profile esm-only",
     "size": "node scripts/size.mjs",
     "check:pack": "node scripts/check-pack.mjs",
-    "check": "npm run lint && npm run typecheck && npm run typecheck:examples && npm run test:unit && npm run test:browser && npm run lint:package && npm run lint:types && npm run check:pack",
+    "check": "npm run lint && npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test:unit && npm run test:browser && npm run lint:package && npm run lint:types && npm run check:pack",
     "check:ci": "npm run build && npm run check",
-    "check:release": "npm run lint && npm run typecheck && npm run typecheck:examples && npm run test && npm run lint:package && npm run lint:types && npm run check:pack",
-    "prepublishOnly": "npm run build && npm run check:release"
+    "check:release": "npm run lint && npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test && npm run lint:package && npm run lint:types && npm run check:pack",
+    "precommit": "npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test:unit && npm run test:browser",
+    "prepublishOnly": "npm run build && npm run check:release",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,mts,cts,js,mjs,cjs,jsx,tsx,json,jsonc}": "biome check --write --no-errors-on-unmatched"
   },
   "keywords": [
     "reactivity",
@@ -66,9 +79,12 @@
     "typescript"
   ],
   "devDependencies": {
-    "@biomejs/biome": "2.4.10",
     "@arethetypeswrong/cli": "0.18.2",
+    "@biomejs/biome": "2.4.10",
+    "@types/node": "^24.12.4",
     "@vitest/browser-playwright": "4.1.2",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.0.7",
     "playwright": "1.59.1",
     "publint": "0.3.18",
     "tsdown": "0.21.7",

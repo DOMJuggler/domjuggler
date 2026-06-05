@@ -1,0 +1,19 @@
+{
+  // Type-checks the Node-side tooling that the library tsconfig deliberately
+  // ignores: the build/release scripts (plain `.mjs`) and the examples Vite
+  // config. These touch Node builtins, so they need `@types/node` and a
+  // relaxed profile — the goal is to catch unresolved imports and Node API
+  // misuse, not to force JSDoc onto untyped helper scripts.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "isolatedDeclarations": false,
+    "declaration": false,
+    "noEmit": true,
+    "noImplicitAny": false,
+    "noUncheckedIndexedAccess": false,
+    "types": ["node"]
+  },
+  "include": ["scripts/**/*.mjs", "examples/vite.config.ts"]
+}

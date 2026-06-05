@@ -58,10 +58,11 @@ The repo keeps separate unit and browser projects:
 - browser tests cover DOM bindings, anchored `when()`/`each()` regions, cleanup
   ownership, mount/enhance behavior, and islands lifecycle smoke paths
 
-`npm run check:ci` builds, lints, typechecks the library and the example
-sources, runs the unit tests and the Chromium browser tests, validates
-package/type exports, and verifies the publish contents. The full Chromium +
-Firefox + WebKit suite runs separately via `npm test`.
+`npm run check:ci` builds, lints, typechecks the library, the example sources,
+and the Node-side tooling scripts (`typecheck:scripts`), runs the unit tests and
+the Chromium browser tests, validates package/type exports, and verifies the
+publish contents. The full Chromium + Firefox + WebKit suite runs separately via
+`npm test`.
 
 `npm run check:release` is the same gate as `check` but swaps the Chromium-only
 browser run for the full three-engine matrix. It is what `prepublishOnly`

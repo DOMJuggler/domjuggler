@@ -46,7 +46,7 @@ function collectClosure(entryFile) {
   const stack = [join(distDir, entryFile)];
   while (stack.length > 0) {
     const file = stack.pop();
-    if (seen.has(file)) continue;
+    if (file === undefined || seen.has(file)) continue;
     seen.add(file);
     const code = readFileSync(file, 'utf8');
     SPECIFIER.lastIndex = 0;

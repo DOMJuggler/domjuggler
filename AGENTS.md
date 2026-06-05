@@ -73,6 +73,10 @@ Supporting tooling:
   served by `npm run examples:dev` via a dev-only Vite config
   (`examples/vite.config.ts`); example sources are type-checked via
   `npm run typecheck:examples`
+- the Node-side tooling (build/release `.mjs` scripts plus
+  `examples/vite.config.ts`) is type-checked via `npm run typecheck:scripts`
+  (`tsconfig.scripts.json`, relaxed JS profile with `@types/node`); the library
+  `tsconfig.json` deliberately excludes these files
 - a size-reporting script (`npm run size`, reports only, `scripts/size.mjs`)
 - publish-contents verification (`npm run check:pack`, gated in `check`,
   `scripts/check-pack.mjs`)
@@ -158,6 +162,8 @@ If you change a relevant area, prefer running the matching checks:
   WebKit (run `npm run test:browser:install` once first)
 - `npm run typecheck` for public API or typing changes
 - `npm run typecheck:examples` when changing anything under `examples/`
+- `npm run typecheck:scripts` when changing build/release scripts (`scripts/*.mjs`)
+  or `examples/vite.config.ts`
 - `npm run lint` for repo-wide formatting/lint validation
 
 If a change affects package shape or exports, also consider:
@@ -165,6 +171,19 @@ If a change affects package shape or exports, also consider:
 - `npm run lint:package`
 - `npm run lint:types`
 - `npm run check:pack`
+
+### Pre-commit hook
+
+A Husky pre-commit hook validates before code lands (installed automatically via
+the `prepare` script on `npm install`). It runs two stages:
+
+1. `lint-staged` — Biome lint+format on **staged files only** (auto-restaged).
+2. `npm run precommit` — whole-project `typecheck` (lib + examples + scripts),
+   unit tests, and browser tests. These are program-wide, so they run in full
+   rather than per-file.
+
+Browser tests need the Playwright browsers (`npm run test:browser:install` once).
+Bypass the hook only when genuinely needed with `git commit --no-verify`.
 
 ## Keeping This File Current
 

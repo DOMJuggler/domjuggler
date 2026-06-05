@@ -95,7 +95,8 @@ Playwright (Chromium, Firefox, WebKit). `publint` and `attw` validate the
 published package. See [AGENTS.md](./AGENTS.md) for contributor conventions and
 package boundaries.
 
-First-time setup installs the Playwright browsers once (no `sudo`):
+Development requires Node `>=24`. First-time setup installs the Playwright
+browsers once (no `sudo`):
 
 ```bash
 npm install
@@ -109,6 +110,7 @@ npm run build         # build dist/
 npm test              # unit + browser on Chromium, Firefox, and WebKit
 npm run test:unit     # unit tests only (Node)
 npm run test:browser  # browser tests on Chromium only
+npm run precommit     # typecheck (lib + examples + scripts) + unit + browser tests
 npm run check         # gate: lint, types, unit + Chromium tests, package checks (assumes a prior build)
 npm run check:ci      # build first, then check
 npm run check:release # like check, but runs the full Chromium+Firefox+WebKit matrix
@@ -121,6 +123,11 @@ npm run bench         # benchmark harness (never gates)
 browsers installed; `npm test` runs the full cross-browser matrix. On some Linux
 systems the browsers also need shared system libraries — if one fails to launch,
 run `sudo npx playwright install-deps` once (the only step that needs `sudo`).
+
+A Husky pre-commit hook (installed automatically on `npm install` via the
+`prepare` script) runs Biome on staged files plus `npm run precommit` — the
+whole-project typecheck and the unit and browser tests. Bypass it when needed
+with `git commit --no-verify`.
 
 Publishing runs `prepublishOnly` (`npm run build && npm run check:release`), so
 every publish builds fresh and tests on all three browser engines — install them
