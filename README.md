@@ -110,7 +110,7 @@ npm run build         # build dist/
 npm test              # unit + browser on Chromium, Firefox, and WebKit
 npm run test:unit     # unit tests only (Node)
 npm run test:browser  # browser tests on Chromium only
-npm run precommit     # typecheck (lib + examples + scripts) + unit + browser tests
+npm run precommit     # typecheck (lib + examples + scripts) + unit + full Chromium+Firefox+WebKit tests
 npm run check         # gate: lint, types, unit + Chromium tests, package checks (assumes a prior build)
 npm run check:ci      # build first, then check
 npm run check:release # like check, but runs the full Chromium+Firefox+WebKit matrix
@@ -126,8 +126,10 @@ run `sudo npx playwright install-deps` once (the only step that needs `sudo`).
 
 A Husky pre-commit hook (installed automatically on `npm install` via the
 `prepare` script) runs Biome on staged files plus `npm run precommit` — the
-whole-project typecheck and the unit and browser tests. Bypass it when needed
-with `git commit --no-verify`.
+whole-project typecheck, the unit tests, and the full browser matrix on all
+three engines (Chromium, Firefox, WebKit). It is a strict gate by design, so it
+needs all three Playwright browsers installed (`npm run test:browser:install`).
+Bypass it when needed with `git commit --no-verify`.
 
 Publishing runs `prepublishOnly` (`npm run build && npm run check:release`), so
 every publish builds fresh and tests on all three browser engines — install them
