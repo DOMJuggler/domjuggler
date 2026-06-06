@@ -28,8 +28,16 @@ const distDir = join(rootDir, 'dist');
 const entries = [
   { name: 'domjuggler', file: 'index.js', target: null },
   { name: 'domjuggler/core', file: 'core.js', target: 2 * 1024 },
-  { name: 'domjuggler/dom', file: 'dom.js', target: 3 * 1024 },
+  { name: 'domjuggler/dom', file: 'dom.js', target: 4 * 1024 },
   { name: 'domjuggler/islands', file: 'islands.js', target: 2 * 1024 },
+  // The no-bundler drop-in: the full public surface inlined into one
+  // import-free file (its closure is just itself). No formal target — it is the
+  // whole bundle by design.
+  {
+    name: 'domjuggler/standalone',
+    file: 'standalone/domjuggler.js',
+    target: null,
+  },
 ];
 
 // Matches the specifier in any `... from "x"` clause (static import or

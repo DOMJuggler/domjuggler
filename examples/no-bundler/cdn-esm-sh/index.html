@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>cdn-esm-sh — domjuggler</title>
+  </head>
+  <body>
+    <p><a href="../">← no-bundler demos</a></p>
+    <h1>cdn-esm-sh</h1>
+    <p>
+      Loaded straight from the esm.sh CDN — nothing to install or copy. This
+      resolves only <strong>after</strong> <code>domjuggler@0.1.0</code> is
+      published to npm.
+    </p>
+
+    <main data-counter>
+      <p>Count: <span data-count>0</span></p>
+      <button type="button" data-increment>+1</button>
+    </main>
+
+    <script type="module">
+      // One specifier → one shared reactive-graph instance (see "Publish ordering").
+      import {
+        enhance,
+        on,
+        signal,
+        text,
+      } from 'https://esm.sh/domjuggler@0.1.0';
+
+      const [count, setCount] = signal(0);
+      enhance(document.querySelector('[data-counter]'), (root) => {
+        text(root.querySelector('[data-count]'), count);
+        on(root.querySelector('[data-increment]'), 'click', () =>
+          setCount((n) => n + 1),
+        );
+      });
+    </script>
+  </body>
+</html>

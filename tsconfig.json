@@ -21,6 +21,7 @@
     "tests/**/*.ts",
     "bench/**/*.ts",
     "tsdown.config.ts",
+    "tsdown.standalone.config.ts",
     "vitest.config.ts"
   ]
 }

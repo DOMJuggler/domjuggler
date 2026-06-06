@@ -5,10 +5,12 @@ This docs folder is the learning path and reference for `domjuggler`.
 ## Start Here
 
 1. [Getting Started](./getting-started.md)
-2. [DOM Guide](./dom.md)
-3. [Lifecycle and Cleanup](./lifecycle-and-cleanup.md)
-4. [Core Reactivity](./core.md)
-5. [Islands](./islands.md)
+2. [Browser without a bundler](./browser-without-bundler.md) — CDN, single-file
+   drop-in, and import-map loading with no build step
+3. [DOM Guide](./dom.md)
+4. [Lifecycle and Cleanup](./lifecycle-and-cleanup.md)
+5. [Core Reactivity](./core.md)
+6. [Islands](./islands.md)
 
 That order teaches the library from the outside in: first how to use it on a
 page or in an app, then how cleanup works, then how the reactive graph and
@@ -42,4 +44,6 @@ JavaScript-owned single-page app when you want one.
 - islands `onError` reporting for scheduled background failures, and `load` /
   `idle` / `visible` / `media` activation strategies
 
-Runnable examples live under `examples/` (`npm run examples:dev`).
+Runnable examples live under `examples/`. The seven Vite examples run with
+`npm run examples:dev`; the static no-bundler demos run with
+`npm run examples:static` after syncing the drop-in build.

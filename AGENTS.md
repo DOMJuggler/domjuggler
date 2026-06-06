@@ -67,12 +67,23 @@ The runtime is implemented across these areas:
 
 Supporting tooling:
 
-- seven runnable examples under `examples/` (`enhance-basic`, `mount-basic`,
+- seven Vite examples under `examples/` (`enhance-basic`, `mount-basic`,
   `dynamic-list`, `reactive-bindings`, `async-data`, `islands-basic`,
   `multi-entry-shared-state`), each with a real `index.html` plus entry modules,
   served by `npm run examples:dev` via a dev-only Vite config
   (`examples/vite.config.ts`); example sources are type-checked via
-  `npm run typecheck:examples`
+  `npm run typecheck:examples` — plus two static no-bundler demos under
+  `examples/no-bundler/` (`cdn-esm-sh`, `static-dropin`) that load the real built
+  artifact over a tiny static server (`npm run examples:static`), kept out of the
+  Vite build because they must use the published file, not the `src`-aliased
+  build
+- a second, self-contained build for no-bundler browser use
+  (`dist/standalone/domjuggler.js`, built by `tsdown.standalone.config.ts`): the
+  **same public surface** as the `domjuggler` root entry inlined into one
+  import-free file, reachable as the `domjuggler/standalone` specifier. It is a
+  packaging artifact, not a new API layer — do not add exports that exist only in
+  the standalone build. Its built shape is smoke-checked by
+  `npm run check:standalone` (gated in `check`)
 - the Node-side tooling (build/release `.mjs` scripts plus
   `examples/vite.config.ts`) is type-checked via `npm run typecheck:scripts`
   (`tsconfig.scripts.json`, relaxed JS profile with `@types/node`); the library

@@ -5,6 +5,7 @@
       "**",
       "!!dist",
       "!!examples/dist",
+      "!!examples/no-bundler/static-dropin/vendor",
       "!!.vitest",
       "!!coverage",
       "!!playwright-report",

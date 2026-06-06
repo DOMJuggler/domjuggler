@@ -32,6 +32,8 @@ Public modules:
 - `domjuggler/core`
 - `domjuggler/dom`
 - `domjuggler/islands`
+- `domjuggler/standalone` — the no-bundler single-file artifact; the same public
+  surface as `domjuggler`, not a separate API layer
 
 Internal modules stay private. In particular, island scanning, prop parsing,
 scheduling helpers, owner internals, and graph internals are not public API.

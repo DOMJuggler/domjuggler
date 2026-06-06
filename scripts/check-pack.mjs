@@ -28,6 +28,10 @@ const REQUIRED_DIST = [
   'dist/dom.d.ts',
   'dist/islands.js',
   'dist/islands.d.ts',
+  // Self-contained, no-bundler drop-in (JS-only; no dedicated .d.ts — the
+  // ./standalone subpath reuses dist/index.d.ts). A publish without it would
+  // break the documented copy-from-dist and CDN paths.
+  'dist/standalone/domjuggler.js',
 ];
 
 function packFileList() {

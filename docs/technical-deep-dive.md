@@ -415,8 +415,11 @@ The runtime provides:
 - anchored `when()` conditional regions and keyed `each()` list regions, with owner-scoped disposal
 - islands scanning, scheduling, hydration guards, explicit disposal, retry-after-failure, and the `onError` reporting path
 
-The `examples/` directory holds seven runnable examples — each with a real
-`index.html` plus entry modules, served by `npm run examples:dev`.
+The `examples/` directory holds seven Vite examples — each with a real
+`index.html` plus entry modules, served by `npm run examples:dev` — plus two
+static no-bundler demos under `examples/no-bundler/` (`cdn-esm-sh`,
+`static-dropin`) that load the real built artifact over a tiny static server
+(`npm run examples:static`).
 
 ## 5. Usage Cases and How They Map to the API
 
@@ -961,7 +964,9 @@ unless you also add an import map or a bundling step.
 So in practice you usually choose one of these:
 
 1. Bundle your client entry files so `domjuggler` is folded into the emitted browser module.
-2. Copy the built `domjuggler/dist` files into your generator's `assets` tree and import them by path.
+2. Copy the single self-contained build `domjuggler/dist/standalone/domjuggler.js`
+   into your generator's `assets` tree and import it by path — one file, no chunk
+   layout to preserve. See [Browser without a bundler](./browser-without-bundler.md).
 
 For a static-site workflow, option 2 is often simple enough during early development.
 
@@ -972,6 +977,11 @@ For a static-site workflow, option 2 is often simple enough during early develop
 3. Bundle those entries with `domjuggler` for browser delivery.
 4. Use `enhance()` for tiny page behaviors.
 5. Use `createIslandRuntime()` when activation timing matters.
+
+Once published, you also have two no-bundler options that need no build step at
+all: load domjuggler from a CDN (`https://esm.sh/domjuggler@0.1.0`) or copy the
+single-file build `dist/standalone/domjuggler.js` into your assets. See
+[Browser without a bundler](./browser-without-bundler.md).
 
 ### Handling subdirectory hosting
 

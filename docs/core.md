@@ -93,6 +93,25 @@ effect(() => {
 });
 ```
 
+### Effects that throw are disposed
+
+If an `effect()` body throws, the effect is torn down: its scope is disposed and
+it does **not** run again. The error still propagates to whoever triggered the
+run (the initial `effect()` call, or the `signal` write that scheduled it).
+
+Every reactive DOM binding (`text`, `attr`, `prop`, `classList`, `style`) runs
+inside an effect, so a binding whose accessor throws stops updating permanently —
+even after the underlying data recovers. Guard inside the computation instead of
+letting it throw:
+
+```js
+// Fragile: one null value disposes the binding for good.
+text(label, () => data().name);
+
+// Robust: the accessor never throws, so the binding keeps updating.
+text(label, () => data()?.name ?? "");
+```
+
 ## `batch(fn)`
 
 Groups synchronous writes and flushes effects after the outermost batch exits.

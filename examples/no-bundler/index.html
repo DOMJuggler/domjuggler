@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>No-bundler demos — domjuggler</title>
+  </head>
+  <body>
+    <h1>domjuggler — no-bundler demos</h1>
+    <p>
+      Two plain static HTML pages that load the <strong>real published
+      artifact</strong> with no build step. Serve this folder over HTTP
+      (<code>npm run examples:static</code>) — <code>file://</code> cannot load
+      ES modules.
+    </p>
+    <ul>
+      <li>
+        <a href="static-dropin/">static-dropin</a> — self-hosted single file
+        copied from <code>dist/standalone/domjuggler.js</code>. Works
+        <strong>before publish</strong>; run
+        <code>npm run examples:dropin:sync</code> first to create
+        <code>vendor/domjuggler.js</code>.
+      </li>
+      <li>
+        <a href="cdn-esm-sh/">cdn-esm-sh</a> — loaded from the esm.sh CDN by a
+        single specifier. Resolves only <strong>after</strong> the package is
+        published to npm.
+      </li>
+    </ul>
+
+    <h2>Run flow</h2>
+    <pre><code>npm run build                # produces dist/standalone/domjuggler.js
+npm run examples:dropin:sync # copies it into static-dropin/vendor/
+npm run examples:static      # serves this folder over HTTP
+# open http://localhost:&lt;port&gt;/static-dropin/  (and /cdn-esm-sh/ after publish)</code></pre>
+  </body>
+</html>

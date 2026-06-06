@@ -1,0 +1,193 @@
+# Browser Without a Bundler
+
+domjuggler is ESM-only and ships ready to run in modern browsers, so you can use
+it on a plain static HTML page with **no build step**. There are three ways to
+load it; pick by how you want to source the code.
+
+| Path | You write | Best for |
+| --- | --- | --- |
+| **CDN (esm.sh)** | `import … from "https://esm.sh/domjuggler@0.1.0"` | prototypes, demos, quickest start (after publish) |
+| **Self-hosted single file** | `import … from "./vendor/domjuggler.js"` | production static sites; works offline, no third party at runtime |
+| **Import map** | `import … from "domjuggler"` + a map | self-hosting while keeping bare `"domjuggler"` specifiers |
+
+All three load the **same public API**. The self-hosted and import-map paths use
+one file — `domjuggler.js` — that contains the entire surface
+(`signal`, `memo`, `effect`, `batch`, `root`, `onCleanup`, `untrack`, `attr`,
+`classList`, `style`, `prop`, `text`, `on`, `enhance`, `mount`, `when`, `each`,
+`createIslandRuntime`). It is about 4 KB gzipped.
+
+## 1. CDN (esm.sh)
+
+Nothing to install or copy. Import everything you need from a **single** esm.sh
+specifier:
+
+```html
+<main data-counter>
+  <p>Count: <span data-count>0</span></p>
+  <button type="button" data-increment>+1</button>
+</main>
+
+<script type="module">
+  import { signal, enhance, on, text } from "https://esm.sh/domjuggler@0.1.0";
+
+  const [count, setCount] = signal(0);
+
+  enhance(document.querySelector("[data-counter]"), (root) => {
+    text(root.querySelector("[data-count]"), count);
+    on(root.querySelector("[data-increment]"), "click", () =>
+      setCount((n) => n + 1),
+    );
+  });
+</script>
+```
+
+Notes:
+
+- **Pin a version** (`domjuggler@0.1.0`). Without a version esm.sh serves the
+  latest, which can change under you.
+- **Import from one specifier.** Pulling `signal` from `…/domjuggler/core` and
+  `text` from `…/domjuggler/dom` only stays reactive if the CDN serves a single
+  shared copy of domjuggler's internal reactive graph. Importing everything from
+  `…/domjuggler@0.1.0` guarantees one instance; the subpaths (`/core`, `/dom`,
+  `/islands`) are there for bundler users.
+- esm.sh re-bundles from npm, so this resolves only **after** the package is
+  published, and a network request is required at load time.
+
+## 2. Self-hosted single file (recommended for production)
+
+Copy one file into your site and import it by path. No bundler, no CDN, works
+offline.
+
+**Get the file** from a versioned install or a CDN download:
+
+```bash
+# From an npm install:
+npm install domjuggler
+mkdir -p vendor
+cp node_modules/domjuggler/dist/standalone/domjuggler.js  vendor/domjuggler.js
+
+# …or download a pinned copy once (no install):
+mkdir -p vendor
+curl -fsSL -o vendor/domjuggler.js https://unpkg.com/domjuggler@0.1.0/dist/standalone/domjuggler.js
+```
+
+**Use it** — the whole API comes from this one file:
+
+```html
+<main data-counter>
+  <p>Count: <span data-count>0</span></p>
+  <button type="button" data-increment>+1</button>
+</main>
+
+<script type="module">
+  import { signal, enhance, on, text } from "./vendor/domjuggler.js";
+
+  const [count, setCount] = signal(0);
+
+  enhance(document.querySelector("[data-counter]"), (root) => {
+    text(root.querySelector("[data-count]"), count);
+    on(root.querySelector("[data-increment]"), "click", () =>
+      setCount((n) => n + 1),
+    );
+  });
+</script>
+```
+
+Notes:
+
+- `domjuggler.js` has **no internal imports**, so the single file is everything
+  you need to copy.
+- Commit the vendored file to your project so the version is pinned and the site
+  builds reproducibly. Re-copy it when you upgrade domjuggler.
+
+## 3. Import map (keep bare specifiers)
+
+If you prefer to write `import … from "domjuggler"` (for example to share code
+with a future bundler setup), self-host the single file and map the specifiers to
+it. Because the one file exports the full surface, every subpath maps to the same
+file:
+
+```html
+<script type="importmap">
+  {
+    "imports": {
+      "domjuggler": "/vendor/domjuggler.js",
+      "domjuggler/core": "/vendor/domjuggler.js",
+      "domjuggler/dom": "/vendor/domjuggler.js",
+      "domjuggler/islands": "/vendor/domjuggler.js"
+    }
+  }
+</script>
+
+<script type="module">
+  import { signal } from "domjuggler/core";
+  import { enhance, on, text } from "domjuggler/dom";
+  // …
+</script>
+```
+
+The import map must appear before the first module script that uses a mapped
+specifier.
+
+## Islands without a bundler
+
+The islands runtime loads island modules through the `resolve` you provide, so on
+a static site point it at URLs:
+
+```html
+<div data-island="counter" data-client="visible" data-props='{"start":10}'>
+  <p>Loading…</p>
+</div>
+
+<script type="module">
+  import { createIslandRuntime } from "./vendor/domjuggler.js";
+
+  const runtime = createIslandRuntime({
+    resolve: (name) => import(`/islands/${name}.js`),
+  });
+
+  runtime.start(document);
+</script>
+```
+
+Each island module imports domjuggler the same way — by relative path to the
+vendored file, or via the import map:
+
+```js
+// /islands/counter.js
+import { signal } from "/vendor/domjuggler.js";
+import { mount, on, text } from "/vendor/domjuggler.js";
+
+export function init(element, props) {
+  const [count, setCount] = signal(props.start ?? 0);
+
+  return mount(element, (scope) => {
+    scope.innerHTML = `<button type="button">Count: <span></span></button>`;
+    const button = scope.querySelector("button");
+    const label = scope.querySelector("span");
+    if (!button || !label) return;
+
+    text(label, count);
+    on(button, "click", () => setCount((n) => n + 1));
+  });
+}
+```
+
+## Requirements and caveats
+
+- **Modern browsers only.** The build targets ES2022; it does not support legacy
+  engines and ships no polyfills.
+- **ESM only.** Load it from `<script type="module">`. Module scripts are
+  deferred by default, so the DOM is parsed before your code runs.
+- **Serve over HTTP(S), not `file://`.** ES modules are subject to CORS, so open
+  the page through a static server (`npx serve`, `python3 -m http.server`, or any
+  host), not by double-clicking the file.
+- **Bare `"domjuggler"` needs a CDN or an import map.** A copied file is
+  referenced by path; the browser cannot resolve the bare specifier on its own.
+- **Pin versions on CDNs** so a remote change cannot alter your page.
+
+## See also
+
+- [Getting Started](./getting-started.md)
+- [DOM Guide](./dom.md)
+- [Islands](./islands.md)

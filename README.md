@@ -20,8 +20,16 @@ smaller and more HTML-first.
 npm install domjuggler
 ```
 
-ESM-only, ships minified, and needs no bundler — modern browsers can load it
-directly.
+ESM-only and ships minified. Use it with a bundler, straight from a CDN, or by
+copying a single file into a static site — see
+[Browser without a bundler](./docs/browser-without-bundler.md).
+
+```html
+<!-- No install, no bundler — load it from a CDN (after publish): -->
+<script type="module">
+  import { signal, enhance, on, text } from "https://esm.sh/domjuggler@0.1.0";
+</script>
+```
 
 ## Quick start
 
@@ -69,14 +77,17 @@ conditional/list, and shared-state patterns.
 - `domjuggler/dom`
 - `domjuggler/islands`
 
-For browser modules loaded without a bundler, import by built path or use an
-import map — the browser cannot resolve the bare `"domjuggler"` specifier on its
-own.
+Loading without a bundler? The browser cannot resolve the bare `"domjuggler"`
+specifier on its own. Use a CDN (`https://esm.sh/domjuggler@0.1.0`), copy the
+single-file build (`dist/standalone/domjuggler.js`) into your site, or set up an
+import map — all three are covered in
+[Browser without a bundler](./docs/browser-without-bundler.md).
 
 ## Docs
 
 - [Docs home](./docs/README.md)
 - [Getting started](./docs/getting-started.md)
+- [Browser without a bundler](./docs/browser-without-bundler.md)
 - [DOM guide](./docs/dom.md)
 - [Core reactivity](./docs/core.md)
 - [Recipes](./docs/recipes.md)
@@ -86,6 +97,26 @@ own.
 - [Islands](./docs/islands.md)
 - [Technical reading path](./docs/technical-tutorial.md)
 - [Technical deep dive](./docs/technical-deep-dive.md)
+
+## Running the examples
+
+```bash
+npm install            # once
+
+npm run examples:dev   # the 7 main examples (Vite, live reload — open the printed URL)
+```
+
+The two no-bundler demos load the real built file, so build and copy it first:
+
+```bash
+npm run build
+npm run examples:dropin:sync
+npm run examples:static   # open http://localhost:5050/
+```
+
+`static-dropin` works immediately; `cdn-esm-sh` only works once the package is
+published (it loads from a CDN). Serve over HTTP as shown — `file://` cannot load
+ES modules.
 
 ## Development
 
@@ -112,7 +143,9 @@ npm run test:unit     # unit tests only (Node)
 npm run test:browser  # browser tests on Chromium only
 npm run precommit     # typecheck (lib + examples + scripts) + unit + full Chromium+Firefox+WebKit tests
 npm run check         # full gate: build, lint, types, full Chromium+Firefox+WebKit tests, package checks
-npm run examples:dev  # run the examples/ apps with live reload
+npm run examples:dev  # run the Vite examples/ apps with live reload
+npm run examples:dropin:sync  # copy the standalone build into the no-bundler demo
+npm run examples:static       # serve the no-bundler demos over HTTP (file:// won't work)
 npm run size          # report gzipped size per entry (never gates)
 npm run bench         # benchmark harness (never gates)
 ```
@@ -136,8 +169,9 @@ and tests on all three browser engines — install them first with
 
 ## Notes
 
-- The package is ESM-only by design and ships minified; consumers load it
-  directly, no bundler required.
+- The package is ESM-only by design and ships minified. Consumers use it with a
+  bundler, from a CDN, or by copying one self-contained file — see
+  [Browser without a bundler](./docs/browser-without-bundler.md).
 - Generator-specific and framework-specific helpers are intentionally out of
   scope; the runtime stays host-agnostic.
 

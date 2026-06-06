@@ -196,6 +196,11 @@ Behavior:
 - all other values are stringified and set
 - accessor values update reactively
 
+For ARIA states (`aria-hidden`, `aria-expanded`, `aria-checked`, …) the string
+`"false"` is meaningful, so passing the boolean `false` removes the state rather
+than setting it. Pass a string — e.g. `attr(button, "aria-expanded", () =>
+String(open()))`.
+
 ### `prop(node, name, value)`
 
 Writes a DOM property.

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>static-dropin — domjuggler</title>
+  </head>
+  <body>
+    <p><a href="../">← no-bundler demos</a></p>
+    <h1>static-dropin</h1>
+    <p>
+      Self-hosted single file: the whole API comes from one copied
+      <code>vendor/domjuggler.js</code> (run
+      <code>npm run examples:dropin:sync</code> to create it). No bundler, no
+      CDN, works offline.
+    </p>
+
+    <main data-counter>
+      <p>Count: <span data-count>0</span></p>
+      <button type="button" data-increment>+1</button>
+    </main>
+
+    <script type="module">
+      import { enhance, on, signal, text } from './vendor/domjuggler.js';
+
+      const [count, setCount] = signal(0);
+      enhance(document.querySelector('[data-counter]'), (root) => {
+        text(root.querySelector('[data-count]'), count);
+        on(root.querySelector('[data-increment]'), 'click', () =>
+          setCount((n) => n + 1),
+        );
+      });
+    </script>
+  </body>
+</html>

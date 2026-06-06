@@ -4,6 +4,15 @@
   "description": "Tiny browser-first reactivity runtime: enhance HTML, hydrate islands, or build an SPA.",
   "type": "module",
   "license": "MIT",
+  "author": "Julian Ćwirko <julian.cwirko@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/domjuggler/domjuggler.git"
+  },
+  "bugs": {
+    "url": "https://github.com/domjuggler/domjuggler/issues"
+  },
+  "homepage": "https://github.com/domjuggler/domjuggler#readme",
   "sideEffects": false,
   "devEngines": {
     "runtime": {
@@ -34,13 +43,24 @@
       "types": "./dist/islands.d.ts",
       "import": "./dist/islands.js"
     },
+    "./standalone": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/standalone/domjuggler.js"
+    },
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "build": "tsdown",
+    "build": "npm run build:bundler && npm run build:standalone",
+    "build:bundler": "tsdown",
+    "build:standalone": "tsdown --config tsdown.standalone.config.ts",
     "dev": "tsdown --watch",
     "examples:dev": "vite --config examples/vite.config.ts",
     "examples:build": "vite build --config examples/vite.config.ts",
+    "examples:dropin:sync": "node scripts/sync-dropin-example.mjs",
+    "examples:static": "node scripts/serve-examples-static.mjs",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -56,7 +76,8 @@
     "lint:types": "npm_config_dry_run= attw --pack . --profile esm-only",
     "size": "node scripts/size.mjs",
     "check:pack": "node scripts/check-pack.mjs",
-    "check": "npm run build && npm run lint && npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test && npm run lint:package && npm run lint:types && npm run check:pack",
+    "check:standalone": "node scripts/check-standalone.mjs",
+    "check": "npm run build && npm run check:standalone && npm run lint && npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test && npm run lint:package && npm run lint:types && npm run check:pack",
     "precommit": "npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm test",
     "prepublishOnly": "npm run check",
     "prepare": "husky"

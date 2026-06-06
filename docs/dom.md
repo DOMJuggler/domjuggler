@@ -143,6 +143,11 @@ Notes:
 - the target node's children are replaced with text
 - outside an owner scope, keep the returned cleanup
 
+`text()` sets the node's text content, replacing **all** existing child nodes
+with a single text node. In an enhance-first page this means `text(el, …)` on an
+element that contains child elements removes them. Target a dedicated text holder
+(for example a `<span>`) when the surrounding markup must be preserved.
+
 ## `attr(node, name, value)`
 
 Sets or removes an attribute.
@@ -159,6 +164,20 @@ Removal rules:
 - `""` sets an empty attribute
 
 Use `attr()` for ARIA, `data-*`, metadata, and HTML attributes.
+
+`attr()` removes the attribute when the resolved value is `false`, `null`, or
+`undefined`, which is what you want for boolean attributes like `disabled`. ARIA
+states are different: `aria-hidden`, `aria-expanded`, `aria-checked`, and friends
+treat the string `"false"` as a meaningful value, so passing the boolean `false`
+removes the state instead of setting it. Pass a string for ARIA states:
+
+```js
+// Removes aria-expanded when closed (usually not what you want):
+attr(button, "aria-expanded", () => open());
+
+// Sets aria-expanded="true" / "false":
+attr(button, "aria-expanded", () => String(open()));
+```
 
 ## `prop(node, name, value)`
 
@@ -229,6 +248,18 @@ Notes:
 - camelCase names are assigned directly
 - `null` and `undefined` clear a controlled property
 - numeric `0` is set as `"0"`, not cleared
+
+String style values are parsed as CSS declarations on every update, which
+allocates a throwaway element to do the parsing. For styles that change often,
+prefer the object form — it is applied property-by-property with no parse step:
+
+```js
+// Re-parses the CSS string on every change:
+style(panel, () => `opacity: ${open() ? 1 : 0}`);
+
+// No parse; updates only the named properties:
+style(panel, () => ({ opacity: open() ? 1 : 0 }));
+```
 
 ## `on(target, type, handler, options)`
 

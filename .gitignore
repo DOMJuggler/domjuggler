@@ -1,6 +1,7 @@
 node_modules
 dist
 examples/dist
+examples/no-bundler/static-dropin/vendor/
 .vitest
 .vitest-attachments
 **/__screenshots__

@@ -31,6 +31,29 @@ For browser modules loaded directly without a bundler, the browser cannot
 resolve bare specifiers like `"domjuggler"` unless you use an import map or
 import built files by path.
 
+## Use Without A Bundler
+
+domjuggler runs on a plain static HTML page with no build step. Load it from a
+CDN:
+
+```html
+<script type="module">
+  import { signal, enhance, on, text } from "https://esm.sh/domjuggler@0.1.0";
+</script>
+```
+
+…or copy the single-file build (`dist/standalone/domjuggler.js`) into your site
+and import everything from it:
+
+```html
+<script type="module">
+  import { signal, enhance, on, text } from "./vendor/domjuggler.js";
+</script>
+```
+
+The [Browser without a bundler](./browser-without-bundler.md) guide covers the
+CDN, copied-file, and import-map paths in full, plus islands without a bundler.
+
 ## Enhance Existing HTML
 
 Use this when the server-rendered HTML is the real UI and JavaScript only adds
