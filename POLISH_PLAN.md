@@ -9,6 +9,15 @@ Nothing here changes runtime behavior, the public export surface, or the
 reactive model. Every item is comments, docs, repo-meta files, or a repo-health
 script (P5.1's source-guard gates; P4's coverage is optional and non-gating).
 
+> **Verified against the codebase on 2026-06-07 (`HEAD`).** Every file/line
+> citation, the sink counts (src 0 / examples 6 / docs 11 / tests 37), the 12
+> resolver sites, and the aliased multi-chunk `.d.ts` re-export were confirmed.
+> The P1 go/no-go gate (does JSDoc survive the dts build?) was **pre-confirmed by
+> a dry-run spike — result: GO** (see P1's "Critical checkpoint"). Refinements
+> from that review are folded in below; the one substantive correction is that
+> **only 11 of the 12 island-resolver sites are real `resolve:` callbacks** — the
+> 12th (`technical-deep-dive.md:994`) is an illustrative base-path `import()`.
+
 ---
 
 ## At a glance
@@ -18,8 +27,8 @@ script (P5.1's source-guard gates; P4's coverage is optional and non-gating).
 - **Single gate:** `npm run check` green after every item.
 - **Five packages:**
   - **P1 (top value)** — convert public-API `//` comments to `/** */` JSDoc so
-    they reach `dist/*.d.ts` and editor hover. **Gated by a spike (run first)**
-    proving JSDoc survives the aliased dts re-export.
+    they reach `dist/*.d.ts` and editor hover. The dts-survival gate is **already
+    pre-confirmed GO** (dry-run, 2026-06-07), so no spike runs — convert directly.
   - **P2** — three doc clarifications: update-timing / sync flush, disposed-memo
     read, one reactive graph per page.
   - **P3** — health files: `CONTRIBUTING.md`, `SECURITY.md` (URL-agnostic until
@@ -37,9 +46,10 @@ script (P5.1's source-guard gates; P4's coverage is optional and non-gating).
 - **Two repo traps:** bare `vitest run` also runs the browser project (pass
   `--project unit`); `.d.ts` is multi-chunk + aliased, so verify the *exported
   name*, not just a grep hit.
-- **Order:** **P1 spike (JSDoc-survival go/no-go) first** → P5.1 stage 1
-  (`src`+root `*.md`) → rest of P1 → P2 sweep (+P5.2/P5.3/P5.5) then P5.1 stage 2
-  (`examples`/`docs`) → P3 → *(optional)* P5.4 + P5.1 stage 3, P4.
+- **Order:** **P1 `signal.ts` first** (JSDoc-survival gate pre-confirmed — no
+  spike) → P5.1 stage 1 (`src`+root `*.md`, meta-doc denylist wired in) → rest of
+  P1 → P2 sweep (+P5.2/P5.3/P5.5) then P5.1 stage 2 (`examples`/`docs`) → P3 →
+  *(optional)* P5.4 + P5.1 stage 3, P4.
 
 ---
 
@@ -157,18 +167,40 @@ backstops it: an `innerHTML` in a published `@example` fails the gate.
 *overload signatures*, because that is what editor hover and the `.d.ts`
 resolve to. The implementation signature can keep a brief internal `//` note.
 
-Leave `src/internal/*` as `//` — it is not public surface.
+**What stays `//` (the rule, not just `internal/`):** document only symbols that
+reach the published `dist/*.d.ts` — the barrel exports plus reachable types like
+`IslandModuleLike`. Everything else keeps `//`: not only `src/internal/*`, but
+also the non-exported `dom`/`islands` helpers `bind.ts`, `props.ts`, `scan.ts`,
+and `strategies.ts` — they are not barrel-exported and (verified) never leak into
+the published declarations, so JSDoc on them would never reach a consumer. The
+[checklist below](#files--symbols-checklist) already lists exactly the public
+set; treat anything not in it as `//`.
 
-### Critical checkpoint — does the dts build preserve JSDoc *on the exported name*?
+### Critical checkpoint *(pre-confirmed GO — skip the spike)* — does the dts build preserve JSDoc *on the exported name*?
 
-This is the go/no-go gate for all of P1 — **run it first, before any other step in
-the plan.** It is the cheapest way to de-risk the highest-value package: if JSDoc
-does not survive the dts build, P1 changes shape before you invest in the guard,
-the sweep, or anything else. Prove it precisely before converting 20 files. The
-trap is the aliased re-export described in
-[Repo realities](#repo-realities-to-keep-in-mind): a grep that finds the sentinel
+> **Pre-confirmed (dry-run, 2026-06-07): GO.** A throwaway spike converted
+> `signal`'s comment to `/** */` with a sentinel + `@example`, ran
+> `npm run build:bundler`, and the full JSDoc landed directly on the
+> `declare function signal` in the chunk that `dist/core.d.ts` re-exports as
+> `n as signal` — so a consumer hovering `signal` sees it. Confirmed by opening
+> the chunk (the editor-independent backstop), not just a `dist`-wide grep. Side
+> observations that matched the plan: the `.d.ts` chunk hash churned
+> (`BkTwjKTT`→`CECYPV6g`) on the one edit, while the `.js` was unaffected. **The
+> risk is retired — there is nothing to run before starting P1.**
+
+**The gate is satisfied; do not run the spike.** Convert `src/core/signal.ts` to
+real Tier-B JSDoc as the *first edit of the main pass* and proceed — P1's **Final
+verification** below (chunk-grep for a *real* doc phrase + an optional `dist`-rooted
+hover) re-confirms preservation as a byproduct of the normal `npm run build`, so no
+separate go/no-go step is required and there is **no spike residue to clean up**.
+
+The numbered procedure below is **retained only as the re-verification recipe** —
+run it *solely* if the dts toolchain (`tsdown` / `rolldown-plugin-dts`) changes and
+you need to re-prove preservation from scratch. It verifies the **exported name**,
+not just the file, because the trap is the aliased re-export described in
+[Repo realities](#repo-realities-to-keep-in-mind): a grep that finds a sentinel
 *somewhere* in `dist/*.d.ts` does not prove the doc reaches a consumer hovering
-`signal`. The spike must verify the **exported name**, not just the file:
+`signal`:
 
 1. Convert `src/core/signal.ts`'s comment to `/** */` containing a unique
    sentinel phrase (e.g. `@remarks DOMJUGGLER_JSDOC_SPIKE`).
@@ -207,10 +239,9 @@ trap is the aliased re-export described in
    - **Scratch consumer** — delete `tests/jsdoc-spike-consumer.ts` (or, if you took
      the throwaway-`tsconfig` route instead, delete that temp `tsconfig` too).
    - **Sentinel** — remove `@remarks DOMJUGGLER_JSDOC_SPIKE` from
-     `src/core/signal.ts`. On **pass**, replace it with `signal`'s real JSDoc
-     (Tier B) — that one conversion is what you keep, as the first edit of the main
-     pass. On **fail**, revert `signal.ts` to its original `//` comment until the
-     dts pipeline is fixed.
+     `src/core/signal.ts`. On **pass**, restore `signal`'s real Tier-B JSDoc. On
+     **fail**, revert `signal.ts` to its `//` comment and **pause the P1 pass** —
+     preservation is the prerequisite — until the dts pipeline is fixed.
    - **`dist/`** — it still holds the sentinel from the spike build and stays stale
      until rebuilt; it's gitignored output, so don't hand-edit it. **Rerun
      `npm run build:bundler`** now that the sentinel is gone from `src`, to
@@ -270,25 +301,26 @@ emitted-but-unlisted contract helper. Flag it; do not change exports in this pla
 
 ### Verification
 
-- **Spike residue gone (source + files):**
-  `grep -rn "DOMJUGGLER_JSDOC_SPIKE" src tests` returns nothing **and**
-  `git status` shows no `tests/jsdoc-spike-consumer.ts` or stray temp `tsconfig` —
-  the spike scaffolding was throwaway; only the real `signal.ts` JSDoc remains.
-- `npm run build`, then **(a)** confirm the sentinel is gone from the rebuilt
-  output (`grep -rn "DOMJUGGLER_JSDOC_SPIKE" dist` is empty — only this rebuild
-  clears the spike's stale `dist`), and **(b)** grep for a **real** doc phrase from
-  an actual JSDoc (e.g. a distinctive word from `signal`'s summary) in
-  `dist/*.d.ts` to confirm preservation — not the sentinel.
+- **No spike residue** — the spike is skipped (gate pre-confirmed), so in the
+  normal flow there is nothing to clean: you converted `signal.ts` directly.
+  *Only if you ran the re-verification recipe:* confirm
+  `grep -rn "DOMJUGGLER_JSDOC_SPIKE" src dist tests` returns nothing **and**
+  `git status` shows no `tests/jsdoc-spike-consumer.ts` or stray temp `tsconfig`.
+- `npm run build`, then grep for a **real** doc phrase from an actual JSDoc (e.g.
+  a distinctive word from `signal`'s summary) in `dist/*.d.ts` to confirm
+  preservation. (*Only if you ran the recipe:* also confirm
+  `grep -rn "DOMJUGGLER_JSDOC_SPIKE" dist` is empty, so no stale sentinel lingers.)
 - `npm run typecheck` — `isolatedDeclarations` still satisfied.
 - `npm run lint` (or `lint:fix`) — Biome formats JSDoc cleanly; eyeball the
   reflow.
 - `npm run check` — full gate green.
-- Manual hover — **through the package `exports`, not `examples/`** (which alias
-  to `src` and so prove nothing about `dist`): a scratch consumer the main
+- *(Optional)* Manual hover — the chunk-grep above already proves preservation; for
+  a consumer's-eye check use the package `exports`, **not `examples/`** (which alias
+  to `src` and so prove nothing about `dist`): a throwaway scratch consumer the main
   `tsconfig` includes but outside `examples/` (e.g. `tests/jsdoc-spike-consumer.ts`,
   not `*.test.ts`) doing `import { signal } from "domjuggler"` shows the real
-  description, confirming it reached `dist/*.d.ts`. (A repo-root file isn't in the
-  `tsconfig` `include`, so it may not use Bundler resolution — see the spike note.)
+  description; delete it after. (A repo-root file isn't in the `tsconfig` `include`,
+  so it may not use Bundler resolution — see the spike note.)
 - `npm run size` — `.js` closures unchanged; the `.d.ts` growth is trivial
   gzipped.
 
@@ -512,21 +544,35 @@ order:
 - **Staged scope — widen the guard only as each surface becomes clean** (so
   `npm run check` stays green at every step; scanning a still-dirty surface would
   fail the gate immediately):
-  - **Stage 1 — `src/` + root Markdown, *before* P1.** Scan root `*.md` —
-    `README.md` today, and `SECURITY.md`/`CONTRIBUTING.md` are picked up
-    automatically once P3 adds them (glob the root, don't hard-code `README`; the
-    `--others` flag below is what makes them visible *before* they're committed).
-    Both surfaces are sink-free today, so the guard is green from day one and it
-    backstops JSDoc `@example`s in `src/` the moment P1 writes them.
-  - **Stage 2 — widen to `examples/` + every `docs/**.md`, *right after* P5.3**
-    purges their 6 + 11 sinks. This *must* follow the purge, not precede it.
+  - **Stage 1 — `src/` + root Markdown, *before the main P1 conversion pass*.** It
+    lands right after the one-file `signal.ts` start (see Suggested sequence). Scan
+    root `*.md` — but
+    **with the meta-doc denylist (`POLISH_PLAN.md`, `AGENTS.md`) applied from this
+    first pass**, or this plan file self-fails the gate (it names the banned sinks
+    deliberately, 20+ times). After that exclusion, root `*.md` is `README.md`
+    today, and `SECURITY.md`/`CONTRIBUTING.md` are picked up automatically once P3
+    adds them (glob the root, don't hard-code `README`; the `--others` flag below is
+    what makes them visible *before* they're committed). Every non-excluded surface
+    is sink-free today, so the guard is green from day one and it backstops JSDoc
+    `@example`s in `src/` the moment P1 writes them.
+  - **Stage 2 — widen to `examples/` (code *and* `examples/**/*.md`) + every
+    `docs/**.md`, *right after* P5.3** purges their 6 + 11 sinks. This *must*
+    follow the purge, not precede it. **The scan must cover example READMEs:** one
+    of the 6 example sinks is in `examples/islands-basic/README.md:93`, so a glob
+    that only matches example *source* files would leave it (and silently
+    undercount); the "6" already includes it.
   - **Stage 3 — *(optional)* widen to `tests/**`, after P5.4** converts the
     fixtures (the guard can't scan unconverted fixtures).
   - **Always excluded:** build output and vendored copies — `dist/`,
     **`examples/dist/`**, **`examples/no-bundler/static-dropin/vendor/`**,
     `node_modules/`, `coverage/` — plus the guard script itself and the two
     prose-meta docs that name the patterns deliberately (`POLISH_PLAN.md`,
-    `AGENTS.md`). **Enumerate with `git ls-files --cached --others
+    `AGENTS.md`). **Two different exclusion mechanisms, don't conflate them:** the
+    gitignored artifacts fall out *for free* via `--exclude-standard` below, but
+    the guard script + `POLISH_PLAN.md` + `AGENTS.md` are **tracked**, so they
+    must be dropped by an explicit **in-script denylist** — `git ls-files` *will*
+    list them otherwise (`POLISH_PLAN.md` alone carries 20+ `innerHTML`
+    mentions, and would self-fail the gate). **Enumerate with `git ls-files --cached --others
     --exclude-standard`** — the `--others --exclude-standard` is load-bearing: bare
     `git ls-files` lists only *tracked* files, so a freshly-authored but
     un-`git add`ed `SECURITY.md`/`CONTRIBUTING.md` (P3) would slip the gate and give
@@ -556,6 +602,14 @@ order:
   an `examples` and a `docs`; optional stage 3: a `tests/*.test.ts`), confirm the
   guard fails, then revert. For stage 3 also confirm it stays silent for
   `tests/browser/helpers.ts`.
+- **Verify the *negative* too — this is the harder half.** The guard's real
+  failure mode is false positives on the docs that *teach* the danger, so before
+  wiring it into `check` assert it stays **silent** on: prose that names a sink
+  without an assignment (`…into innerHTML.` — exactly the existing
+  `docs/getting-started.md:120` comment), `` `javascript:` `` in a prose backtick,
+  and `eval` / `new Function` named but not called. These are precisely the forms
+  `SECURITY.md` (P5.2/P5.5) will contain — if any trips, tighten the context guard
+  first.
 
 ### P5.2 Trusted-Types-clean guarantee (docs; byte-free)
 
@@ -600,7 +654,11 @@ example or doc models a sink. Today that is **6 in `examples/`, 11 in `docs/`,
   `mount()` → move the markup into a declarative `<template>` (or the example's
   `index.html` for an `enhance()` demo) and clone it, or build it with
   `createElement`. Prefer shifting examples toward **enhance-first** where it
-  reads naturally — it demonstrates the library better anyway.
+  reads naturally — it demonstrates the library better anyway. **Sweep the
+  adjacent prose, not just the sink:** `docs/getting-started.md:120` is a comment
+  (`// …Do not interpolate untrusted data into innerHTML.`) sitting directly above
+  the sink at :121 — once that sink is rewritten, update or drop the comment so it
+  doesn't dangle referring to code that no longer exists.
 - **The fetch-results recipe** (`docs/recipes.md` ~277–285) is the real "blindly
   pass everything" case → replace `template.innerHTML = html` with
   `results.append(DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }))` (or
@@ -651,12 +709,21 @@ this exact shape; worse with a permissive base. The fix removes the class.)
 **The taught resolver is pervasive — sweep all of it.** The interpolated form
 appears in **12 places across 7 docs** (`islands.md` ×3, `technical-deep-dive.md`
 ×4, `recipes.md`, `api.md`, `getting-started.md`, `lifecycle-and-cleanup.md`,
-`browser-without-bundler.md`), not the two first noticed. Two taught forms:
+`browser-without-bundler.md`), not the two first noticed. **But one of the 12 is
+not a resolver:** `technical-deep-dive.md:994` is a bare illustrative
+`` import(`/assets/js/islands/${name}.js`) `` demonstrating the base-path /
+subdirectory-hosting problem — *not* a `resolve:` callback. Bolting a validation
+regex onto it would muddy a lesson unrelated to security, so **leave it as-is and
+add a one-line cross-reference to the trust note.** Real tally: **11 callbacks to
+rewrite** = 10 first-party (validate) + 1 fetch-results recipe (allowlist), with
+#12 (994) untouched. Two taught forms for the 11:
 
-- **First-party islands (the 11 SSR snippets) — validate, then interpolate.**
+- **First-party islands (10 SSR resolver snippets) — validate, then interpolate.**
   Names come from your own server markup, so interpolation is safe *if* the name
   is constrained; the validated form avoids training the raw reflex without a
-  registry (works with no bundler):
+  registry (works with no bundler). (The 11th first-party site,
+  `technical-deep-dive.md:994`, is the illustrative base-path `import()` noted
+  above — left as-is, not validated.)
 
   ```js
   resolve: (name) => {
@@ -682,7 +749,11 @@ appears in **12 places across 7 docs** (`islands.md` ×3, `technical-deep-dive.m
   };
   ```
 
-  This is exactly `examples/islands-basic/islands.ts` — reuse it verbatim.
+  This mirrors `examples/islands-basic/islands.ts` — reuse the *pattern*, but
+  **don't copy it verbatim**: that file uses a `modules` map with Vite-dev
+  relative `.ts` imports (`./islands/counter.ts`), whereas docs and `SECURITY.md`
+  want runtime `.js` paths (`/islands/counter.js`) as shown above. Structurally
+  identical, not byte-identical.
   `resolve` is typed `=> Promise<IslandModuleLike>` and the runtime does
   `'init' in moduleValue`, so it **must throw** (not return `undefined`) for an
   unknown name, or it fails TS / throws a `TypeError` at hydrate. `SECURITY.md`
@@ -691,10 +762,11 @@ appears in **12 places across 7 docs** (`islands.md` ×3, `technical-deep-dive.m
 
 - `data-props` is `JSON.parse` (no code-exec), but it is still attacker-supplied
   *data* an island's `init()` must treat as untrusted.
-- **Docs to touch:** the 12 resolver sites → validated form + a one-line trust
-  note cross-linking the allowlist; `SECURITY.md` + `docs/islands.md` carry the
-  full allowlist guidance and "strip `data-island`/`data-props` from untrusted
-  HTML before `scan()`."
+- **Docs to touch:** the **11 resolver callbacks** → validated form + a one-line
+  trust note cross-linking the allowlist (the 12th site — the illustrative
+  `technical-deep-dive.md:994` `import()` — stays as-is with only a cross-ref);
+  `SECURITY.md` + `docs/islands.md` carry the full allowlist guidance and "strip
+  `data-island`/`data-props` from untrusted HTML before `scan()`."
 - No library/runtime change — guidance for the consumer-provided `resolve`.
   Rounds out the posture: P5.1–P5.3 close the HTML-sink surface, P5.5 closes the
   island-name surface.
@@ -710,7 +782,10 @@ appears in **12 places across 7 docs** (`islands.md` ×3, `technical-deep-dive.m
   formal lint rule. (Only if you took **optional** stage 3: repeat once in a real
   `tests/*.test.ts` and confirm the helper stays silent.) `npm run check` green.
 - No bare interpolated island `resolve` remains in teaching material — each of
-  the 12 sites is the validated (regex-guarded) form or an allowlist.
+  the **11 resolver callbacks** is the validated (regex-guarded) form or an
+  allowlist. (The 12th site, the illustrative `technical-deep-dive.md:994`
+  base-path `import()`, is intentionally left interpolated with a cross-ref to the
+  trust note — it is not a resolver, so it is exempt from this check.)
 - `SECURITY.md` covers the caller-side caveats: `attr`/`prop` by category (P5.2)
   and the untrusted island-name allowlist (P5.5).
 - `npm run size` unchanged — P5 adds no runtime code.
@@ -719,14 +794,18 @@ appears in **12 places across 7 docs** (`islands.md` ×3, `technical-deep-dive.m
 
 ## Suggested sequence
 
-1. **P1 spike — do this first.** Convert just `src/core/signal.ts`'s comment to
-   `/** */` with a throwaway sentinel, `npm run build:bundler`, and confirm JSDoc
-   reaches the **exported name** (sentinel in the chunk *and* hover shows it). It is
-   the cheapest go/no-go for the plan's highest-value package — if it fails, P1
-   changes shape before you invest in anything else. Revert the sentinel after.
-2. **P5.1 stage 1** — land the source-guard over `src/` + root `*.md` (just
-   `README.md` today; `SECURITY.md`/`CONTRIBUTING.md` auto-join when P3 adds
-   them), both sink-clean now, so every later step is guarded as written.
+1. **P1 — convert `signal.ts` first (the dts→JSDoc gate is already satisfied).**
+   The go/no-go was **pre-confirmed GO** by a dry-run on 2026-06-07 (see P1's
+   "Critical checkpoint"), so there is **no spike to run**: convert
+   `src/core/signal.ts` to real Tier-B JSDoc as the first edit and confirm via the
+   chunk-grep + optional hover in P1's Final verification. (Re-run the spike
+   *recipe* only if the dts toolchain has changed since.)
+2. **P5.1 stage 1** — land the source-guard over `src/` + root `*.md`. Wire the
+   **meta-doc denylist (`POLISH_PLAN.md`, `AGENTS.md`) into this very first pass** —
+   otherwise `git ls-files … '*.md'` lists them and this plan file self-fails the
+   gate. With them excluded, root `*.md` is just `README.md` today
+   (`SECURITY.md`/`CONTRIBUTING.md` auto-join when P3 adds them), all sink-clean
+   now, so every later step is guarded as written.
 3. **Rest of P1** — convert the remaining files (every `@example` P5-clean;
    stage-1 guard backstops `src/`).
 4. **P2 + teaching-material sweep** — one docs commit: the P2 notes, **P5.2**
@@ -744,12 +823,11 @@ End every step with a green `npm run check`.
 
 ## Master checklist
 
-- [ ] P1 spike confirms JSDoc reaches the **exported name** (sentinel in chunk
-  *and* hover shows it), not just a string in `dist/*.d.ts`
-- [ ] P1 spike teardown leaves **zero residue** — `tests/jsdoc-spike-consumer.ts`,
-  any temp `tsconfig`, and the sentinel all gone; after the teardown rebuild,
-  `grep … DOMJUGGLER_JSDOC_SPIKE src dist tests` is empty and `git status` is clean
-  of spike files, so only the real `signal.ts` JSDoc remains
+- [x] P1 dts→JSDoc gate **satisfied** — pre-confirmed GO by a dry-run on
+  2026-06-07 (JSDoc reached the exported `signal` in the re-exported chunk). **No
+  spike to run, so no teardown/residue to check**; re-run the spike *recipe* only
+  if the dts toolchain changes. The real work is the conversion + Final
+  verification, tracked by the next two items.
 - [ ] P1 all public symbols documented (table above), including the
   `IslandModuleLike` decision (document it; defer the barrel-export question)
 - [ ] P1 every `@example` is P5-clean (sanctioned patterns; stage-1 guard
@@ -764,8 +842,8 @@ End every step with a green `npm run check`.
 - [ ] P5.1 source-guard (`scripts/check-no-html-sinks.mjs`) enumerated via
   `git ls-files --cached --others --exclude-standard` (skips `dist/`,
   `examples/dist/`, `coverage/`; still sees new-but-uncommitted root docs) and
-  staged so `check` stays green: stage 1 `src`+root `*.md` before the P1
-  conversions, stage 2 `examples`/`docs` after P5.3, stage 3 `tests/` optional
+  staged so `check` stays green: stage 1 `src`+root `*.md` before the main P1
+  conversion pass, stage 2 `examples`/`docs` after P5.3, stage 3 `tests/` optional
   (P5.4); full set incl. `createContextualFragment`
 - [ ] P5.2 Trusted-Types-clean note (no HTML *or* script sink) added
   (architecture / deep-dive), cross-linked from `SECURITY.md` (incl. the
@@ -775,9 +853,11 @@ End every step with a green `npm run check`.
 - [ ] P5.4 (optional) test fixtures funnel through one allowlisted
   `tests/browser/helpers.ts` (`setBody`/`setHTML`); 37 call sites converted;
   only that file guard-excluded
-- [ ] P5.5 islands: all 12 taught resolvers → validated form (first-party) or
-  allowlist (recipe + untrusted scans); `data-island`/`data-props` treated as
-  untrusted; `SECURITY.md`/`docs/islands.md` carry the allowlist guidance
+- [ ] P5.5 islands: all **11 taught resolver callbacks** → validated form
+  (first-party) or allowlist (recipe + untrusted scans); the 12th site
+  (`technical-deep-dive.md:994` illustrative base-path `import()`) left as-is with
+  a cross-ref; `data-island`/`data-props` treated as untrusted;
+  `SECURITY.md`/`docs/islands.md` carry the allowlist guidance
 - [ ] Docs-sweep for the plan's own workflow changes — `README.md` command list
   (and any `AGENTS.md` note) updated when P5.1's `check` step and P4's coverage
   scripts land
