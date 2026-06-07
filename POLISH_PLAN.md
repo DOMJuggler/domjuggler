@@ -17,6 +17,14 @@ script (P5.1's source-guard gates; P4's coverage is optional and non-gating).
 > from that review are folded in below; the one substantive correction is that
 > **only 11 of the 12 island-resolver sites are real `resolve:` callbacks** — the
 > 12th (`technical-deep-dive.md:994`) is an illustrative base-path `import()`.
+>
+> **Re-reviewed 2026-06-07** — every citation above still holds at `HEAD`. This
+> pass folds in three refinements: a [review-item key](#review-item-key) so the
+> `H*`/`L*`/`M*` codes are legible without the (uncommitted) source review; the
+> P5.4 fixture tally corrected to **31 `setBody` + 2 `replaceChildren` + 4
+> `setHTML`** (not "33 `setBody`"); and an explicit rule that any island `resolve`
+> shown in a JSDoc `@example` uses P5.5's validated/allowlist form — the guard
+> does not catch resolvers, so that one is an eyeball check.
 
 ---
 
@@ -79,6 +87,25 @@ Deferred by current direction; **do not** start these as part of this plan:
 - **Release automation** coupled to CI/publish: CHANGELOG / Changesets (M1),
   npm `--provenance` (M2), dependency bots / Renovate / Dependabot (M4).
 
+### Review-item key
+
+The 2026-06-06 review is not committed to the repo, so the `H*`/`L*`/`M*` codes
+used throughout this plan are spelled out once here:
+
+| Code | What | Lands in |
+| --- | --- | --- |
+| H1 | JSDoc on the public API | **P1** |
+| H2 | CI workflows | *out of scope* |
+| H3 | repository URL / publish metadata | *out of scope* (gates `SECURITY.md` wording) |
+| L1 | update-timing / synchronous flush | **P2.1** |
+| L2 | disposed-memo read | **P2.2** |
+| L3 | one reactive graph per page | **P2.3** |
+| L4 | non-gating coverage | **P4** |
+| M1 | CHANGELOG / Changesets | *out of scope* |
+| M2 | npm `--provenance` | *out of scope* |
+| M3 | health / community files | **P3** |
+| M4 | dependency bots (Renovate / Dependabot) | *out of scope* |
+
 ---
 
 ## Guardrails (must hold for every change in this plan)
@@ -87,7 +114,12 @@ Deferred by current direction; **do not** start these as part of this plan:
   scripts — a gating source-guard (P5.1) and an optional non-gating coverage
   report (P4). No edits to graph/owner/region logic or exports.
 - **`npm run check` stays green after each item.** It is the single gate; treat
-  red as a stop.
+  red as a stop. *Iteration loop:* `check` runs a fresh build **plus the
+  three-engine browser matrix** (minutes per run), which is overkill while
+  drafting a pure-docs item (P2, most of P5.3/P5.5). Iterate with the light,
+  Node-only loop `npm run lint && npm run typecheck` (add
+  `node scripts/check-no-html-sinks.mjs` once P5.1 has landed it), then run the
+  full `check` once to close the item.
 - **Respect `AGENTS.md`.** Keep package boundaries, the curated `exports`, and
   the reactive model untouched. Follow the docs-sweep rule when editing `.md` —
   and note it also fires on **scripts/workflows** (`AGENTS.md` § Docs and Examples
@@ -163,6 +195,13 @@ island `resolve`), never a sink. JSDoc lives in `src/`, so P5.1's stage-1 guard 
 which lands *before the main P1 conversion pass* (see Suggested sequence) —
 backstops it: an `innerHTML` in a published `@example` fails the gate.
 
+**One gap the guard does *not* close:** it bans HTML sinks / `eval`, but a bare
+interpolated island `resolve` (`` import(`/islands/${name}.js`) ``) is not a sink,
+so it slips through. `createIslandRuntime`'s `@example` is the one place P1
+introduces a resolver — author it with P5.5's validated (or allowlist) form by
+hand. It is *additional* to P5.5's 11 documented sites (which are docs-only), so
+it must be checked by eye, not the guard.
+
 **Overloaded functions** (`effect`, `enhance`, `mount`) — put the JSDoc on the
 *overload signatures*, because that is what editor hover and the `.d.ts`
 resolve to. The implementation signature can keep a brief internal `//` note.
@@ -194,65 +233,38 @@ verification** below (chunk-grep for a *real* doc phrase + an optional `dist`-ro
 hover) re-confirms preservation as a byproduct of the normal `npm run build`, so no
 separate go/no-go step is required and there is **no spike residue to clean up**.
 
-The numbered procedure below is **retained only as the re-verification recipe** —
-run it *solely* if the dts toolchain (`tsdown` / `rolldown-plugin-dts`) changes and
-you need to re-prove preservation from scratch. It verifies the **exported name**,
-not just the file, because the trap is the aliased re-export described in
-[Repo realities](#repo-realities-to-keep-in-mind): a grep that finds a sentinel
-*somewhere* in `dist/*.d.ts` does not prove the doc reaches a consumer hovering
-`signal`:
+The recipe below is **retained only for re-verification** — run it *solely* if the
+dts toolchain (`tsdown` / `rolldown-plugin-dts`) changes. It checks the **exported
+name, not just the file**, because of the aliased re-export trap in
+[Repo realities](#repo-realities-to-keep-in-mind): a sentinel found *somewhere* in
+`dist/*.d.ts` does not prove the doc reaches a consumer hovering `signal`.
 
-1. Convert `src/core/signal.ts`'s comment to `/** */` containing a unique
-   sentinel phrase (e.g. `@remarks DOMJUGGLER_JSDOC_SPIKE`).
-2. `npm run build:bundler`
-3. Sentinel present in the declaration chunk:
-   `grep -rn "DOMJUGGLER_JSDOC_SPIKE" dist/*.d.ts`.
-4. **And** the doc actually attaches to the exported symbol *as a consumer sees
-   it*. **Do not verify via `examples/*.ts`:** both `examples/tsconfig.json`
-   (`paths`) and `examples/vite.config.ts` (`alias`) map `domjuggler`/
-   `domjuggler/core` straight to `../src/…`, so hover there reads the **source**
-   JSDoc and would pass even if the dts build stripped every comment from `dist`.
-   Instead, **mandatory:** a scratch `.ts` at a path the main `tsconfig` already
-   `include`s but *outside* `examples/` — e.g. `tests/jsdoc-spike-consumer.ts`
-   (not `*.test.ts`, so Vitest ignores it; matched by the `tests/**/*.ts` include,
-   so it gets the project's `moduleResolution: Bundler`, which resolves the package
-   self-import through `exports`). A **repo-root** scratch file does *not* work —
-   `tsconfig`'s `include` is only `src`/`tests`/`bench` (+ a few configs), so a root
-   file lands in an inferred project that may not use Bundler resolution. (Or: a
-   tiny throwaway `tsconfig` with no `paths` and `moduleResolution: Bundler`.) The
-   file does `import { signal } from "domjuggler"`; confirm hover shows the
-   description, which proves it survived into `dist/*.d.ts` (throwaway — the
-   step 5 teardown removes it). Deterministic, editor-independent backstop: open the hashed
-   chunk and confirm the sentinel JSDoc sits directly on the declaration that
-   `dist/core.d.ts` re-exports as `signal`.
+1. Put a `/** */` with a unique sentinel (`@remarks DOMJUGGLER_JSDOC_SPIKE`) on
+   `signal` in `src/core/signal.ts`; `npm run build:bundler`.
+2. Confirm the sentinel is in the declaration chunk
+   (`grep -rn DOMJUGGLER_JSDOC_SPIKE dist/*.d.ts`) **and** that it sits directly on
+   the `declare function signal` the chunk re-exports as `signal` — open the chunk;
+   this is the editor-independent backstop.
+3. Consumer's-eye hover, **not via `examples/`** (its `tsconfig` `paths` / `vite`
+   `alias` map `domjuggler` → `../src`, so hover there reads source and proves
+   nothing about `dist`). Use a scratch `tests/jsdoc-spike-consumer.ts` — *not*
+   `*.test.ts` (so Vitest ignores it) but matched by the `tests/**/*.ts` include
+   (so it gets `moduleResolution: Bundler` and resolves
+   `import { signal } from "domjuggler"` through `exports`). A repo-root file does
+   *not* work — it is outside `tsconfig`'s `include`. Hover must show the
+   description.
 
-- **Both pass →** continue with the rest of the files.
-- **Sentinel present but hover empty →** the doc is being dropped at the alias
-  hop; treat as not-preserved and investigate before proceeding.
-- **Stripped entirely →** stop and investigate tsdown's `dts` pipeline
-  (rolldown-plugin-dts comment handling / any comment-stripping option in
-  `tsdown.config.ts`) before converting anything else. Resolve preservation
-  first; the whole item depends on it.
+Outcomes: **both pass →** proceed. **Sentinel present but hover empty →** dropped
+at the alias hop; investigate before continuing. **Stripped entirely →** stop and
+inspect the `tsdown` / `rolldown-plugin-dts` comment handling — the whole item
+depends on preservation.
 
-5. **Teardown — the spike must leave zero residue.** It is pure scaffolding; only
-   the *decision* it produces is kept. Undo all of it, in order:
-   - **Scratch consumer** — delete `tests/jsdoc-spike-consumer.ts` (or, if you took
-     the throwaway-`tsconfig` route instead, delete that temp `tsconfig` too).
-   - **Sentinel** — remove `@remarks DOMJUGGLER_JSDOC_SPIKE` from
-     `src/core/signal.ts`. On **pass**, restore `signal`'s real Tier-B JSDoc. On
-     **fail**, revert `signal.ts` to its `//` comment and **pause the P1 pass** —
-     preservation is the prerequisite — until the dts pipeline is fixed.
-   - **`dist/`** — it still holds the sentinel from the spike build and stays stale
-     until rebuilt; it's gitignored output, so don't hand-edit it. **Rerun
-     `npm run build:bundler`** now that the sentinel is gone from `src`, to
-     regenerate a clean `dist` (otherwise the `dist` grep below still finds the
-     spike's stale sentinel and the guard fails).
-   - **Guard — run it *after* that rebuild** (catches *all* residue, not just the
-     sentinel): `grep -rn "DOMJUGGLER_JSDOC_SPIKE" src dist tests` returns nothing,
-     **and** `git status` shows no `tests/jsdoc-spike-consumer.ts` or stray temp
-     `tsconfig` — so the only remaining change is the intended `signal.ts` JSDoc.
-     Final verification (below) then checks for a *real* doc phrase, not the
-     sentinel.
+4. **Teardown (zero residue):** delete `tests/jsdoc-spike-consumer.ts`; remove the
+   sentinel from `src/core/signal.ts` (on pass, replace it with the real Tier-B
+   JSDoc; on fail, revert to `//` and **pause P1** until the pipeline is fixed);
+   **rerun `npm run build:bundler`** so `dist` no longer carries the stale sentinel;
+   then confirm `grep -rn DOMJUGGLER_JSDOC_SPIKE src dist tests` is empty and
+   `git status` shows no scratch file left behind.
 
 Standalone reuse is free: `dist/index.d.ts` is what the `./standalone` subpath's
 types map to, so JSDoc flows there automatically. `check:standalone` only
@@ -674,14 +686,18 @@ example or doc models a sink. Today that is **6 in `examples/`, 11 in `docs/`,
 **Optional tidy-up — not core.** Tests are neither a teaching surface nor an XSS
 vector, so this buys repo *consistency* ("no HTML-string fixtures except one
 helper"), not safety. Do it only if you want that invariant. Confirmed safe: the
-37 usages are all plain writes (33 on `document.body`, 4 on a local element, 1
-multi-line template; **0 reads/asserts**), so a wrapper doing the identical
-assignment is behavior-preserving.
+37 usages are all plain writes — **33 on `document.body`** (of which 2 are
+empty-string clears and 1 is a multi-line template) **plus 4 on a local element**;
+**0 reads/asserts** — so a wrapper doing the identical assignment is
+behavior-preserving. The conversion splits as **31 `setBody` + 2 `replaceChildren`
++ 4 `setHTML` = 37**.
 
-- **Helper:** a new `tests/browser/helpers.ts` exporting `setBody(html)` (the 33
-  `document.body` fixtures) and `setHTML(el, html)` (the 4 element fixtures) —
-  thin wrappers that assign `innerHTML` from trusted, test-authored static
-  markup. This is the **only** file the guard allowlists.
+- **Helper:** a new `tests/browser/helpers.ts` exporting `setBody(html)` (the 31
+  non-empty `document.body` fixtures) and `setHTML(el, html)` (the 4 element
+  fixtures) — thin wrappers that assign `innerHTML` from trusted, test-authored
+  static markup. This is the **only** file the guard allowlists. (The 2
+  empty-string clears use `replaceChildren()`, no helper — see the conversion
+  rules below.)
 - **Convert the 37 call sites** (all in `tests/browser/*.test.ts`; unit tests
   have none): `document.body.innerHTML = "<x>"` → `setBody("<x>")`;
   `el.innerHTML = "<x>"` → `setHTML(el, "<x>")`;
@@ -698,8 +714,9 @@ assignment is behavior-preserving.
 ### P5.5 Islands: treat island names and props as untrusted
 
 The island runtime turns a DOM attribute into a dynamic `import()`:
-[`getName`](src/islands/runtime.ts#L69) reads `data-island` and
-[`hydrate`](src/islands/runtime.ts#L192) hands it to `resolve(name, element)`.
+[`getName`](src/islands/runtime.ts#L66) reads `data-island` and
+[`hydrate`](src/islands/runtime.ts#L165) hands it to `resolve(name, element)`
+([the `options.resolve(name, element)` call is at :192](src/islands/runtime.ts#L192)).
 The documented `resolve` interpolates the name into a module path
 (`` import(`/islands/${name}.js`) ``), so an attacker-controlled `data-island`
 value selects which module loads — and `scan()`ing third-party HTML reaches it
@@ -783,9 +800,12 @@ rewrite** = 10 first-party (validate) + 1 fetch-results recipe (allowlist), with
   `tests/*.test.ts` and confirm the helper stays silent.) `npm run check` green.
 - No bare interpolated island `resolve` remains in teaching material — each of
   the **11 resolver callbacks** is the validated (regex-guarded) form or an
-  allowlist. (The 12th site, the illustrative `technical-deep-dive.md:994`
-  base-path `import()`, is intentionally left interpolated with a cross-ref to the
-  trust note — it is not a resolver, so it is exempt from this check.)
+  allowlist, **and** any `resolve` shown in a P1 JSDoc `@example` (e.g.
+  `createIslandRuntime`'s) uses the same validated/allowlist form. The guard does
+  not flag resolvers, so this is an eyeball check, not a gated one. (The 12th site,
+  the illustrative `technical-deep-dive.md:994` base-path `import()`, is
+  intentionally left interpolated with a cross-ref to the trust note — it is not a
+  resolver, so it is exempt from this check.)
 - `SECURITY.md` covers the caller-side caveats: `attr`/`prop` by category (P5.2)
   and the untrusted island-name allowlist (P5.5).
 - `npm run size` unchanged — P5 adds no runtime code.
