@@ -25,6 +25,17 @@ script (P5.1's source-guard gates; P4's coverage is optional and non-gating).
 > `setHTML`** (not "33 `setBody`"); and an explicit rule that any island `resolve`
 > shown in a JSDoc `@example` uses P5.5's validated/allowlist form — the guard
 > does not catch resolvers, so that one is an eyeball check.
+>
+> **Re-verified 2026-06-10 at `HEAD`** — every count, line citation, and config
+> fact above confirmed again. Fixes folded in from that pass: P5.1's scope is
+> now a shrinking **exclude-list** (stage 1 covers everything except
+> `docs/`/`examples/`/`tests/`, closing the permanent `bench/`+`scripts/` blind
+> spot — both verified sink-free); P5.2 names the Trusted-Types enforcement
+> point inside `attr`/`prop`; P5.3 also fixes the fetch recipe's pre-existing
+> undeclared `results`; P2.1's cite corrected (`flushEffects`' re-entry guard is
+> *not* the same condition); the `](javascript:` Markdown-link form added to the
+> guard patterns; the `AGENTS.md` denylist rationale made accurate (currently
+> sink-free; excluded preemptively).
 
 ---
 
@@ -44,7 +55,8 @@ script (P5.1's source-guard gates; P4's coverage is optional and non-gating).
   - **P4 (optional)** — non-gating coverage report; label scope (unit-only vs
     merged) so DOM/islands aren't misread.
   - **P5** — innerHTML / XSS posture: a source-guard banning HTML-string sinks
-    in `src`/`examples`/`docs`/root `*.md` (tests optional via P5.4), a
+    repo-wide via a shrinking exclude-list (`docs`/`examples` join after their
+    purge; tests optional via P5.4), a
     Trusted-Types-clean guarantee, and purging every sink from teaching material
     (examples/docs use `enhance`/`<template>`/`createElement`; dynamic HTML →
     `DOMPurify.sanitize`), plus `SECURITY.md` caveats for `attr`/`prop` sinks and
@@ -55,7 +67,8 @@ script (P5.1's source-guard gates; P4's coverage is optional and non-gating).
   `--project unit`); `.d.ts` is multi-chunk + aliased, so verify the *exported
   name*, not just a grep hit.
 - **Order:** **P1 `signal.ts` first** (JSDoc-survival gate pre-confirmed — no
-  spike) → P5.1 stage 1 (`src`+root `*.md`, meta-doc denylist wired in) → rest of
+  spike) → P5.1 stage 1 (everything except `docs`/`examples`/`tests`, meta-doc
+  denylist wired in) → rest of
   P1 → P2 sweep (+P5.2/P5.3/P5.5) then P5.1 stage 2 (`examples`/`docs`) → P3 →
   *(optional)* P5.4 + P5.1 stage 3, P4.
 
@@ -70,8 +83,9 @@ In scope:
   disposed-memo read (L2), one reactive graph per page (L3)
 - **P3 — Health files**: `CONTRIBUTING.md`, `SECURITY.md`, `.editorconfig` (M3)
 - **P4 — Optional, lowest priority**: a non-gating coverage report (L4)
-- **P5 — innerHTML / XSS posture**: a source-guard banning HTML-string sinks in
-  `src`/`examples`/`docs`/root `*.md` (tests optional via P5.4), a
+- **P5 — innerHTML / XSS posture**: a source-guard banning HTML-string sinks
+  repo-wide via a shrinking exclude-list (`docs`/`examples` join after their
+  purge; tests optional via P5.4), a
   Trusted-Types-clean guarantee, purging every sink from teaching material
   (sanctioned patterns only; dynamic HTML via `DOMPurify.sanitize`), and
   `SECURITY.md` caveats for `attr`/`prop` sinks and untrusted island names
@@ -233,38 +247,30 @@ verification** below (chunk-grep for a *real* doc phrase + an optional `dist`-ro
 hover) re-confirms preservation as a byproduct of the normal `npm run build`, so no
 separate go/no-go step is required and there is **no spike residue to clean up**.
 
-The recipe below is **retained only for re-verification** — run it *solely* if the
-dts toolchain (`tsdown` / `rolldown-plugin-dts`) changes. It checks the **exported
-name, not just the file**, because of the aliased re-export trap in
-[Repo realities](#repo-realities-to-keep-in-mind): a sentinel found *somewhere* in
-`dist/*.d.ts` does not prove the doc reaches a consumer hovering `signal`.
+The recipe below is **retained only for re-verification** — run it *solely* if
+the dts toolchain (`tsdown` / `rolldown-plugin-dts`) changes. It checks the
+**exported name, not just the file** (the alias-hop trap in
+[Repo realities](#repo-realities-to-keep-in-mind)):
 
 1. Put a `/** */` with a unique sentinel (`@remarks DOMJUGGLER_JSDOC_SPIKE`) on
-   `signal` in `src/core/signal.ts`; `npm run build:bundler`.
-2. Confirm the sentinel is in the declaration chunk
-   (`grep -rn DOMJUGGLER_JSDOC_SPIKE dist/*.d.ts`) **and** that it sits directly on
-   the `declare function signal` the chunk re-exports as `signal` — open the chunk;
-   this is the editor-independent backstop.
-3. Consumer's-eye hover, **not via `examples/`** (its `tsconfig` `paths` / `vite`
-   `alias` map `domjuggler` → `../src`, so hover there reads source and proves
-   nothing about `dist`). Use a scratch `tests/jsdoc-spike-consumer.ts` — *not*
-   `*.test.ts` (so Vitest ignores it) but matched by the `tests/**/*.ts` include
-   (so it gets `moduleResolution: Bundler` and resolves
-   `import { signal } from "domjuggler"` through `exports`). A repo-root file does
-   *not* work — it is outside `tsconfig`'s `include`. Hover must show the
-   description.
-
-Outcomes: **both pass →** proceed. **Sentinel present but hover empty →** dropped
-at the alias hop; investigate before continuing. **Stripped entirely →** stop and
-inspect the `tsdown` / `rolldown-plugin-dts` comment handling — the whole item
-depends on preservation.
-
-4. **Teardown (zero residue):** delete `tests/jsdoc-spike-consumer.ts`; remove the
-   sentinel from `src/core/signal.ts` (on pass, replace it with the real Tier-B
-   JSDoc; on fail, revert to `//` and **pause P1** until the pipeline is fixed);
-   **rerun `npm run build:bundler`** so `dist` no longer carries the stale sentinel;
-   then confirm `grep -rn DOMJUGGLER_JSDOC_SPIKE src dist tests` is empty and
-   `git status` shows no scratch file left behind.
+   `signal`; `npm run build:bundler`; confirm the sentinel sits directly on the
+   `declare function signal` that `dist/core.d.ts` re-exports — open the chunk
+   (the editor-independent backstop; a `dist`-wide grep hit alone proves
+   nothing).
+2. Consumer's-eye hover via a scratch `tests/jsdoc-spike-consumer.ts` importing
+   `{ signal } from "domjuggler"` — *not* `*.test.ts` (so Vitest ignores it),
+   *not* under `examples/` (its `tsconfig` `paths` / `vite` `alias` map
+   `domjuggler` → `../src`, so hover there reads source and proves nothing about
+   `dist`), *not* at the repo root (outside `tsconfig`'s `include`, so no
+   `moduleResolution: Bundler`). The `tests/**/*.ts` include is what makes the
+   scratch file resolve through `exports`.
+3. Sentinel stripped entirely, or present in the chunk but absent from hover
+   (dropped at the alias hop) → stop and fix the pipeline before continuing P1.
+4. **Teardown (zero residue):** delete the scratch file; replace the sentinel
+   with the real Tier-B JSDoc (on fail: revert to `//` and **pause P1**);
+   **rerun `npm run build:bundler`** so `dist` drops the stale sentinel; confirm
+   `grep -rn DOMJUGGLER_JSDOC_SPIKE src dist tests` is empty and `git status`
+   shows no scratch file left behind.
 
 Standalone reuse is free: `dist/index.d.ts` is what the `./standalone` subpath's
 types map to, so JSDoc flows there automatically. `check:standalone` only
@@ -357,11 +363,14 @@ Present tense throughout.
   `batch()`, plus one bullet in `docs/technical-deep-dive.md` §7 (Sharp Edges).
 - **Content:** outside `batch()`, each signal write flushes its dependent
   effects synchronously before the next statement runs; writes made *inside* an
-  effect are queued and deduplicated; wrap multi-write event handlers in
-  `batch()` to coalesce. This differs from frameworks that auto-batch event
+  effect (or any running computation — memos defer identically via
+  `executionDepth`) are queued and deduplicated; wrap multi-write event handlers
+  in `batch()` to coalesce. This differs from frameworks that auto-batch event
   handlers.
-- **Cite:** the `flushIfNeeded` guard (`batchDepth === 0 && executionDepth === 0`)
-  in `src/internal/graph.ts`.
+- **Cite:** the `flushIfNeeded` guard (`batchDepth === 0 && executionDepth === 0
+  && !flushing`) in `src/internal/graph.ts`. (`flushEffects` guards re-entry
+  differently — `flushing` / `batchDepth > 0` / empty queue, **no**
+  `executionDepth` — so don't describe the two as the same condition.)
 
 ### P2.2 Disposed-memo read (L2)
 
@@ -530,8 +539,7 @@ order:
    `<template>` (`scope.replaceChildren(tpl.content.cloneNode(true))`) or build
    nodes with `document.createElement`, then bind with `text`/`attr`/`when`/…
 3. **Genuinely dynamic external HTML (last resort)** — sanitize first:
-   `DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true })` (or the native
-   *sanitizing* `Element.setHTML(html)` where supported), then insert. Never the
+   `DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true })`, then insert. Never the
    raw sinks above. The sanitizer is a *consumer* dependency shown in the
    example — it is **not** added to the package.
 
@@ -549,37 +557,48 @@ order:
   exclusions below) — a genuinely new capability, not a copy-paste base. The
   bare-token patterns need a context guard so docs can still *name* the danger:
   `javascript:` is flagged only in a string-literal/URL position (preceded by a
-  `'`/`"` quote, as in `href="javascript:…"`), never a prose backtick mention
+  `'`/`"` quote, as in `href="javascript:…"`) or a Markdown link target
+  (`](javascript:`), never a prose backtick mention
   (`` `javascript:` ``) — so `SECURITY.md` can warn about `javascript:` URLs
   without tripping its own guard. Same idea for `eval`/`new Function`: match the
-  call form, not the bare word.
-- **Staged scope — widen the guard only as each surface becomes clean** (so
-  `npm run check` stays green at every step; scanning a still-dirty surface would
-  fail the gate immediately):
-  - **Stage 1 — `src/` + root Markdown, *before the main P1 conversion pass*.** It
-    lands right after the one-file `signal.ts` start (see Suggested sequence). Scan
-    root `*.md` — but
-    **with the meta-doc denylist (`POLISH_PLAN.md`, `AGENTS.md`) applied from this
-    first pass**, or this plan file self-fails the gate (it names the banned sinks
-    deliberately, 20+ times). After that exclusion, root `*.md` is `README.md`
-    today, and `SECURITY.md`/`CONTRIBUTING.md` are picked up automatically once P3
-    adds them (glob the root, don't hard-code `README`; the `--others` flag below is
-    what makes them visible *before* they're committed). Every non-excluded surface
-    is sink-free today, so the guard is green from day one and it backstops JSDoc
+  call form with a word boundary (`\beval\(`, so `retrieval(` is not a hit), not
+  the bare word.
+- **Staged scope — a shrinking exclude-list, narrowed only as each surface
+  becomes clean** (so `npm run check` stays green at every step; scanning a
+  still-dirty surface would fail the gate immediately). Express the stages as
+  *path exceptions over everything enumerated*, not as an include-list — an
+  include-list permanently misses the surfaces nobody thought to add:
+  - **Stage 1 — everything except `docs/`, `examples/`, and `tests/`, *before
+    the main P1 conversion pass*.** It lands right after the one-file
+    `signal.ts` start (see Suggested sequence). This covers `src/` and root
+    `*.md` — and also `bench/`, `scripts/`, `.husky/`, `.vscode/`, and the root
+    configs, which an include-list would never reach (all verified sink-free on
+    2026-06-10, so stage 1 is green from day one). Apply **the meta-doc denylist
+    (`POLISH_PLAN.md`, `AGENTS.md`) from this first pass**, or this plan file
+    self-fails the gate (it names the banned sinks deliberately, 20+ times).
+    New root files need no special casing: `SECURITY.md`/`CONTRIBUTING.md` are
+    picked up automatically once P3 adds them (the `--others` flag below is what
+    makes them visible *before* they're committed). The guard backstops JSDoc
     `@example`s in `src/` the moment P1 writes them.
-  - **Stage 2 — widen to `examples/` (code *and* `examples/**/*.md`) + every
-    `docs/**.md`, *right after* P5.3** purges their 6 + 11 sinks. This *must*
-    follow the purge, not precede it. **The scan must cover example READMEs:** one
-    of the 6 example sinks is in `examples/islands-basic/README.md:93`, so a glob
-    that only matches example *source* files would leave it (and silently
-    undercount); the "6" already includes it.
-  - **Stage 3 — *(optional)* widen to `tests/**`, after P5.4** converts the
-    fixtures (the guard can't scan unconverted fixtures).
+  - **Stage 2 — drop the `examples/` + `docs/` exception (every file type:
+    code, `.html`, *and* `examples/**/*.md` / `docs/**.md`), *right after*
+    P5.3** purges their 6 + 11 sinks. This *must* follow the purge, not precede
+    it. **The scan must cover example READMEs:** one of the 6 example sinks is
+    in `examples/islands-basic/README.md:93`, so a scope that only matched
+    example *source* files would leave it (and silently undercount); the "6"
+    already includes it.
+  - **Stage 3 — *(optional)* drop the `tests/**` exception, after P5.4**
+    converts the fixtures (the guard can't scan unconverted fixtures). After
+    stage 3 the scope is simply *everything enumerated minus the denylist* — no
+    path carve-outs left.
   - **Always excluded:** build output and vendored copies — `dist/`,
     **`examples/dist/`**, **`examples/no-bundler/static-dropin/vendor/`**,
-    `node_modules/`, `coverage/` — plus the guard script itself and the two
-    prose-meta docs that name the patterns deliberately (`POLISH_PLAN.md`,
-    `AGENTS.md`). **Two different exclusion mechanisms, don't conflate them:** the
+    `node_modules/`, `coverage/` — plus the guard script itself and two
+    prose-meta docs: `POLISH_PLAN.md` (genuinely needs it — it shows the banned
+    assignment forms verbatim, e.g. `template.innerHTML = html`) and `AGENTS.md`
+    (**currently sink-free** — verified 2026-06-10 — so its exclusion is
+    preemptive: the docs-sweep may add gate documentation there that shows the
+    banned forms). **Two different exclusion mechanisms, don't conflate them:** the
     gitignored artifacts fall out *for free* via `--exclude-standard` below, but
     the guard script + `POLISH_PLAN.md` + `AGENTS.md` are **tracked**, so they
     must be dropped by an explicit **in-script denylist** — `git ls-files` *will*
@@ -599,7 +618,10 @@ order:
     copy. The guard is a node script,
     so it uses lookahead to match the *assignment* form precisely (`.innerHTML =`,
     not the `===` of an assertion), so the eventual test scan never trips on
-    assertions.
+    assertions. One hygiene fix to land with stage 1: add `.claude/` to
+    `.gitignore` — it is currently untracked *and* unignored, so `--others`
+    would feed any future local agent-settings files there into the scan;
+    ignoring it keeps them out of both git and the guard.
 - **Limits (state honestly):** it is static text-matching, so it catches literal
   sink tokens but **not** dynamic sink access — `prop(el, "innerHTML", x)`,
   `el[name] = x`, or an aliased reference all slip through. It blocks the obvious
@@ -609,11 +631,11 @@ order:
 - **Note:** this is a *gating* repo-health check (distinct from P4's optional
   non-gating coverage) — the Guardrails wording was updated so the two scripts
   are not conflated.
-- **Verify (per stage):** green now (`src` + root `*.md` clean). At each stage, drop a
-  banned form into a file *that stage already covers* (stage 1: a `src`; stage 2:
-  an `examples` and a `docs`; optional stage 3: a `tests/*.test.ts`), confirm the
-  guard fails, then revert. For stage 3 also confirm it stays silent for
-  `tests/browser/helpers.ts`.
+- **Verify (per stage):** green now (every stage-1 surface is clean). At each
+  stage, drop a banned form into a file *that stage already covers* (stage 1: a
+  `src` file and a `bench`/`scripts` file; stage 2: an `examples` and a `docs`;
+  optional stage 3: a `tests/*.test.ts`), confirm the guard fails, then revert.
+  For stage 3 also confirm it stays silent for `tests/browser/helpers.ts`.
 - **Verify the *negative* too — this is the harder half.** The guard's real
   failure mode is false positives on the docs that *teach* the danger, so before
   wiring it into `check` assert it stays **silent** on: prose that names a sink
@@ -645,7 +667,13 @@ order:
   iframe/document HTML sinks (`srcdoc`), script-loading/text sinks
   (`<script>.src`/`.text`), and parser / string→DOM sinks. Binding untrusted
   values to any of these is the *caller's* XSS surface — point at
-  validating/sanitizing URLs and never binding untrusted `on*`. Phrase every
+  validating/sanitizing URLs and never binding untrusted `on*`. Name the
+  enforcement point too: under TT enforcement those misuses throw *from inside*
+  domjuggler's binding write (`prop`'s `node[name] =` / `attr`'s
+  `setAttribute`), because the library is the conduit for the caller's string —
+  that is the policy working (the footgun fails closed for TT-covered sinks),
+  not a domjuggler bug; saying so explicitly preempts "Trusted Types broke
+  domjuggler" reports. Phrase every
   warning by *naming* the API in prose — never show the assignment form — so the
   docs stay guard-clean.
 - **Where:** a short "Trusted Types / no HTML sinks" note in
@@ -673,8 +701,11 @@ example or doc models a sink. Today that is **6 in `examples/`, 11 in `docs/`,
   doesn't dangle referring to code that no longer exists.
 - **The fetch-results recipe** (`docs/recipes.md` ~277–285) is the real "blindly
   pass everything" case → replace `template.innerHTML = html` with
-  `results.append(DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }))` (or
-  native sanitizing `Element.setHTML`), then `runtime.scan(results)`. Because it
+  `results.append(DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }))` (drop
+  the now-unused `template` line), then `runtime.scan(results)`. While in there,
+  fix the snippet's pre-existing bug: `results` is used (`results.append(…)`,
+  `runtime.scan(results)`) but never declared — add a
+  `const results = document.querySelector(…)` line. Because it
   scans HTML it did not author, this recipe **must** use an allowlist `resolve`
   (P5.5), not interpolation — sanitizing does *not* strip `data-island`/
   `data-props` (DOMPurify keeps `data-*`), so an injected `data-island="../evil"`
@@ -820,12 +851,13 @@ rewrite** = 10 first-party (validate) + 1 fetch-results recipe (allowlist), with
    `src/core/signal.ts` to real Tier-B JSDoc as the first edit and confirm via the
    chunk-grep + optional hover in P1's Final verification. (Re-run the spike
    *recipe* only if the dts toolchain has changed since.)
-2. **P5.1 stage 1** — land the source-guard over `src/` + root `*.md`. Wire the
-   **meta-doc denylist (`POLISH_PLAN.md`, `AGENTS.md`) into this very first pass** —
-   otherwise `git ls-files … '*.md'` lists them and this plan file self-fails the
-   gate. With them excluded, root `*.md` is just `README.md` today
-   (`SECURITY.md`/`CONTRIBUTING.md` auto-join when P3 adds them), all sink-clean
-   now, so every later step is guarded as written.
+2. **P5.1 stage 1** — land the source-guard over everything except `docs/`,
+   `examples/`, and `tests/` (so: `src/`, root `*.md`, `bench/`, `scripts/`,
+   configs — all sink-free today). Wire the **meta-doc denylist
+   (`POLISH_PLAN.md`, `AGENTS.md`) into this very first pass** — otherwise
+   `git ls-files` lists them and this plan file self-fails the gate
+   (`SECURITY.md`/`CONTRIBUTING.md` auto-join when P3 adds them). Add `.claude/`
+   to `.gitignore` in the same change. Every later step is guarded as written.
 3. **Rest of P1** — convert the remaining files (every `@example` P5-clean;
    stage-1 guard backstops `src/`).
 4. **P2 + teaching-material sweep** — one docs commit: the P2 notes, **P5.2**
@@ -862,9 +894,12 @@ End every step with a green `npm run check`.
 - [ ] P5.1 source-guard (`scripts/check-no-html-sinks.mjs`) enumerated via
   `git ls-files --cached --others --exclude-standard` (skips `dist/`,
   `examples/dist/`, `coverage/`; still sees new-but-uncommitted root docs) and
-  staged so `check` stays green: stage 1 `src`+root `*.md` before the main P1
-  conversion pass, stage 2 `examples`/`docs` after P5.3, stage 3 `tests/` optional
-  (P5.4); full set incl. `createContextualFragment`
+  staged as a shrinking exclude-list so `check` stays green: stage 1 everything
+  except `docs/`/`examples/`/`tests/` (covers `bench/`, `scripts/`, configs)
+  before the main P1 conversion pass, stage 2 drops `examples`/`docs` after
+  P5.3, stage 3 drops `tests/` optionally (P5.4); end state = everything minus
+  the denylist; full set incl. `createContextualFragment`; `.claude/` gitignored
+  alongside stage 1
 - [ ] P5.2 Trusted-Types-clean note (no HTML *or* script sink) added
   (architecture / deep-dive), cross-linked from `SECURITY.md` (incl. the
   `attr`/`prop` caller-caveat) and getting-started's innerHTML warning
