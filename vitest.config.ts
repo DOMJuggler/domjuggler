@@ -45,6 +45,16 @@ const browsers = requestedBrowsers as BrowserName[];
 
 const config: ReturnType<typeof defineConfig> = defineConfig({
   test: {
+    // Optional coverage, never gating (the size/bench philosophy): measures
+    // src/** only, no thresholds. `npm run test:coverage` runs unit + browser
+    // on Chromium — the whole-src number; `npm run test:coverage:unit` is the
+    // fast Node-only view and under-reports by design (most of src/dom and
+    // src/islands is exercised by the browser project).
+    coverage: {
+      include: ['src/**'],
+      provider: 'v8',
+      reporter: ['text', 'html'],
+    },
     projects: [
       {
         test: {

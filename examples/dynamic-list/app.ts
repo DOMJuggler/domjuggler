@@ -63,23 +63,26 @@ if (app) {
         const [done, setDone] = signal(false);
 
         const item = document.createElement('li');
-        item.innerHTML =
-          '<label><input type="checkbox" /> <span></span></label> <button type="button" aria-label="Remove">×</button>';
+        const label = document.createElement('label');
+        const checkbox = document.createElement('input');
+        const labelText = document.createElement('span');
+        const remove = document.createElement('button');
 
-        const checkbox = item.querySelector<HTMLInputElement>('input');
-        const labelText = item.querySelector('span');
-        const remove = item.querySelector('button');
+        checkbox.type = 'checkbox';
+        label.append(checkbox, ' ', labelText);
+        remove.type = 'button';
+        remove.setAttribute('aria-label', 'Remove');
+        remove.textContent = '×';
+        item.append(label, ' ', remove);
 
-        if (checkbox && labelText && remove) {
-          text(labelText, todo.label);
-          classList(item, () => ({ done: done() }));
-          on(checkbox, 'change', () => setDone(checkbox.checked));
-          on(remove, 'click', () =>
-            setTodos((current) =>
-              current.filter((entry) => entry.id !== todo.id),
-            ),
-          );
-        }
+        text(labelText, todo.label);
+        classList(item, () => ({ done: done() }));
+        on(checkbox, 'change', () => setDone(checkbox.checked));
+        on(remove, 'click', () =>
+          setTodos((current) =>
+            current.filter((entry) => entry.id !== todo.id),
+          ),
+        );
 
         // Runs when this row is removed (or the whole list disposes).
         onCleanup(() => {

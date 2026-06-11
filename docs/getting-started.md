@@ -117,15 +117,13 @@ if (root) {
   const [count, setCount] = signal(0);
 
   const cleanup = mount(root, (scope) => {
-    // Static markup only. Do not interpolate untrusted data into innerHTML.
-    scope.innerHTML = `<button type="button">Count: <span></span></button>`;
+    // mount() owns the container, so build its contents with real nodes.
+    const button = document.createElement("button");
+    const label = document.createElement("span");
 
-    const button = scope.querySelector("button");
-    const label = scope.querySelector("span");
-
-    if (!button || !label) {
-      return;
-    }
+    button.type = "button";
+    button.append("Count: ", label);
+    scope.append(button);
 
     text(label, count);
     on(button, "click", () => setCount((value) => value + 1));
@@ -138,6 +136,11 @@ if (root) {
 
 `mount()` clears existing children before setup. Cleanup stops reactive work and
 listeners, but it does not restore the previous DOM.
+
+Build owned DOM with `document.createElement` or by cloning a `<template>` —
+domjuggler has no HTML-string rendering path, and keeping markup out of strings
+is what lets a page run it under a strict CSP (see
+[Trusted Types and HTML Sinks](./architecture.md#trusted-types-and-html-sinks)).
 
 ## Add Common Bindings
 
@@ -185,11 +188,22 @@ Runtime bootstrap:
 import { createIslandRuntime } from "domjuggler/islands";
 
 const runtime = createIslandRuntime({
-  resolve: (name) => import(`/islands/${name}.js`),
+  resolve: (name) => {
+    // data-island is markup input — validate it before it becomes an import.
+    if (!/^[a-z0-9-]+$/.test(name)) {
+      throw new Error(`Invalid island name: ${name}`);
+    }
+    return import(`/islands/${name}.js`);
+  },
 });
 
 const cleanup = runtime.start(document);
 ```
+
+The name check matters because `resolve` turns a DOM attribute into a module
+import. For islands inside HTML you did not author, use an allowlist instead —
+see
+[Treat island names and props as untrusted](./islands.md#treat-island-names-and-props-as-untrusted).
 
 Island module:
 
@@ -202,15 +216,13 @@ export function init(element, props) {
 
   // element is the island's own element, handed to init() by the runtime.
   return mount(element, (scope) => {
-    // scope is that same element, scoped for querying its children.
-    scope.innerHTML = `<button type="button">Count: <span></span></button>`;
+    // scope is that same element; mount() has cleared the placeholder.
+    const button = document.createElement("button");
+    const label = document.createElement("span"); // the count readout
 
-    const button = scope.querySelector("button"); // <button>
-    const label = scope.querySelector("span"); // <span>, the count readout
-
-    if (!button || !label) {
-      return;
-    }
+    button.type = "button";
+    button.append("Count: ", label);
+    scope.append(button);
 
     text(label, count);
     on(button, "click", () => setCount((value) => value + 1));
@@ -221,7 +233,7 @@ export function init(element, props) {
 In every example above, `count`/`setCount` come from `signal()` — they are
 reactive state, not DOM nodes. The nodes are `root` / `element` — the container
 you pass in, such as the element matched by `#app` — and whatever you select
-from `scope` inside the callback.
+from `scope` (when enhancing) or create inside the callback (when mounting).
 
 Read next:
 

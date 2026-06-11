@@ -74,8 +74,11 @@ Use `mount()` when JavaScript owns the container contents.
 ```js
 // root is the container you pass in; mount() clears it, then you fill it.
 const cleanup = mount(root, (scope) => {
-  scope.innerHTML = `<button type="button">Save</button>`;
-  on(scope.querySelector("button"), "click", save); // <button> selected from scope
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Save";
+  scope.append(button);
+  on(button, "click", save);
 });
 ```
 

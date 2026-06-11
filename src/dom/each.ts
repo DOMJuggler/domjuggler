@@ -30,15 +30,35 @@ type CreateRow<Item, Key> = (
   reference: Node | null,
 ) => Row<Item, Key>;
 
-// Anchored keyed list region. Renders one scope per item of `list` (static or
-// reactive) between paired comment anchors, then reconciles on every change:
-// rows whose key persists keep their DOM (moved if needed), new keys mount, and
-// removed keys dispose. Identity comes from `key`, so each row is rendered once
-// and survives reorders; per-item reactivity should come from signals the
-// render closes over rather than re-running render.
-//
-// `render` may return a Node, a DocumentFragment, a readonly array of nodes, or
-// nothing. Returns a cleanup that disposes every row and removes the anchors.
+/**
+ * Anchored keyed list region. Renders one scope per item of `list` (static or
+ * reactive) between paired comment anchors, then reconciles on every change:
+ * rows whose key persists keep their DOM (moved if needed), new keys mount,
+ * and removed keys dispose. Identity comes from `key`, so each row is
+ * rendered once and survives reorders; per-item reactivity should come from
+ * signals the render closes over rather than re-running render.
+ *
+ * `render` may return a Node, a DocumentFragment, a readonly array of nodes,
+ * or nothing.
+ *
+ * @param parent - The node the region's comment anchors are inserted into.
+ * @param list - A static array or an accessor of items to render.
+ * @param key - Returns a stable identity for an item.
+ * @param render - Builds a row's content; runs once per key.
+ * @param options - `before` inserts the region before an existing child.
+ * @returns A cleanup that disposes every row and removes the anchors.
+ *
+ * @example
+ * ```ts
+ * const [todos, setTodos] = signal([{ id: 1, title: 'Ship' }]);
+ *
+ * each(listEl, todos, (todo) => todo.id, (todo) => {
+ *   const item = document.createElement('li');
+ *   text(item, todo.title);
+ *   return item;
+ * });
+ * ```
+ */
 export function each<Item, Key>(
   parent: Node,
   list: MaybeAccessor<readonly Item[]>,

@@ -88,14 +88,19 @@ if (app) {
       () => status() === 'loaded',
       () => {
         const card = document.createElement('div');
-        card.innerHTML =
-          '<p><strong class="name"></strong></p><p class="email"></p>';
-        const name = card.querySelector('.name');
-        const email = card.querySelector('.email');
-        if (name && email) {
-          text(name, () => user()?.name ?? '');
-          text(email, () => user()?.email ?? '');
-        }
+
+        const namePara = document.createElement('p');
+        const name = document.createElement('strong');
+        name.className = 'name';
+        namePara.append(name);
+
+        const email = document.createElement('p');
+        email.className = 'email';
+
+        card.append(namePara, email);
+
+        text(name, () => user()?.name ?? '');
+        text(email, () => user()?.email ?? '');
         return card;
       },
     );

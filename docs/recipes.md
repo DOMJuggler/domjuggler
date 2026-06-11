@@ -226,14 +226,12 @@ import { count, setCount } from "./counter-store.js";
 
 export function init(element) {
   return mount(element, (root) => {
-    root.innerHTML = `<button type="button">+1 (<span></span>)</button>`;
+    const button = document.createElement("button");
+    const label = document.createElement("span");
 
-    const button = root.querySelector("button");
-    const label = root.querySelector("span");
-
-    if (!button || !label) {
-      return;
-    }
+    button.type = "button";
+    button.append("+1 (", label, ")");
+    root.append(button);
 
     text(label, count);
     on(button, "click", () => setCount((value) => value + 1));
@@ -248,14 +246,9 @@ import { count } from "./counter-store.js";
 
 export function init(element) {
   return mount(element, (root) => {
-    root.innerHTML = `Total: <strong></strong>`;
+    const label = document.createElement("strong");
 
-    const label = root.querySelector("strong");
-
-    if (!label) {
-      return;
-    }
-
+    root.append("Total: ", label);
     text(label, count);
   });
 }
@@ -267,25 +260,48 @@ ESM module identity shares the signal. There is no separate store API.
 
 ```js
 import { createIslandRuntime } from "domjuggler/islands";
+import DOMPurify from "dompurify";
+
+const islands = {
+  counter: () => import("/islands/counter.js"),
+  "lazy-panel": () => import("/islands/lazy-panel.js"),
+};
 
 const runtime = createIslandRuntime({
-  resolve: (name) => import(`/islands/${name}.js`),
+  // Fetched HTML is untrusted, so resolve through an allowlist: no string
+  // from the page ever becomes an import path. Sanitizing alone does not
+  // cover this — DOMPurify keeps data-* attributes, so an injected
+  // data-island would survive it.
+  resolve: (name) => {
+    const load = islands[name];
+
+    if (!load) {
+      throw new Error(`Unknown island: ${name}`);
+    }
+
+    return load();
+  },
 });
 
 runtime.start(document);
 
+const results = document.querySelector("#results");
+
 async function insertResults() {
   const html = await fetch("/results").then((response) => response.text());
-  const template = document.createElement("template");
 
-  template.innerHTML = html;
-  results.append(template.content);
+  // Sanitize HTML you did not author before it touches the live DOM.
+  results.append(DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }));
 
   runtime.scan(results);
 }
 ```
 
-`scan()` accepts any `ParentNode`, so you can scan only the new subtree.
+`scan()` accepts any `ParentNode`, so you can scan only the new subtree. The
+sanitizer (here [DOMPurify](https://github.com/cure53/DOMPurify)) is your
+dependency, not domjuggler's. Treat both the fetched HTML and its island
+markers as untrusted — see
+[Treat island names and props as untrusted](./islands.md#treat-island-names-and-props-as-untrusted).
 
 ## Toggle a region with `when()`
 

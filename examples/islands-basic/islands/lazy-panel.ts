@@ -10,18 +10,16 @@ export function init(element: Element) {
   const [clicks, setClicks] = signal(0);
 
   return mount(element, (root) => {
-    root.innerHTML = `
-      <p>Loaded on scroll — fetched at <strong></strong></p>
-      <button type="button">Clicked <span></span> times</button>
-    `;
+    const info = document.createElement('p');
+    const fetchedAt = document.createElement('strong');
+    info.append('Loaded on scroll — fetched at ', fetchedAt);
 
-    const fetchedAt = root.querySelector('strong');
-    const button = root.querySelector('button');
-    const count = root.querySelector('span');
+    const button = document.createElement('button');
+    const count = document.createElement('span');
+    button.type = 'button';
+    button.append('Clicked ', count, ' times');
 
-    if (!fetchedAt || !button || !count) {
-      return;
-    }
+    root.append(info, button);
 
     fetchedAt.textContent = new Date().toLocaleTimeString();
 

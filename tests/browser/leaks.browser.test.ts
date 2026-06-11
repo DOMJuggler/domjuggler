@@ -13,6 +13,7 @@ import {
   when,
 } from '../../src/dom/index.js';
 import { createIslandRuntime } from '../../src/islands/index.js';
+import { setBody, setHTML } from './helpers.js';
 
 // Leak-focused lifecycle stress for the DOM and islands surfaces. Each test
 // repeats a create/update/dispose cycle and asserts that nothing accumulates:
@@ -64,7 +65,7 @@ function settle(): Promise<void> {
 }
 
 afterEach(() => {
-  document.body.innerHTML = '';
+  document.body.replaceChildren();
 });
 
 const CYCLES = 150;
@@ -188,7 +189,7 @@ describe('binding lifecycle leaks', () => {
 describe('mount replacement leaks', () => {
   test('repeated mount/dispose on one container stays at baseline', () => {
     const container = el('main');
-    container.innerHTML = '<p>SSR</p>';
+    setHTML(container, '<p>SSR</p>');
     const [n, setN] = signal(0);
     let cleanups = 0;
     let reads = 0;
@@ -326,7 +327,7 @@ describe('region lifecycle leaks', () => {
 
 describe('islands lifecycle leaks', () => {
   test('repeated start/destroy cycles balance init and cleanup', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
     let inits = 0;
     let cleanups = 0;
 
@@ -355,7 +356,7 @@ describe('islands lifecycle leaks', () => {
   });
 
   test('repeated load cancellation never leaks a pending hydration', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
     let inits = 0;
 
     const runtime = createIslandRuntime({
@@ -380,7 +381,7 @@ describe('islands lifecycle leaks', () => {
   });
 
   test('disposing mid-load runs the stale cleanup on every cycle', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
     let staleCleanups = 0;
 
     const rounds = 15;
@@ -419,7 +420,7 @@ describe('islands lifecycle leaks', () => {
   });
 
   test('repeated failures retry without accumulating scheduled entries', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
     let attempts = 0;
     let inits = 0;
     let fail = true;

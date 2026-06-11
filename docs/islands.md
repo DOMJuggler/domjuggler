@@ -56,14 +56,22 @@ Only `data-island` is required. If `data-client` is missing, the runtime uses
 import { createIslandRuntime } from "domjuggler/islands";
 
 const runtime = createIslandRuntime({
-  resolve: (name) => import(`/islands/${name}.js`),
+  resolve: (name) => {
+    // data-island is markup input — validate it before it becomes an import.
+    if (!/^[a-z0-9-]+$/.test(name)) {
+      throw new Error(`Invalid island name: ${name}`);
+    }
+    return import(`/islands/${name}.js`);
+  },
 });
 
 const cleanup = runtime.start(document);
 ```
 
 `resolve(name, element)` loads the island module. It can use any module loading
-strategy your host supports.
+strategy your host supports — but constrain the name first, or resolve through
+an allowlist, because it comes from page markup (see
+[Treat island names and props as untrusted](#treat-island-names-and-props-as-untrusted)).
 
 ## Island Module
 
@@ -76,15 +84,13 @@ export function init(element, props) {
   const [count, setCount] = signal(props.start ?? 0);
 
   return mount(element, (root) => {
-    // root is that same element, scoped for querying its children.
-    root.innerHTML = `<button type="button">Count: <span></span></button>`;
+    // root is that same element; mount() has cleared the placeholder.
+    const button = document.createElement("button");
+    const label = document.createElement("span"); // the count readout
 
-    const button = root.querySelector("button"); // <button>
-    const label = root.querySelector("span"); // <span>, the count readout
-
-    if (!button || !label) {
-      return;
-    }
+    button.type = "button";
+    button.append("Count: ", label);
+    root.append(button);
 
     text(label, count); // (node, signal)
     on(button, "click", () => setCount((value) => value + 1));
@@ -207,7 +213,12 @@ handler instead of becoming unhandled rejections.
 
 ```js
 const runtime = createIslandRuntime({
-  resolve: (name) => import(`/islands/${name}.js`),
+  resolve: (name) => {
+    if (!/^[a-z0-9-]+$/.test(name)) {
+      throw new Error(`Invalid island name: ${name}`);
+    }
+    return import(`/islands/${name}.js`);
+  },
   onError: (error, element, name) => {
     reportToMonitoring(error, { island: name, element });
   },
@@ -254,7 +265,12 @@ const runtime = createIslandRuntime({
     id: element.getAttribute("data-id"),
   }),
   getStrategy: () => "load",
-  resolve: (name) => import(`/widgets/${name}.js`),
+  resolve: (name) => {
+    if (!/^[a-z0-9-]+$/.test(name)) {
+      throw new Error(`Invalid island name: ${name}`);
+    }
+    return import(`/widgets/${name}.js`);
+  },
 });
 ```
 
@@ -267,6 +283,61 @@ By default, props are parsed from `data-props` as JSON.
 ```
 
 Missing or invalid JSON falls back to an empty object.
+
+## Treat Island Names and Props as Untrusted
+
+`data-island` is page-markup input that `resolve` turns into a dynamic
+`import()`: whoever controls the attribute chooses which module loads. Markup
+your own server renders sits at the same trust level as the script tags it
+renders — but the name should still never reach `import()` unconstrained. The
+validated resolver shown throughout this guide is the floor:
+
+```js
+resolve: (name) => {
+  if (!/^[a-z0-9-]+$/.test(name)) {
+    throw new Error(`Invalid island name: ${name}`);
+  }
+  return import(`/islands/${name}.js`);
+},
+```
+
+When you `scan()` HTML you did not author — fetched fragments, user-generated
+content, third-party widgets — switch to an explicit allowlist, so no string
+from the page ever becomes a module specifier:
+
+```js
+const islands = {
+  counter: () => import("/islands/counter.js"),
+  "lazy-panel": () => import("/islands/lazy-panel.js"),
+};
+
+const runtime = createIslandRuntime({
+  resolve: (name) => {
+    const load = islands[name];
+
+    if (!load) {
+      throw new Error(`Unknown island: ${name}`); // never return undefined
+    }
+
+    return load();
+  },
+});
+```
+
+`resolve` must throw for unknown names rather than return `undefined` — its
+return type is a promise of a module shape, and the runtime reads `init` from
+the resolved value. With a bundler, `import.meta.glob("/islands/*.js")`
+generates the same allowlist automatically.
+
+Two related rules:
+
+- Sanitizing fetched HTML does not make its islands safe on its own:
+  sanitizers keep `data-*` attributes, so an injected `data-island` survives
+  DOMPurify. Strip `data-island`/`data-props` from untrusted HTML before
+  calling `scan()` on it, or use the allowlist resolver.
+- `data-props` is parsed with `JSON.parse` — it executes nothing, but it is
+  still attacker-supplied data. Treat the parsed object as untrusted input in
+  your island's `init()`.
 
 ## Cleanup
 

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { text } from '../../src/dom/index.js';
 import { createIslandRuntime } from '../../src/islands/index.js';
+import { setBody } from './helpers.js';
 
 function nextTask(): Promise<void> {
   return new Promise((resolve) => {
@@ -10,7 +11,7 @@ function nextTask(): Promise<void> {
 }
 
 test('browser smoke test can touch the DOM through domjuggler helpers', async () => {
-  document.body.innerHTML = '<main><span id="label"></span></main>';
+  setBody('<main><span id="label"></span></main>');
 
   const label = document.querySelector<HTMLSpanElement>('#label');
 
@@ -24,7 +25,7 @@ test('browser smoke test can touch the DOM through domjuggler helpers', async ()
 });
 
 test('load strategy cleanup cancels pending hydration', async () => {
-  document.body.innerHTML = '<div data-island="demo"></div>';
+  setBody('<div data-island="demo"></div>');
 
   let initCalls = 0;
 
@@ -46,7 +47,7 @@ test('load strategy cleanup cancels pending hydration', async () => {
 });
 
 test('start cleanup disposes hydrated islands', async () => {
-  document.body.innerHTML = '<div data-island="demo"></div>';
+  setBody('<div data-island="demo"></div>');
 
   let cleanupCalls = 0;
   let initCalls = 0;
@@ -75,7 +76,7 @@ test('start cleanup disposes hydrated islands', async () => {
 });
 
 test('runtime destroy disposes hydrated islands and is idempotent', async () => {
-  document.body.innerHTML = '<div data-island="demo"></div>';
+  setBody('<div data-island="demo"></div>');
 
   let cleanupCalls = 0;
 
@@ -100,10 +101,10 @@ test('runtime destroy disposes hydrated islands and is idempotent', async () => 
 });
 
 test('multiple islands hydrate and clean up independently', async () => {
-  document.body.innerHTML = `
+  setBody(`
     <div data-island="counter"></div>
     <div data-island="toggle"></div>
-  `;
+  `);
 
   const initCalls: string[] = [];
   const cleanupCalls: string[] = [];
@@ -132,7 +133,7 @@ test('multiple islands hydrate and clean up independently', async () => {
 });
 
 test('hydrate can retry after a failed module load', async () => {
-  document.body.innerHTML = '<div data-island="demo"></div>';
+  setBody('<div data-island="demo"></div>');
 
   const element = document.querySelector('[data-island="demo"]');
 

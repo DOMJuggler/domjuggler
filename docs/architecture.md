@@ -38,6 +38,14 @@ Public modules:
 Internal modules stay private. In particular, island scanning, prop parsing,
 scheduling helpers, owner internals, and graph internals are not public API.
 
+### One instance per page
+
+The reactive graph is module-singleton state, so load exactly one copy of
+domjuggler per page. Do not mix the standalone build with the chunked build,
+or two different CDN specifiers — signals created by one copy will not drive
+effects created by the other. See the single-specifier note in
+[Browser without a bundler](./browser-without-bundler.md#1-cdn-esmsh).
+
 ## Enhancement-first DOM Rule
 
 `enhance()` never clears the root. It binds behavior to nodes that already
@@ -52,6 +60,29 @@ structure), while `mount()` produces a client-only region. Neither path has a
 virtual-DOM hydration-mismatch failure mode. See
 [Choosing `enhance()` vs `mount()`: the SSR boundary](./dom.md#choosing-enhance-vs-mount-the-ssr-boundary).
 
+## Trusted Types and HTML Sinks
+
+domjuggler's internals use no HTML sink and no script sink: `text()` writes
+`textContent`, `when()`/`each()` insert real nodes between comment anchors,
+and the islands runtime loads modules with a plain dynamic `import()` — no
+HTML-string assignment anywhere, no `eval` or `new Function`, no `<script>`
+injection. A repo-wide source guard (`npm run check:sinks`) enforces this.
+
+A site can therefore enable the Trusted Types CSP
+(`require-trusted-types-for 'script'`) and domjuggler keeps working: the
+library never assigns raw strings to a TT-covered DOM injection sink on its
+own. Two boundaries to keep in mind:
+
+- Dynamic `import()` (how islands load) is governed by CSP `script-src`, not
+  Trusted Types.
+- The guarantee covers what the library does on its own. `attr()` and `prop()`
+  are fully generic and write whatever you bind: bind a raw string to a
+  TT-covered sink property and enforcement throws from inside the binding
+  write — that is the policy failing closed, not a domjuggler bug. Trusted
+  Types also does not cover URL attributes (`javascript:` URLs), so untrusted
+  URLs still need validation. See [SECURITY.md](../SECURITY.md) for the
+  caller-side rules.
+
 ## Testing Shape
 
 The repo keeps separate unit and browser projects:
@@ -60,9 +91,10 @@ The repo keeps separate unit and browser projects:
 - browser tests cover DOM bindings, anchored `when()`/`each()` regions, cleanup
   ownership, mount/enhance behavior, and islands lifecycle smoke paths
 
-`npm run check` is the single gate: it builds fresh, lints, typechecks the
-library, the example sources, and the Node-side tooling scripts
-(`typecheck:scripts`), runs the full Chromium + Firefox + WebKit test matrix,
-validates package/type exports, and verifies the publish contents. It is what
+`npm run check` is the single gate: it builds fresh, lints, runs the HTML-sink
+source guard (`check:sinks`), typechecks the library, the example sources, and
+the Node-side tooling scripts (`typecheck:scripts`), runs the full Chromium +
+Firefox + WebKit test matrix, validates package/type exports, and verifies the
+publish contents. It is what
 `prepublishOnly` runs, so every publish is built fresh and verified on all three
 browsers.

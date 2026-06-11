@@ -18,14 +18,12 @@ export function init(element: Element, props: unknown) {
   const [count, setCount] = signal(startCount(props));
 
   return mount(element, (root) => {
-    root.innerHTML = `<button type="button">Count: <span></span></button>`;
+    const button = document.createElement('button');
+    const label = document.createElement('span');
 
-    const button = root.querySelector('button');
-    const label = root.querySelector('span');
-
-    if (!button || !label) {
-      return;
-    }
+    button.type = 'button';
+    button.append('Count: ', label);
+    root.append(button);
 
     text(label, count);
     on(button, 'click', () => setCount((value) => value + 1));

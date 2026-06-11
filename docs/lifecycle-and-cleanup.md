@@ -82,10 +82,14 @@ import { mount, on, text } from "domjuggler/dom";
 const [count, setCount] = signal(0);
 
 const cleanup = mount(document.querySelector("#app"), (root) => {
-  root.innerHTML = `<button>Count: <span></span></button>`;
+  const button = document.createElement("button");
+  const label = document.createElement("span");
 
-  text(root.querySelector("span"), count);
-  on(root.querySelector("button"), "click", () => setCount((n) => n + 1));
+  button.append("Count: ", label);
+  root.append(button);
+
+  text(label, count);
+  on(button, "click", () => setCount((n) => n + 1));
 });
 
 // Later, before removing or replacing #app:
@@ -239,7 +243,13 @@ The island runtime owns cleanup returned by each island module.
 import { createIslandRuntime } from "domjuggler/islands";
 
 const runtime = createIslandRuntime({
-  resolve: (name) => import(`/islands/${name}.js`),
+  resolve: (name) => {
+    // data-island is markup input — validate it before it becomes an import.
+    if (!/^[a-z0-9-]+$/.test(name)) {
+      throw new Error(`Invalid island name: ${name}`);
+    }
+    return import(`/islands/${name}.js`);
+  },
 });
 
 const cleanup = runtime.start(document);
@@ -261,10 +271,14 @@ export function init(el, props) {
   const [count, setCount] = signal(props.start ?? 0);
 
   return mount(el, (root) => {
-    root.innerHTML = `<button>Count: <span></span></button>`;
+    const button = document.createElement("button");
+    const label = document.createElement("span");
 
-    text(root.querySelector("span"), count);
-    on(root.querySelector("button"), "click", () => setCount((n) => n + 1));
+    button.append("Count: ", label);
+    root.append(button);
+
+    text(label, count);
+    on(button, "click", () => setCount((n) => n + 1));
   });
 }
 ```

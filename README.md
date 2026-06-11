@@ -123,8 +123,9 @@ ES modules.
 domjuggler builds with `tsdown`, lints and formats with `biome`, type-checks with
 strict `typescript`, and tests with `vitest` (unit) plus Vitest Browser Mode on
 Playwright (Chromium, Firefox, WebKit). `publint` and `attw` validate the
-published package. See [AGENTS.md](./AGENTS.md) for contributor conventions and
-package boundaries.
+published package. See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup,
+[AGENTS.md](./AGENTS.md) for contributor conventions and package boundaries,
+and [SECURITY.md](./SECURITY.md) for the security policy.
 
 Development requires Node `>=24.11`. First-time setup installs the Playwright
 browsers once (no `sudo`):
@@ -141,8 +142,11 @@ npm run build         # build dist/
 npm test              # unit + browser on Chromium, Firefox, and WebKit
 npm run test:unit     # unit tests only (Node)
 npm run test:browser  # browser tests on Chromium only
+npm run test:coverage # whole-src coverage report: unit + browser on Chromium (never gates)
+npm run test:coverage:unit  # fast Node-only coverage — core graph only; DOM/islands read low by design (never gates)
 npm run precommit     # typecheck (lib + examples + scripts) + unit + full Chromium+Firefox+WebKit tests
-npm run check         # full gate: build, lint, types, full Chromium+Firefox+WebKit tests, package checks
+npm run check         # full gate: build, lint, sink guard, types, full Chromium+Firefox+WebKit tests, package checks
+npm run check:sinks   # ban HTML-string sinks (innerHTML & co) from source and teaching material (gates in check)
 npm run examples:dev  # run the Vite examples/ apps with live reload
 npm run examples:dropin:sync  # copy the standalone build into the no-bundler demo
 npm run examples:static       # serve the no-bundler demos over HTTP (file:// won't work)
@@ -150,9 +154,10 @@ npm run size          # report gzipped size per entry (never gates)
 npm run bench         # benchmark harness (never gates)
 ```
 
-`npm run check` is the full gate: it builds fresh, then lints, typechecks, runs
-the full cross-browser matrix, and validates the package — so it needs all three
-Playwright browsers installed (`npm run test:browser:install`). On some Linux
+`npm run check` is the full gate: it builds fresh, then lints, runs the
+HTML-sink source guard, typechecks, runs the full cross-browser matrix, and
+validates the package — so it needs all three Playwright browsers installed
+(`npm run test:browser:install`). On some Linux
 systems the browsers also need shared system libraries — if one fails to launch,
 run `sudo npx playwright install-deps` once (the only step that needs `sudo`).
 

@@ -49,7 +49,9 @@ Notes:
   `text` from `…/domjuggler/dom` only stays reactive if the CDN serves a single
   shared copy of domjuggler's internal reactive graph. Importing everything from
   `…/domjuggler@0.1.0` guarantees one instance; the subpaths (`/core`, `/dom`,
-  `/islands`) are there for bundler users.
+  `/islands`) are there for bundler users. This is one case of the general
+  rule — the reactive graph is one-per-page (see
+  [One instance per page](./architecture.md#one-instance-per-page)).
 - esm.sh re-bundles from npm, so this resolves only **after** the package is
   published, and a network request is required at load time.
 
@@ -143,7 +145,13 @@ a static site point it at URLs:
   import { createIslandRuntime } from "./vendor/domjuggler.js";
 
   const runtime = createIslandRuntime({
-    resolve: (name) => import(`/islands/${name}.js`),
+    resolve: (name) => {
+      // data-island is markup input — validate it before it becomes an import.
+      if (!/^[a-z0-9-]+$/.test(name)) {
+        throw new Error(`Invalid island name: ${name}`);
+      }
+      return import(`/islands/${name}.js`);
+    },
   });
 
   runtime.start(document);
@@ -162,10 +170,11 @@ export function init(element, props) {
   const [count, setCount] = signal(props.start ?? 0);
 
   return mount(element, (scope) => {
-    scope.innerHTML = `<button type="button">Count: <span></span></button>`;
-    const button = scope.querySelector("button");
-    const label = scope.querySelector("span");
-    if (!button || !label) return;
+    const button = document.createElement("button");
+    const label = document.createElement("span");
+    button.type = "button";
+    button.append("Count: ", label);
+    scope.append(button);
 
     text(label, count);
     on(button, "click", () => setCount((n) => n + 1));

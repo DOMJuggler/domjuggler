@@ -22,21 +22,24 @@ function readSeed(): Seed {
 function createCounterCard(label: string, initial: number): HTMLElement {
   const [count, setCount] = signal(initial);
 
+  // Built with real nodes: domjuggler has no HTML-string rendering path, so
+  // client-owned structure comes from createElement (or a cloned <template>).
   const card = document.createElement('div');
-  card.innerHTML = `
-    <p>Hello <strong></strong> — your saved count was ${initial}.</p>
-    <button type="button">Count: <span></span></button>
-  `;
 
-  const name = card.querySelector('strong');
-  const button = card.querySelector('button');
-  const readout = card.querySelector('span');
+  const greeting = document.createElement('p');
+  const name = document.createElement('strong');
+  greeting.append('Hello ', name, ` — your saved count was ${initial}.`);
 
-  if (name && button && readout) {
-    text(name, label); // static string — one-shot write
-    text(readout, count); // accessor — reactive binding
-    on(button, 'click', () => setCount((value) => value + 1));
-  }
+  const button = document.createElement('button');
+  const readout = document.createElement('span');
+  button.type = 'button';
+  button.append('Count: ', readout);
+
+  card.append(greeting, button);
+
+  text(name, label); // static string — one-shot write
+  text(readout, count); // accessor — reactive binding
+  on(button, 'click', () => setCount((value) => value + 1));
 
   return card;
 }

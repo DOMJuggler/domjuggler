@@ -155,7 +155,10 @@ Creates a disposable scope for DOM the script owns.
 
 ```js
 const cleanup = mount(root, (scope) => {
-  scope.innerHTML = `<button type="button">Save</button>`;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Save";
+  scope.append(button);
 });
 ```
 
@@ -328,9 +331,19 @@ Creates a runtime for discovering, scheduling, hydrating, and disposing islands.
 
 ```js
 const runtime = createIslandRuntime({
-  resolve: (name) => import(`/islands/${name}.js`),
+  resolve: (name) => {
+    // data-island is markup input — validate it before it becomes an import.
+    if (!/^[a-z0-9-]+$/.test(name)) {
+      throw new Error(`Invalid island name: ${name}`);
+    }
+    return import(`/islands/${name}.js`);
+  },
 });
 ```
+
+`data-island` is markup input; validate the name (as above) or resolve through
+an allowlist — see
+[Treat island names and props as untrusted](./islands.md#treat-island-names-and-props-as-untrusted).
 
 Runtime methods:
 

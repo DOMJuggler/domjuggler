@@ -13,14 +13,33 @@ import {
   renderScope,
 } from './region.js';
 
-// Anchored conditional region. Evaluates `condition` (static or reactive) and
-// renders `render` while it is truthy, or `fallback` (if provided) while it is
-// falsy, swapping the DOM between paired comment anchors as the boolean flips.
-//
-// `render`/`fallback` may return a Node, a DocumentFragment, a readonly array
-// of nodes, or nothing. The active branch runs inside its own owner scope, so
-// swapping disposes the outgoing branch's effects, cleanups, and DOM before the
-// incoming branch renders. Returns a cleanup that tears down the whole region.
+/**
+ * Anchored conditional region. Evaluates `condition` (static or reactive) and
+ * renders `render` while it is truthy, or `fallback` (if provided) while it
+ * is falsy, swapping the DOM between paired comment anchors as the boolean
+ * flips.
+ *
+ * `render`/`fallback` may return a Node, a DocumentFragment, a readonly array
+ * of nodes, or nothing. The active branch runs inside its own owner scope, so
+ * swapping disposes the outgoing branch's effects, cleanups, and DOM before
+ * the incoming branch renders.
+ *
+ * @param parent - The node the region's comment anchors are inserted into.
+ * @param condition - A static value or accessor; coerced to boolean.
+ * @param render - Builds the truthy branch's content.
+ * @param fallback - Optional; builds the falsy branch's content.
+ * @param options - `before` inserts the region before an existing child.
+ * @returns A cleanup that tears down the whole region.
+ *
+ * @example
+ * ```ts
+ * when(scope, open, () => {
+ *   const note = document.createElement('p');
+ *   text(note, message);
+ *   return note;
+ * });
+ * ```
+ */
 export function when(
   parent: Node,
   condition: MaybeAccessor<unknown>,

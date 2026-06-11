@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { createIslandRuntime } from '../../src/islands/index.js';
+import { setBody } from './helpers.js';
 
 // Polls until `predicate` is true or the timeout elapses. Used because
 // scheduled hydration resolves across microtasks, idle callbacks, observers,
@@ -99,12 +100,12 @@ function installFakeMatchMedia(initialMatches: boolean): {
 
 afterEach(() => {
   window.scrollTo(0, 0);
-  document.body.innerHTML = '';
+  document.body.replaceChildren();
 });
 
 describe('islands onError (scheduled paths)', () => {
   test('routes a rejected resolve to onError with element and name', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
 
     const errors: Array<{
       error: unknown;
@@ -141,7 +142,7 @@ describe('islands onError (scheduled paths)', () => {
   });
 
   test('routes a thrown init to onError', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
 
     const errors: unknown[] = [];
 
@@ -166,7 +167,7 @@ describe('islands onError (scheduled paths)', () => {
   });
 
   test('routes a throwing getProps to onError, with the name still resolved', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
 
     const errors: Array<{ error: unknown; name: string | null }> = [];
     let initCalls = 0;
@@ -204,7 +205,7 @@ describe('islands onError (scheduled paths)', () => {
   });
 
   test('routes a throwing getName to onError with a null name', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
 
     const errors: Array<{ error: unknown; name: string | null }> = [];
 
@@ -239,7 +240,7 @@ describe('islands onError (scheduled paths)', () => {
   });
 
   test('routes a throwing getStrategy to onError synchronously during start', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
 
     const errors: unknown[] = [];
 
@@ -268,7 +269,7 @@ describe('islands onError (scheduled paths)', () => {
   });
 
   test('direct hydrate rejects to the caller without invoking onError', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
 
     const element = document.querySelector('[data-island="demo"]');
 
@@ -300,9 +301,10 @@ describe('islands onError (scheduled paths)', () => {
 
 describe('islands activation strategies', () => {
   test('visible: hydrates only once the element is scrolled into view', async () => {
-    document.body.innerHTML =
+    setBody(
       '<div style="height: 5000px"></div>' +
-      '<div data-island="demo" data-client="visible">below the fold</div>';
+        '<div data-island="demo" data-client="visible">below the fold</div>',
+    );
 
     const element = document.querySelector('[data-island="demo"]');
 
@@ -336,8 +338,9 @@ describe('islands activation strategies', () => {
   });
 
   test('media: hydrates immediately when the query already matches', async () => {
-    document.body.innerHTML =
-      '<div data-island="demo" data-client="media" data-media="(min-width: 1px)"></div>';
+    setBody(
+      '<div data-island="demo" data-client="media" data-media="(min-width: 1px)"></div>',
+    );
 
     let initCalls = 0;
 
@@ -359,8 +362,9 @@ describe('islands activation strategies', () => {
   });
 
   test('media: does not hydrate while the query does not match', async () => {
-    document.body.innerHTML =
-      '<div data-island="demo" data-client="media" data-media="(min-width: 999999px)"></div>';
+    setBody(
+      '<div data-island="demo" data-client="media" data-media="(min-width: 999999px)"></div>',
+    );
 
     let initCalls = 0;
 
@@ -390,8 +394,9 @@ describe('islands activation strategies', () => {
     const media = installFakeMatchMedia(false);
 
     try {
-      document.body.innerHTML =
-        '<div data-island="demo" data-client="media" data-media="(stub)"></div>';
+      setBody(
+        '<div data-island="demo" data-client="media" data-media="(stub)"></div>',
+      );
 
       let initCalls = 0;
 
@@ -427,8 +432,9 @@ describe('islands activation strategies', () => {
     const media = installFakeMatchMedia(false);
 
     try {
-      document.body.innerHTML =
-        '<div data-island="demo" data-client="media" data-media="(stub)"></div>';
+      setBody(
+        '<div data-island="demo" data-client="media" data-media="(stub)"></div>',
+      );
 
       let initCalls = 0;
 
@@ -462,8 +468,7 @@ describe('islands activation strategies', () => {
   });
 
   test('idle: hydrates when the browser becomes idle', async () => {
-    document.body.innerHTML =
-      '<div data-island="demo" data-client="idle"></div>';
+    setBody('<div data-island="demo" data-client="idle"></div>');
 
     let initCalls = 0;
 
@@ -485,8 +490,7 @@ describe('islands activation strategies', () => {
   });
 
   test('idle: cleanup cancels the scheduled activation', async () => {
-    document.body.innerHTML =
-      '<div data-island="demo" data-client="idle"></div>';
+    setBody('<div data-island="demo" data-client="idle"></div>');
 
     let initCalls = 0;
 
@@ -509,8 +513,7 @@ describe('islands activation strategies', () => {
   });
 
   test('does not read the media query for non-media islands', () => {
-    document.body.innerHTML =
-      '<div data-island="demo" data-client="load"></div>';
+    setBody('<div data-island="demo" data-client="load"></div>');
 
     let mediaReads = 0;
 
@@ -536,7 +539,7 @@ describe('islands activation strategies', () => {
 
 describe('islands onError (additional cases)', () => {
   test('routes a rejected async init to onError', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
 
     const errors: unknown[] = [];
 
@@ -560,8 +563,7 @@ describe('islands onError (additional cases)', () => {
   });
 
   test('routes a throwing getMediaQuery to onError for media islands', () => {
-    document.body.innerHTML =
-      '<div data-island="demo" data-client="media"></div>';
+    setBody('<div data-island="demo" data-client="media"></div>');
 
     const errors: unknown[] = [];
 
@@ -589,7 +591,7 @@ describe('islands onError (additional cases)', () => {
   });
 
   test('defaults onError to console.error', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
 
     const calls: unknown[] = [];
     const original = console.error;
@@ -623,8 +625,9 @@ describe('islands retry and disposal robustness', () => {
     const media = installFakeMatchMedia(true);
 
     try {
-      document.body.innerHTML =
-        '<div data-island="demo" data-client="media" data-media="(stub)"></div>';
+      setBody(
+        '<div data-island="demo" data-client="media" data-media="(stub)"></div>',
+      );
 
       let attempts = 0;
       let fail = true;
@@ -671,7 +674,7 @@ describe('islands retry and disposal robustness', () => {
   });
 
   test('scheduled: a throwing stale cleanup is routed to onError', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
 
     const errors: unknown[] = [];
     let initStarted = false;
@@ -708,7 +711,7 @@ describe('islands retry and disposal robustness', () => {
   });
 
   test('direct hydrate: a throwing stale cleanup rejects to the caller without onError', async () => {
-    document.body.innerHTML = '<div data-island="demo"></div>';
+    setBody('<div data-island="demo"></div>');
 
     const element = document.querySelector('[data-island="demo"]');
 
@@ -753,10 +756,11 @@ describe('islands retry and disposal robustness', () => {
   });
 
   test('destroy disposes every island even when one cleanup throws', async () => {
-    document.body.innerHTML =
+    setBody(
       '<div data-island="a"></div>' +
-      '<div data-island="b"></div>' +
-      '<div data-island="c"></div>';
+        '<div data-island="b"></div>' +
+        '<div data-island="c"></div>',
+    );
 
     const cleaned: string[] = [];
     let inits = 0;

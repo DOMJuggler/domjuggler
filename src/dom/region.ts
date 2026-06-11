@@ -4,9 +4,11 @@ import type { Cleanup } from '../core/types.js';
 import { untrack } from '../core/untrack.js';
 import { getOwner, type Owner, runWithOwner } from '../internal/owner.js';
 
-// Content a render callback may produce for an anchored region. A single node,
-// a document fragment (its children are adopted), a readonly array of nodes, or
-// nothing at all.
+/**
+ * Content a render callback may produce for an anchored region. A single
+ * node, a document fragment (its children are adopted), a readonly array of
+ * nodes, or nothing at all.
+ */
 export type DomContent =
   | Node
   | DocumentFragment
@@ -14,10 +16,12 @@ export type DomContent =
   | null
   | undefined;
 
-// Shared options for anchored region operators (when/each).
+/** Shared options for anchored region operators (`when`/`each`). */
 export interface RegionOptions {
-  // Insert the region before this existing child of `parent`. When omitted the
-  // region is appended to the end of `parent`.
+  /**
+   * Insert the region before this existing child of `parent`. When omitted
+   * the region is appended to the end of `parent`.
+   */
   before?: Node | null;
 }
 

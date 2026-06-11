@@ -59,6 +59,8 @@ Behavior:
 - tracks upstream signals and memos
 - avoids waking downstream subscribers when recomputed output is equal by
   `Object.is`
+- reading after its owner is disposed returns the last cached value; it throws
+  only if the memo was disposed before it ever computed
 
 ## `effect(fn)`
 
@@ -122,6 +124,21 @@ batch(() => {
   setLastName("Lovelace");
 });
 ```
+
+### Update timing
+
+Outside `batch()`, each signal write flushes its dependent effects
+synchronously — they finish before the next statement runs:
+
+```js
+setCount(1); // effects depending on count run here…
+console.log("after"); // …so this logs after they completed
+```
+
+Writes made inside a running effect (or any tracked computation) are queued
+and deduplicated instead, and flush once the outermost run completes. Wrap
+multi-write event handlers in `batch()` to coalesce their flushes into one —
+domjuggler does not auto-batch event handlers the way some frameworks do.
 
 ## `untrack(fn)`
 

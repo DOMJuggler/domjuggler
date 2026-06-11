@@ -41,16 +41,40 @@ function normalizeIslandInit<Props>(
   return null;
 }
 
-// Creates an island runtime that discovers, schedules, and hydrates island
-// components in the DOM. The runtime manages the full lifecycle:
-//   1. scan() / start() — find island elements via a CSS selector
-//   2. schedule — defer hydration according to each island's activation strategy
-//   3. hydrate — dynamically import the island module, call init(), store cleanup
-//   4. destroy — tear down all active islands and cancel pending hydrations
-//
-// Tokens are used to guard against stale async operations: if an island is
-// disposed and re-scheduled while its module is still loading, the old load
-// is silently discarded because its token no longer matches.
+/**
+ * Creates an island runtime that discovers, schedules, and hydrates island
+ * components in the DOM. The runtime manages the full lifecycle:
+ * 1. `scan()` / `start()` — find island elements via a CSS selector
+ * 2. schedule — defer hydration according to each island's activation
+ *    strategy
+ * 3. hydrate — dynamically import the island module, call `init()`, store
+ *    the cleanup
+ * 4. `destroy()` — tear down all active islands and cancel pending hydrations
+ *
+ * @remarks
+ * Stale async operations are guarded: if an island is disposed and
+ * re-scheduled while its module is still loading, the old load is silently
+ * discarded.
+ *
+ * @param options - Runtime configuration; only `resolve` is required.
+ * @returns The runtime handle: `start`, `scan`, `hydrate`, and `destroy`.
+ *
+ * @example
+ * ```ts
+ * const runtime = createIslandRuntime({
+ *   resolve: (name) => {
+ *     // data-island is markup-controlled input — constrain it before it
+ *     // becomes an import specifier (or use an explicit allowlist map).
+ *     if (!/^[a-z0-9-]+$/.test(name)) {
+ *       throw new Error(`Invalid island name: ${name}`);
+ *     }
+ *     return import(`/islands/${name}.js`);
+ *   },
+ * });
+ *
+ * runtime.start();
+ * ```
+ */
 export function createIslandRuntime<Props = Record<string, unknown>>(
   options: IslandRuntimeOptions<Props>,
 ): IslandRuntime {

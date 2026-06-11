@@ -10,6 +10,7 @@ import {
   style,
   text,
 } from '../../src/dom/index.js';
+import { setHTML } from './helpers.js';
 
 describe('DOM bindings', () => {
   test('text bindings update from accessors and stop after scope cleanup', () => {
@@ -402,8 +403,8 @@ describe('DOM bindings', () => {
     const enhanced = document.createElement('main');
     const mounted = document.createElement('main');
 
-    enhanced.innerHTML = '<p>SSR</p>';
-    mounted.innerHTML = '<p>SSR</p>';
+    setHTML(enhanced, '<p>SSR</p>');
+    setHTML(mounted, '<p>SSR</p>');
 
     const enhanceCleanup = enhance(enhanced, (root) => {
       root.append(document.createElement('button'));
@@ -426,7 +427,7 @@ describe('DOM bindings', () => {
   test('mount clears children synchronously and does not restore them after setup errors', () => {
     const root = document.createElement('main');
 
-    root.innerHTML = '<p>SSR</p>';
+    setHTML(root, '<p>SSR</p>');
 
     expect(() => {
       mount(root, () => {

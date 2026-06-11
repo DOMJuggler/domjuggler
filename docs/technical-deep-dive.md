@@ -78,8 +78,9 @@ Validation is spread across a few places:
 The unit and browser projects cover the public surface, the core graph, the DOM
 bindings (including anchored `when()` and keyed `each()`), and the islands
 runtime — including the `onError` policy and all four activation strategies.
-Leak-focused tests, a benchmark harness, a size report, a publish-contents gate,
-and an opt-in cross-browser matrix round out the validation (see
+Leak-focused tests, a benchmark harness, a size report, a publish-contents
+gate, an HTML-sink source guard (`npm run check:sinks`), and an opt-in
+cross-browser matrix round out the validation (see
 [Architecture](./architecture.md) for the tooling overview).
 
 ## 3. Source Tree Walkthrough
@@ -181,6 +182,8 @@ It:
 - becomes dirty or `check` when upstream sources change
 - recomputes lazily on demand
 - uses `Object.is` to avoid waking downstream subscribers when output is unchanged
+- keeps serving the last cached value when read after its owner is disposed; a
+  read throws only if the memo was disposed before it ever computed
 
 #### `effect()`
 
@@ -678,7 +681,13 @@ Example runtime:
 import { createIslandRuntime } from 'domjuggler/islands';
 
 const runtime = createIslandRuntime({
-  resolve: (name) => import(`/assets/js/islands/${name}.js`),
+  resolve: (name) => {
+    // data-island is markup input — validate it before it becomes an import.
+    if (!/^[a-z0-9-]+$/.test(name)) {
+      throw new Error(`Invalid island name: ${name}`);
+    }
+    return import(`/assets/js/islands/${name}.js`);
+  },
 });
 
 runtime.start(document);
@@ -772,6 +781,11 @@ the runtime:
 - `each()` keys must be unique, and a row's `render` runs once per key; drive
   per-row content with signals rather than expecting render to re-run on data
   changes for the same key
+- update timing is synchronous: outside `batch()` every signal write flushes
+  its dependent effects before the next statement runs, while writes made
+  inside a running effect (or any tracked computation) are queued and
+  deduplicated until the outermost run completes. Event handlers are not
+  auto-batched — wrap multi-write handlers in `batch()`
 
 The safest way to use the runtime is:
 
@@ -929,7 +943,12 @@ Example runtime bootstrap:
 import { createIslandRuntime } from '/assets/vendor/domjuggler/islands.js';
 
 createIslandRuntime({
-  resolve: (name) => import(`/assets/js/islands/${name}.js`),
+  resolve: (name) => {
+    if (!/^[a-z0-9-]+$/.test(name)) {
+      throw new Error(`Invalid island name: ${name}`);
+    }
+    return import(`/assets/js/islands/${name}.js`);
+  },
 }).start(document);
 ```
 
@@ -994,7 +1013,10 @@ That matters for island dynamic imports because this is fine at root hosting:
 import(`/assets/js/islands/${name}.js`);
 ```
 
-but may break when the site is deployed under a subdirectory.
+but may break when the site is deployed under a subdirectory. (This line
+isolates the *path* problem; a real `resolve` still validates `name` first —
+see
+[Treat island names and props as untrusted](./islands.md#treat-island-names-and-props-as-untrusted).)
 
 A practical pattern is:
 
@@ -1016,7 +1038,12 @@ const hostDirName =
 const base = hostDirName ? `/${hostDirName}` : '';
 
 createIslandRuntime({
-  resolve: (name) => import(`${base}/assets/js/islands/${name}.js`),
+  resolve: (name) => {
+    if (!/^[a-z0-9-]+$/.test(name)) {
+      throw new Error(`Invalid island name: ${name}`);
+    }
+    return import(`${base}/assets/js/islands/${name}.js`);
+  },
 }).start(document);
 ```
 

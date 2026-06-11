@@ -89,8 +89,26 @@ Supporting tooling:
   (`tsconfig.scripts.json`, relaxed JS profile with `@types/node`); the library
   `tsconfig.json` deliberately excludes these files
 - a size-reporting script (`npm run size`, reports only, `scripts/size.mjs`)
+- optional, never-gating coverage (`npm run test:coverage` = unit + browser on
+  Chromium, the whole-`src` number; `npm run test:coverage:unit` = the fast
+  Node-only view, which under-reports `src/dom`/`src/islands` by design — they
+  are exercised by the browser project; reports land in `coverage/`,
+  gitignored)
 - publish-contents verification (`npm run check:pack`, gated in `check`,
   `scripts/check-pack.mjs`)
+- an HTML-sink source guard (`npm run check:sinks`, gated in `check`,
+  `scripts/check-no-html-sinks.mjs`): bans XSS-prone sink usage — `innerHTML`
+  and friends, `eval` / `new Function`, `javascript:` URLs — from the library
+  source and every teaching surface (README, docs, examples, JSDoc examples).
+  Teaching material puts markup on the page with `enhance()` over
+  server-rendered HTML, `<template>` cloning, or `document.createElement`;
+  genuinely dynamic HTML is sanitized first (e.g. `DOMPurify`). Naming a sink
+  in prose is fine; showing its usage form is not. Browser-test fixtures
+  funnel through `tests/browser/helpers.ts` (`setBody`/`setHTML`) — the single
+  allowlisted fixture exception; empty-body resets use `replaceChildren`. The
+  guard's pattern list is locked by unit fixtures in
+  `tests/unit/check-no-html-sinks.test.ts` (denylisted, since it quotes the
+  banned forms).
 - leak-focused tests for every lifecycle surface (`tests/unit/leaks.test.ts`,
   `tests/browser/leaks.browser.test.ts`)
 - a cross-browser matrix (`npm test` runs Chromium + Firefox + WebKit via the
@@ -175,6 +193,8 @@ If you change a relevant area, prefer running the matching checks:
 - `npm run typecheck:examples` when changing anything under `examples/`
 - `npm run typecheck:scripts` when changing build/release scripts (`scripts/*.mjs`)
   or `examples/vite.config.ts`
+- `npm run check:sinks` when adding docs/examples snippets or JSDoc examples
+  that put markup on the page
 - `npm run lint` for repo-wide formatting/lint validation
 
 If a change affects package shape or exports, also consider:
