@@ -1,11 +1,10 @@
 // Publish-contents verification for domjuggler.
 //
 // Unlike the size script, this one GATES: an unexpected file in the published
-// tarball is a release blocker (see "Publish only what is needed" in
-// DOMJUGGLER_PLAN.md). The published package must contain only the built
-// `dist/` output plus the metadata npm always includes (package.json and the
-// README / LICENSE files). Source, examples, tests, and tooling configs must
-// never ship.
+// tarball is a release blocker. The published package must contain only the
+// built `dist/` output plus the metadata npm always includes (package.json and
+// the README / LICENSE files). Source, examples, tests, and tooling configs
+// must never ship.
 //
 // It runs `npm pack --dry-run --json`, inspects the resolved file list, and
 // exits non-zero if anything is outside the allow-list or if a required entry

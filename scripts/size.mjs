@@ -4,9 +4,9 @@
 // real built `dist/` output so the numbers match what a consumer downloads.
 //
 // Important: this script REPORTS, it never GATES. It never exits non-zero
-// because an entry is large. The size targets below are advisory only (see
-// "Size and Performance Targets" in DOMJUGGLER_PLAN.md). The only failure mode
-// is an operational one: `dist/` is missing, so there is nothing to measure.
+// because an entry is large. The size targets below are advisory only. The only
+// failure mode is an operational one: `dist/` is missing, so there is nothing
+// to measure.
 //
 // Each public entry is a tiny re-export shim that imports one or more shared
 // chunks, and those chunks import each other, so a consumer importing
