@@ -244,13 +244,26 @@ function reconcile<Item, Key>(
       }
     }
 
-    // Place every middle slot right-to-left so each insertion reference is a
-    // node already in its final position.
+    // Place every middle slot right-to-left, carrying the reference node
+    // leftward instead of rescanning. Seed it once from the synced tail (or the
+    // end anchor); each placed row then becomes the reference for the row to its
+    // left. This keeps placement linear even when a run of rows renders no
+    // nodes — a per-row forward rescan could otherwise degrade toward O(n^2).
+    let reference = refAfter(result, newEnd, end);
+
     for (let index = newEnd; index >= i; index -= 1) {
       const row = result[index];
 
-      if (row !== undefined) {
-        moveBefore(parent, row.scope, refAfter(result, index, end));
+      if (row === undefined) {
+        continue;
+      }
+
+      moveBefore(parent, row.scope, reference);
+
+      const firstNode = row.scope.nodes[0];
+
+      if (firstNode !== undefined) {
+        reference = firstNode;
       }
     }
   }

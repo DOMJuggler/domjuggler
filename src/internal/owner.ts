@@ -1,5 +1,24 @@
 import type { Cleanup } from '../core/types.js';
 
+// Sentinel for "no error captured yet". Thrown values are arbitrary and include
+// `undefined`, so the absence of an error must stay distinct from a captured
+// `undefined`; a plain `firstError !== undefined` check would silently swallow
+// a `throw undefined` from a cleanup.
+const NO_ERROR: unique symbol = Symbol('domjuggler.noError');
+
+// Keeps the first captured error across a best-effort teardown sequence; later
+// errors are dropped once one is held.
+function captureFirstError(firstError: unknown, error: unknown): unknown {
+  return firstError === NO_ERROR ? error : firstError;
+}
+
+// Rethrows the first captured error, treating the NO_ERROR sentinel as "none".
+function rethrowFirstError(firstError: unknown): void {
+  if (firstError !== NO_ERROR) {
+    throw firstError;
+  }
+}
+
 export interface Owner {
   readonly children: Owner[];
   readonly cleanups: Cleanup[];
@@ -63,14 +82,12 @@ export function clearOwner(owner: Owner): void {
     return;
   }
 
-  let firstError: unknown;
+  let firstError: unknown = NO_ERROR;
 
   firstError = disposeChildren(owner, firstError);
   firstError = runCleanupList(owner.cleanups, firstError);
 
-  if (firstError !== undefined) {
-    throw firstError;
-  }
+  rethrowFirstError(firstError);
 }
 
 export function disposeOwner(owner: Owner): void {
@@ -81,7 +98,7 @@ export function disposeOwner(owner: Owner): void {
   owner.disposed = true;
   detachOwner(owner);
 
-  let firstError: unknown;
+  let firstError: unknown = NO_ERROR;
 
   // Finalizers run first so graph nodes leave the dependency network before
   // child owners or user cleanups can trigger more reactive work.
@@ -89,17 +106,11 @@ export function disposeOwner(owner: Owner): void {
   firstError = disposeChildren(owner, firstError);
   firstError = runCleanupList(owner.cleanups, firstError);
 
-  if (firstError !== undefined) {
-    throw firstError;
-  }
+  rethrowFirstError(firstError);
 }
 
 export function runCleanups(cleanups: Cleanup[]): void {
-  const firstError = runCleanupList(cleanups, undefined);
-
-  if (firstError !== undefined) {
-    throw firstError;
-  }
+  rethrowFirstError(runCleanupList(cleanups, NO_ERROR));
 }
 
 function detachOwner(owner: Owner): void {
@@ -129,7 +140,7 @@ function disposeChildren(owner: Owner, firstError: unknown): unknown {
     try {
       disposeOwner(child);
     } catch (error) {
-      firstError ??= error;
+      firstError = captureFirstError(firstError, error);
     }
   }
 
@@ -141,7 +152,7 @@ function runCleanupList(cleanups: Cleanup[], firstError: unknown): unknown {
     try {
       cleanups.pop()?.();
     } catch (error) {
-      firstError ??= error;
+      firstError = captureFirstError(firstError, error);
     }
   }
 

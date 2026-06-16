@@ -244,6 +244,18 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
       if (pending.get(element) === task) {
         pending.delete(element);
       }
+
+      // Reclaim the token when this attempt neither hydrated the element nor was
+      // superseded by a newer one. Otherwise a failed or no-op hydration
+      // (rejected resolve/init, or a missing name/init) leaves the element in
+      // `tokens` until destroy() or an explicit scan/schedule cleanup — a slow
+      // retention of detached elements for a long-lived runtime that scans
+      // failing fragments. The currentToken guard preserves a re-scheduled newer
+      // token; the hydrated guard preserves the token for a live island, which
+      // disposeElement clears on teardown.
+      if (!hydrated.has(element) && tokens.get(element) === currentToken) {
+        tokens.delete(element);
+      }
     });
 
     pending.set(element, task);

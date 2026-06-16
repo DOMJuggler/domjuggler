@@ -60,6 +60,10 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
         test: {
           name: 'unit',
           environment: 'node',
+          // Fork with --expose-gc so the islands token-retention leak test can
+          // force a deterministic collection via globalThis.gc.
+          pool: 'forks',
+          execArgv: ['--expose-gc'],
           include: ['tests/unit/**/*.test.ts'],
           benchmark: {
             include: ['bench/**/*.bench.ts'],

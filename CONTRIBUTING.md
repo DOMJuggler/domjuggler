@@ -19,6 +19,13 @@ shared system libraries — if an engine fails to launch, run
 `sudo npx playwright install-deps` once. That is the only step that needs
 `sudo`.
 
+The npm scripts use POSIX shell syntax for inline environment variables (for
+example `DOMJUGGLER_BROWSERS=… vitest run` and `npm_config_dry_run= attw …`), so
+run them from a POSIX shell — on Windows use Git Bash or WSL, since `cmd.exe` and
+PowerShell do not parse that form. Most scripts need no env var (`vitest run`
+defaults to Chromium), so in practice only `npm test` and `npm run lint:types`
+are affected.
+
 ## Key Commands
 
 ```bash

@@ -430,4 +430,70 @@ describe('core reactivity', () => {
       });
     }).toThrow('Reactive update depth exceeded.');
   });
+
+  test('a thrown undefined surfaces from a flushed effect rerun', () => {
+    const [n, setN] = signal(0);
+
+    // Clean on the initial run; a later write reschedules it through the flush
+    // queue, where the error is aggregated — the path that used to read a
+    // thrown `undefined` as "no error" and swallow it.
+    effect(() => {
+      if (n() > 0) {
+        throw undefined;
+      }
+    });
+
+    let threw = false;
+    let caught: unknown = 'unset';
+
+    try {
+      setN(1);
+    } catch (error) {
+      threw = true;
+      caught = error;
+    }
+
+    expect(threw).toBe(true);
+    expect(caught).toBeUndefined();
+  });
+
+  test('a thrown undefined surfaces from an owner cleanup on disposal', () => {
+    const dispose = root((teardown) => {
+      onCleanup(() => {
+        throw undefined;
+      });
+
+      return teardown;
+    });
+
+    let threw = false;
+    let caught: unknown = 'unset';
+
+    try {
+      dispose();
+    } catch (error) {
+      threw = true;
+      caught = error;
+    }
+
+    expect(threw).toBe(true);
+    expect(caught).toBeUndefined();
+  });
+
+  test('batch rethrows a thrown undefined from its callback', () => {
+    let threw = false;
+    let caught: unknown = 'unset';
+
+    try {
+      batch(() => {
+        throw undefined;
+      });
+    } catch (error) {
+      threw = true;
+      caught = error;
+    }
+
+    expect(threw).toBe(true);
+    expect(caught).toBeUndefined();
+  });
 });

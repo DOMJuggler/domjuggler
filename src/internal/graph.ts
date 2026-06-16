@@ -112,11 +112,13 @@ export function runBatch<T>(fn: () => T): T {
 
   let result: T | undefined;
   let firstError: unknown;
+  let hasError = false;
 
   try {
     result = fn();
   } catch (error) {
     firstError = error;
+    hasError = true;
   } finally {
     batchDepth -= 1;
   }
@@ -127,11 +129,16 @@ export function runBatch<T>(fn: () => T): T {
       // rethrowing so observers see the batch's completed writes.
       flushEffects();
     } catch (error) {
-      firstError ??= error;
+      if (!hasError) {
+        firstError = error;
+        hasError = true;
+      }
     }
   }
 
-  if (firstError !== undefined) {
+  // A separate flag (not a firstError !== undefined check) so a thrown
+  // `undefined` still rethrows instead of being read as "no error".
+  if (hasError) {
     throw firstError;
   }
 
@@ -433,6 +440,7 @@ function flushEffects(): void {
   flushing = true;
 
   let firstError: unknown;
+  let hasError = false;
   let updates = 0;
 
   try {
@@ -440,7 +448,10 @@ function flushEffects(): void {
       updates += 1;
 
       if (updates > maxUpdateDepth) {
-        firstError ??= new Error('Reactive update depth exceeded.');
+        if (!hasError) {
+          firstError = new Error('Reactive update depth exceeded.');
+          hasError = true;
+        }
         clearEffectQueue();
         break;
       }
@@ -456,14 +467,19 @@ function flushEffects(): void {
       try {
         runEffect(node);
       } catch (error) {
-        firstError ??= error;
+        if (!hasError) {
+          firstError = error;
+          hasError = true;
+        }
       }
     }
   } finally {
     flushing = false;
   }
 
-  if (firstError !== undefined) {
+  // A separate flag (not a firstError !== undefined check) so an effect that
+  // throws `undefined` still rethrows instead of being read as "no error".
+  if (hasError) {
     throw firstError;
   }
 }

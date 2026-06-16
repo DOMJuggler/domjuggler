@@ -90,3 +90,45 @@ describe(`keyed each reconciliation (${SIZE} rows)`, () => {
     shuffleTarget(base);
   });
 });
+
+// Half the rows render no nodes. A per-row forward rescan for the insertion
+// reference would degrade toward O(n^2) here; carrying the reference leftward
+// keeps it linear. Reports only — never gates.
+describe(`keyed each with empty rows (${SIZE} rows)`, () => {
+  function setupSparseList(
+    initial: readonly number[],
+  ): (items: readonly number[]) => void {
+    const root = document.createElement('ul');
+    document.body.append(root);
+
+    const [items, setItems] = signal<readonly number[]>(initial);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item) => {
+          // Even keys render nothing; odd keys render a node.
+          if (item % 2 === 0) {
+            return null;
+          }
+
+          const li = document.createElement('li');
+          li.textContent = String(item);
+          return li;
+        },
+      );
+    });
+
+    return setItems;
+  }
+
+  const sparseTarget = setupSparseList(base);
+  const sparseReversed = [...base].reverse();
+
+  bench('reverse <-> restore (half empty rows)', () => {
+    sparseTarget(sparseReversed);
+    sparseTarget(base);
+  });
+});

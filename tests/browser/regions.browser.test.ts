@@ -521,6 +521,41 @@ describe('each', () => {
     expect(renders).toBe(1);
     expect(root.querySelector('li')?.textContent).toBe('first');
   });
+
+  test('reconciles rows that render no nodes without disturbing visible order', () => {
+    const root = el('ul');
+
+    // "ghost" items render nothing; the rest render an <li>. Reordering with
+    // node-less rows interleaved exercises the placement pass that carries the
+    // insertion reference across empty rows.
+    const [items, setItems] = signal<readonly string[]>([
+      'a',
+      'ghost1',
+      'b',
+      'ghost2',
+      'c',
+    ]);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item) => (item.startsWith('ghost') ? null : el('li', item)),
+      );
+    });
+
+    const visible = (): (string | null)[] =>
+      [...root.querySelectorAll('li')].map((li) => li.textContent);
+
+    expect(visible()).toEqual(['a', 'b', 'c']);
+
+    setItems(['c', 'ghost2', 'b', 'ghost1', 'a']);
+    expect(visible()).toEqual(['c', 'b', 'a']);
+
+    setItems(['ghost1', 'b', 'ghost2', 'a']);
+    expect(visible()).toEqual(['b', 'a']);
+  });
 });
 
 describe('region teardown errors', () => {

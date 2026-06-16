@@ -4,9 +4,8 @@
 // real built `dist/` output so the numbers match what a consumer downloads.
 //
 // Important: this script REPORTS, it never GATES. It never exits non-zero
-// because an entry is large. The size targets below are advisory only. The only
-// failure mode is an operational one: `dist/` is missing, so there is nothing
-// to measure.
+// because an entry is large. The only failure mode is an operational one:
+// `dist/` is missing, so there is nothing to measure.
 //
 // Each public entry is a tiny re-export shim that imports one or more shared
 // chunks, and those chunks import each other, so a consumer importing
@@ -24,19 +23,17 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(scriptDir, '..');
 const distDir = join(rootDir, 'dist');
 
-// Public entries and their advisory gzip targets (null = no target defined).
+// Public entries measured by the size report.
 const entries = [
-  { name: 'domjuggler', file: 'index.js', target: null },
-  { name: 'domjuggler/core', file: 'core.js', target: 2 * 1024 },
-  { name: 'domjuggler/dom', file: 'dom.js', target: 4 * 1024 },
-  { name: 'domjuggler/islands', file: 'islands.js', target: 2 * 1024 },
+  { name: 'domjuggler', file: 'index.js' },
+  { name: 'domjuggler/core', file: 'core.js' },
+  { name: 'domjuggler/dom', file: 'dom.js' },
+  { name: 'domjuggler/islands', file: 'islands.js' },
   // The no-bundler drop-in: the full public surface inlined into one
-  // import-free file (its closure is just itself). No formal target — it is the
-  // whole bundle by design.
+  // import-free file (its closure is just itself).
   {
     name: 'domjuggler/standalone',
     file: 'standalone/domjuggler.js',
-    target: null,
   },
 ];
 
@@ -122,7 +119,7 @@ const nameWidth = Math.max(
   ...rows.map((row) => row.entry.name.length),
   'Entry'.length,
 );
-const header = `${pad('Entry', nameWidth)}  ${padStart('Gzip', 10)}  ${padStart('Raw', 10)}  ${padStart('Files', 5)}  Target`;
+const header = `${pad('Entry', nameWidth)}  ${padStart('Gzip', 10)}  ${padStart('Raw', 10)}  ${padStart('Files', 5)}`;
 console.log(
   '\ndomjuggler size report (gzipped JS, per-entry import closure)\n',
 );
@@ -130,14 +127,8 @@ console.log(header);
 console.log('-'.repeat(header.length + 8));
 
 for (const { entry, files, raw, gzip } of rows) {
-  const target =
-    entry.target === null
-      ? '—'
-      : gzip <= entry.target
-        ? `under ${kb(entry.target)}`
-        : `OVER ${kb(entry.target)} (advisory)`;
   console.log(
-    `${pad(entry.name, nameWidth)}  ${padStart(kb(gzip), 10)}  ${padStart(kb(raw), 10)}  ${padStart(String(files.length), 5)}  ${target}`,
+    `${pad(entry.name, nameWidth)}  ${padStart(kb(gzip), 10)}  ${padStart(kb(raw), 10)}  ${padStart(String(files.length), 5)}`,
   );
 }
 
@@ -145,9 +136,9 @@ console.log(
   '\nNotes: gzip is summed per file (each chunk is a separate resource). Entries',
 );
 console.log(
-  'share chunks, so per-entry sizes are not additive. Targets are advisory only',
+  'share chunks, so per-entry sizes are not additive. This reports size only',
 );
-console.log('and never gate the build. Source maps (.map) are excluded.\n');
+console.log('and never gates the build. Source maps (.map) are excluded.\n');
 
 if (process.env.SIZE_VERBOSE) {
   for (const { entry, files } of rows) {
