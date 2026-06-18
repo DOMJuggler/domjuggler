@@ -1,5 +1,6 @@
 import { root as createRoot } from '../core/root.js';
 import type { Cleanup } from '../core/types.js';
+import { runAll } from '../internal/error-sink.js';
 import { noop } from '../internal/utils.js';
 
 /**
@@ -58,41 +59,21 @@ export function enhance<T extends ParentNode>(
 ): Cleanup {
   return createRoot((dispose) => {
     const maybeCleanup = setup(root);
-    const cleanup = typeof maybeCleanup === 'function' ? maybeCleanup : noop;
+    const cleanup: Cleanup =
+      typeof maybeCleanup === 'function' ? (maybeCleanup as Cleanup) : noop;
     let disposed = false;
 
     // Return a combined teardown: user cleanup first, then root disposal.
     // Root disposal still runs if user cleanup fails, so owned effects and
-    // cleanups are not leaked through teardown errors.
+    // cleanups are not leaked through teardown errors. Idempotent: a second
+    // call is a no-op so cleanup/dispose never run twice.
     return () => {
       if (disposed) {
         return;
       }
 
       disposed = true;
-
-      let firstError: unknown;
-      let hasError = false;
-
-      try {
-        cleanup();
-      } catch (error) {
-        firstError = error;
-        hasError = true;
-      }
-
-      try {
-        dispose();
-      } catch (error) {
-        if (!hasError) {
-          firstError = error;
-          hasError = true;
-        }
-      }
-
-      if (hasError) {
-        throw firstError;
-      }
+      runAll([cleanup, dispose]);
     };
   });
 }

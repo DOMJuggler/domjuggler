@@ -2,11 +2,11 @@ import { onCleanup } from '../core/cleanup.js';
 import { effect } from '../core/effect.js';
 import type { Cleanup, MaybeAccessor } from '../core/types.js';
 import { untrack } from '../core/untrack.js';
+import { createErrorSink } from '../internal/error-sink.js';
 import { resolveValue } from '../internal/utils.js';
 import {
   captureRegionOwner,
   createAnchors,
-  createErrorSink,
   type DomContent,
   type RegionOptions,
   type RegionScope,

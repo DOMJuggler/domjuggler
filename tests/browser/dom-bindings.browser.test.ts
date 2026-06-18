@@ -308,6 +308,46 @@ describe('DOM bindings', () => {
     expect(() => cleanup()).not.toThrow();
   });
 
+  test('enhance rethrows a cleanup that throws undefined and still disposes', () => {
+    const root = document.createElement('main');
+    const label = document.createElement('span');
+    const [count, setCount] = signal(0);
+
+    root.append(label);
+
+    const cleanup = enhance(root, () => {
+      text(label, count);
+
+      return () => {
+        // A thrown `undefined` must stay distinct from "no error" so the shared
+        // error sink rethrows it instead of silently swallowing the failure.
+        throw undefined;
+      };
+    });
+
+    expect(label.textContent).toBe('0');
+
+    // toThrow() cannot tell a thrown `undefined` from "did not throw", so
+    // capture manually and assert the catch block actually ran.
+    let threw = false;
+    let caught: unknown = 'sentinel';
+
+    try {
+      cleanup();
+    } catch (error) {
+      threw = true;
+      caught = error;
+    }
+
+    expect(threw).toBe(true);
+    expect(caught).toBeUndefined();
+
+    // The owner is still disposed despite the throwing cleanup: the text
+    // binding no longer reacts.
+    setCount(1);
+    expect(label.textContent).toBe('0');
+  });
+
   test('onCleanup timer pattern clears intervals when enhance scope disposes', () => {
     vi.useFakeTimers();
 

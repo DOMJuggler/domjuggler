@@ -1,4 +1,5 @@
 import type { Cleanup } from '../core/types.js';
+import { runAll } from '../internal/error-sink.js';
 import { noop } from '../internal/utils.js';
 import { parseJsonAttribute } from './props.js';
 import { collectIslands } from './scan.js';
@@ -137,30 +138,6 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
     }
 
     onError(error, element, name);
-  }
-
-  // Runs every teardown best-effort: a throwing one does not prevent the
-  // others from running. The first error (if any) is rethrown once all have
-  // been attempted, so callers still observe the failure. Falsy entries are
-  // skipped for convenience.
-  function runAll(teardowns: Array<Cleanup | undefined>): void {
-    const errors: unknown[] = [];
-
-    for (const teardown of teardowns) {
-      if (!teardown) {
-        continue;
-      }
-
-      try {
-        teardown();
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-
-    if (errors.length > 0) {
-      throw errors[0];
-    }
   }
 
   // Fully tears down an island: cancels any pending schedule and runs the
