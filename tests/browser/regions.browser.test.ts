@@ -522,6 +522,58 @@ describe('each', () => {
     expect(root.querySelector('li')?.textContent).toBe('first');
   });
 
+  test("render's index is the creation-time position and does not track reorders", () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        // Bake the index into the row. render runs once per key, so the label
+        // records the position the row was first created at.
+        (item, index) => el('li', `${item}@${index}`),
+      );
+    });
+
+    expect(
+      [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['a@0', 'b@1', 'c@2']);
+
+    // Reversing reuses every row by key (none re-render), so each keeps the
+    // index it was created with: render's `index` is a creation-time snapshot,
+    // not a live position. (key()'s index, by contrast, is recomputed every
+    // reconcile.) Close over a signal if a live index is needed.
+    setItems(['c', 'b', 'a']);
+
+    expect(
+      [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['c@2', 'b@1', 'a@0']);
+  });
+
+  test("a new row gets its current index; reused rows keep render's original index", () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item, index) => el('li', `${item}@${index}`),
+      );
+    });
+
+    // Prepend a new key: a/b/c are reused (labels frozen at their original
+    // indices), while the new row 'x' renders at its current index 0.
+    setItems(['x', 'a', 'b', 'c']);
+
+    expect(
+      [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['x@0', 'a@0', 'b@1', 'c@2']);
+  });
+
   test('reconciles rows that render no nodes without disturbing visible order', () => {
     const root = el('ul');
 
