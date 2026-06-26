@@ -216,11 +216,11 @@ the whole thing).
 
 **The data structure.** An `Owner` is just
 `{ children, cleanups, finalizers, parent, disposed }`
-([owner.ts:22](../src/internal/owner.ts#L22)). Owners form a tree via `parent`
+([owner.ts](../src/internal/owner.ts)). Owners form a tree via `parent`
 and `children`; disposing a node disposes its whole subtree. There is one
-module-level `currentOwner` ([owner.ts:30](../src/internal/owner.ts#L30)) — the
+module-level `currentOwner` ([owner.ts](../src/internal/owner.ts)) — the
 "who owns work created right now" pointer — swapped by `runWithOwner()`
-([owner.ts:51](../src/internal/owner.ts#L51)). When `effect`/`root`/`enhance`
+([owner.ts](../src/internal/owner.ts)). When `effect`/`root`/`enhance`
 run your code, they set `currentOwner` first, so any `onCleanup` you call lands
 on the right node automatically. That implicit-context trick is what lets the API
 stay so terse.
@@ -228,7 +228,7 @@ stay so terse.
 **The two teardown verbs — this is the crux of the file.** There are two ways an
 owner is torn down, and the difference is the whole point:
 
-| | `clearOwner` ([L80](../src/internal/owner.ts#L80)) | `disposeOwner` ([L93](../src/internal/owner.ts#L93)) |
+| | [`clearOwner`](../src/internal/owner.ts) | [`disposeOwner`](../src/internal/owner.ts) |
 |---|---|---|
 | Sets `disposed`? | **No** | **Yes** (+ detaches from parent) |
 | Runs finalizers? | **No** | **Yes — first** |
@@ -238,7 +238,7 @@ owner is torn down, and the difference is the whole point:
 Why two? Because an effect that *re-runs* must release the previous run's
 children and cleanups but **stay alive in the graph** — so it calls `clearOwner`.
 An effect that is *disposed* must additionally **leave the dependency network**,
-so `disposeOwner` runs **finalizers first** ([L105](../src/internal/owner.ts#L105)).
+so `disposeOwner` runs **finalizers first** ([owner.ts](../src/internal/owner.ts)).
 The finalizer is exactly the "unsubscribe me from my sources" callback that
 `createMemo`/`createEffect` register (you will meet it in Phase 2). Running it
 *before* user cleanups guarantees a node is out of the graph before any cleanup
@@ -246,15 +246,15 @@ can trigger more reactive work — no resurrection mid-teardown.
 
 **Two low-level details that matter:**
 - **LIFO, and ownership-transfer iteration.** `runCleanupList` drains with
-  `pop()` ([L150](../src/internal/owner.ts#L150)) and `disposeChildren` walks
-  **reverse** after `splice(0)`-ing the array ([L131–133](../src/internal/owner.ts#L131)).
+  `pop()` ([owner.ts](../src/internal/owner.ts)) and `disposeChildren` walks
+  **reverse** after `splice(0)`-ing the array ([owner.ts](../src/internal/owner.ts)).
   Splicing first *takes ownership of the list* so a cleanup that triggers more
   disposal can't make the loop visit a child twice. Resources release
   inner-to-outer, mirroring construction order.
 - **First-error-wins, best-effort.** Every step runs even if one throws; the
   *first* error is kept and rethrown at the end (so teardown always completes,
   but failures still surface). The `NO_ERROR` symbol
-  ([L7](../src/internal/owner.ts#L7)) — not a `!== undefined` check — exists so a
+  ([owner.ts](../src/internal/owner.ts)) — not a `!== undefined` check — exists so a
   cleanup doing `throw undefined` still rethrows instead of being read as "no
   error." **Remember this pattern**; Phase 8 shows it reused in five places.
 
@@ -299,8 +299,8 @@ heart of the library and the densest read in the tour, so take it in six passes.
 ### 2a — The data model (the vocabulary everything else uses)
 
 Three node types — `SignalNode` / `MemoNode` / `EffectNode`
-([graph.ts:16–42](../src/internal/graph.ts#L16)) — plus a small set of
-module-level state ([L46–50](../src/internal/graph.ts#L46)). Two low-level
+([graph.ts](../src/internal/graph.ts)) — plus a small set of
+module-level state ([graph.ts](../src/internal/graph.ts)). Two low-level
 choices to notice and ask "why":
 
 - **`sources: Map<SourceNode, number>`** on every computation, not a `Set`. The
@@ -327,54 +327,52 @@ decision keys off them. They are exactly the `let`s that force one-instance-per-
 
 ### 2b — Read & track (the *pull* / subscribe side)
 
-`readSignal` → `trackSource` ([L330](../src/internal/graph.ts#L330)). Tracking
+`readSignal` → `trackSource` ([graph.ts](../src/internal/graph.ts)). Tracking
 records the edge **both ways** (source remembers subscriber; subscriber remembers
 source + its current version) and is **skipped entirely when there is no
 `activeComputation`**. That single guard is the whole secret of "reads inside an
 effect subscribe; reads at the top level don't."
 
-`readMemo` → `ensureMemo` ([L200](../src/internal/graph.ts#L200)) is **lazy**: a
+`readMemo` → `ensureMemo` ([graph.ts](../src/internal/graph.ts)) is **lazy**: a
 memo recomputes on *read*, and only if it is `dirty` (or `check` *and* a source
 truly changed). An unread memo never computes — that laziness is a feature.
 
 ### 2c — Write & propagate (the *push* side)
 
-`writeSignal` ([L164](../src/internal/graph.ts#L164)) is small but every line
+`writeSignal` ([graph.ts](../src/internal/graph.ts)) is small but every line
 earns its place:
-- **`Object.is` equality cutoff** ([L173](../src/internal/graph.ts#L173)):
+- **`Object.is` equality cutoff** ([graph.ts](../src/internal/graph.ts)):
   writing the same value is a no-op — no version bump, no propagation. Free
   short-circuit.
 - bump `version`, `markSubscribersDirty`, then `flushIfNeeded`.
 
 **The two-colour scheme — the glitch-free trick, and the single most important
 idea in the file.** A *direct* subscriber of the changed signal is marked
-**`dirty`** ([L357](../src/internal/graph.ts#L357) /
-[L397](../src/internal/graph.ts#L397)). But everything *downstream of a memo* is
-only marked **`check`** ([L382](../src/internal/graph.ts#L382) /
-[L406](../src/internal/graph.ts#L406)) — "a source of yours *might* have changed;
-don't recompute yet, verify when asked." Marking propagates as a wave of `check`
-down the graph without recomputing anything. The recompute happens later, pulled
+**`dirty`** (via `markMemoDirty` / `markEffectDirty`). But everything
+*downstream of a memo* is only marked **`check`** (via `markMemoCheck` /
+`markEffectCheck`) — "a source of yours *might* have changed; don't recompute
+yet, verify when asked." Marking propagates as a wave of `check` down the graph without recomputing anything. The recompute happens later, pulled
 on demand, and that ordering is what stops a diamond (A→B, A→C, B&C→D) from
 running D twice or with a stale half. (Note the `[...subscribers]` copy when
 iterating: the set mutates as nodes resubscribe, so it iterates a snapshot.)
 
 ### 2d — Pull & recompute (where `check` gets resolved)
 
-`recomputeMemo` ([L221](../src/internal/graph.ts#L221)) and `runEffect`
-([L253](../src/internal/graph.ts#L253)) share one shape:
+`recomputeMemo` ([graph.ts](../src/internal/graph.ts)) and `runEffect`
+([graph.ts](../src/internal/graph.ts)) share one shape:
 
 1. **`clearOwner` + `cleanupSources`** — drop the previous run's children and
-   dependencies ([L227–228](../src/internal/graph.ts#L227)). Because deps are
+   dependencies ([graph.ts](../src/internal/graph.ts)). Because deps are
    re-collected from scratch each run, dependencies are fully **dynamic**: an
    `if` that reads different signals on different runs subscribes to different
    things each time, automatically. This is `clearOwner` from Phase 1 doing its
    job.
 2. set `state = 'running'`, run the user fn under `runComputation`, which sets
-   `activeComputation` and bumps `executionDepth` ([L313](../src/internal/graph.ts#L313)).
-3. **`hasSourceChanged`** ([L299](../src/internal/graph.ts#L299)) resolves a
+   `activeComputation` and bumps `executionDepth` ([graph.ts](../src/internal/graph.ts)).
+3. **`hasSourceChanged`** ([graph.ts](../src/internal/graph.ts)) resolves a
    `check`: for each source, ensure upstream memos first, then compare the stored
    version snapshot to the current version. The payoff lives at
-   [L231](../src/internal/graph.ts#L231): **a memo bumps its own version only
+   [graph.ts](../src/internal/graph.ts): **a memo bumps its own version only
    when its output actually changes** (`Object.is` again). So a memo that
    recomputes to the same value does **not** wake its subscribers — an equality
    cutoff that can prune whole subtrees of work.
@@ -384,9 +382,9 @@ iterating: the set mutates as nodes resubscribe, so it iterates a snapshot.)
 This sub-section is *why your updates appear when they do.*
 
 - Effects don't run inline when marked dirty — they're pushed onto `effectQueue`
-  with a `queued` dedup flag (`enqueueEffect`, [L420](../src/internal/graph.ts#L420)),
+  with a `queued` dedup flag (`enqueueEffect`, [graph.ts](../src/internal/graph.ts)),
   so an effect can be marked ten times but runs once per flush.
-- `flushIfNeeded` ([L429](../src/internal/graph.ts#L429)) flushes **only when
+- `flushIfNeeded` ([graph.ts](../src/internal/graph.ts)) flushes **only when
   `batchDepth === 0 && executionDepth === 0 && !flushing`.** Read that condition
   slowly — it is the entire update-timing model in one line:
 
@@ -397,26 +395,26 @@ This sub-section is *why your updates appear when they do.*
   | inside `batch()` (`batchDepth > 0`) | queued, drained once on the outermost batch exit |
 
   (Event handlers are *not* auto-batched — wrap multi-write handlers in `batch()`.)
-- `flushEffects` ([L435](../src/internal/graph.ts#L435)) drains FIFO and guards
-  runaway loops with `maxUpdateDepth = 1000` ([L44](../src/internal/graph.ts#L44))
+- `flushEffects` ([graph.ts](../src/internal/graph.ts)) drains FIFO and guards
+  runaway loops with `maxUpdateDepth = 1000` ([graph.ts](../src/internal/graph.ts))
   → "Reactive update depth exceeded."
 - Re-entrancy guards: a node found `'running'` throws "Circular reactive update
   detected." And `markEffectCheck` has a subtle case
-  ([L414](../src/internal/graph.ts#L414)): an effect that writes a memo it
+  ([graph.ts](../src/internal/graph.ts)): an effect that writes a memo it
   depends on *while running* is rescheduled (`running → dirty`) rather than
   re-entered — turning would-be recursion into a follow-up pass.
 
 ### 2f — Batch, untrack, and error handling
 
-- `runBatch` ([L110](../src/internal/graph.ts#L110)) increments `batchDepth` and,
+- `runBatch` ([graph.ts](../src/internal/graph.ts)) increments `batchDepth` and,
   on the **outermost** exit, flushes — **even if the body threw**, so observers
   still see the writes that completed before the throw.
-- `runUntracked` ([L148](../src/internal/graph.ts#L148)) nulls
+- `runUntracked` ([graph.ts](../src/internal/graph.ts)) nulls
   `activeComputation` so reads don't subscribe — *without* touching the owner, so
   cleanups still register correctly.
 - Flush errors are first-error-wins too (Phase 1's pattern again): a throwing
   effect doesn't stop the queue draining
-  ([L467–474](../src/internal/graph.ts#L467)).
+  ([graph.ts](../src/internal/graph.ts)).
 
 **Experiments (predict first!):**
 
@@ -457,14 +455,14 @@ the *mapping* and the JSDoc (the canonical contract). Four spots reward a pause:
 
 - `effect()` ([effect.ts](../src/core/effect.ts)) has **two overloads**: return a
   `Cleanup`, or rely on `onCleanup()`. A returned function is registered via
-  `addOwnerCleanup` ([graph.ts:280](../src/internal/graph.ts#L280)) — the convenience
+  `addOwnerCleanup` ([graph.ts](../src/internal/graph.ts)) — the convenience
   path layered on top of the primary `onCleanup` hook.
 - `root()` ([root.ts](../src/core/root.ts)) disposes itself if setup throws — the
   only error path in the core wrappers, and the safety net `enhance` builds on
   in Phase 5.
 - `memo` read-after-dispose: a disposed memo keeps serving its last value, but
   *throws* if it was disposed before it ever computed
-  ([graph.ts:185](../src/internal/graph.ts#L185)). Find the test for this.
+  ([graph.ts](../src/internal/graph.ts)). Find the test for this.
 - `types.ts` is the shared vocabulary (`Accessor`, `Setter`, `MaybeAccessor`,
   `Cleanup`) used by *every* layer above — `MaybeAccessor` in particular is the
   type that lets the DOM bindings in Phase 4 accept "static value or reactive
@@ -520,7 +518,7 @@ Two are worth studying closely because they encode the library's philosophy:
   classes / inline styles already on the server-rendered element survive. That is
   the **enhancement-first** principle showing up at the lowest level — compare
   with `text`, which fully owns and replaces its node's children.
-- `style` ([style.ts:74](../src/dom/style.ts#L74)) parses a CSS *string* by
+- `style` ([style.ts](../src/dom/style.ts)) parses a CSS *string* by
   round-tripping it through a throwaway element's `style.cssText` — letting the
   browser parse CSS instead of hand-rolling a parser.
 
@@ -549,12 +547,12 @@ leaking even if a cleanup throws?** And how does the same primitive express both
 
 - **`enhance()`** is `root()` + your `setup` + a **combined, idempotent
   teardown**. The teardown runs your cleanup *then* `dispose`, via `runAll`
-  ([enhance.ts:76](../src/dom/enhance.ts#L76)) — so **`dispose` still runs even
+  ([enhance.ts](../src/dom/enhance.ts)) — so **`dispose` still runs even
   if your cleanup throws** (owned effects never leak through a teardown error),
   and a `disposed` flag makes a second call a no-op. This is the Phase 1 owner
   tree wearing a DOM-shaped hat.
 - **`mount()`** is *literally* `root.replaceChildren()` then `enhance()`
-  ([mount.ts:49](../src/dom/mount.ts#L49)). That one extra line **is the SSR
+  ([mount.ts](../src/dom/mount.ts)). That one extra line **is the SSR
   boundary:**
 
   | | `enhance(root, setup)` | `mount(root, setup)` |
@@ -601,14 +599,14 @@ at once. Read the shared machinery first; it makes both operators short.
 
 ### The shared machinery (`region.ts`)
 
-- **Comment anchors.** `createAnchors` ([region.ts:70](../src/dom/region.ts#L70))
+- **Comment anchors.** `createAnchors` ([region.ts](../src/dom/region.ts))
   inserts a pair of comment nodes (`<!--when-->`/`<!--/when-->`). Content lives
   *between* them, so the operator owns an exact DOM range and never touches
   siblings — the surgical-slice mechanism in one move.
-- **`toNodeArray`** ([region.ts:42](../src/dom/region.ts#L42)) flattens a render
+- **`toNodeArray`** ([region.ts](../src/dom/region.ts)) flattens a render
   result (node / fragment / array / nullish). It captures a fragment's children
   **before** insertion, because inserting a fragment empties it.
-- **`captureRegionOwner`** ([region.ts:140](../src/dom/region.ts#L140)) — *the
+- **`captureRegionOwner`** ([region.ts](../src/dom/region.ts)) — *the
   key insight of the whole phase, and the reason regions don't leak.* Branch/row
   scopes are parented to the owner active **when the operator was created**, not
   to the controlling effect. Why does that matter? The controlling effect
@@ -619,7 +617,7 @@ at once. Read the shared machinery first; it makes both operators short.
   reconcile (`each`) or its branch flips away (`when`) — or when the surrounding
   scope disposes — never just because the effect re-ran. This is Phase 1 and
   Phase 2 interacting in a way you could only design once you understood both.
-- **`renderScope`** ([region.ts:109](../src/dom/region.ts#L109)) ties it
+- **`renderScope`** ([region.ts](../src/dom/region.ts)) ties it
   together: `runWithOwner(regionOwner, () => root(...))`, render **untracked**,
   register node removal as an `onCleanup` **before inserting** (so a mid-insert
   throw still detaches whatever made it in), then insert. Returns
@@ -627,9 +625,9 @@ at once. Read the shared machinery first; it makes both operators short.
 
 ### `when` — conditional swap
 
-The controlling `effect` ([when.ts:70](../src/dom/when.ts#L70)) reads `condition`
+The controlling `effect` ([when.ts](../src/dom/when.ts)) reads `condition`
 (tracked) and does everything else **untracked**. The crucial optimisation is the
-**flip guard** ([when.ts:77](../src/dom/when.ts#L77)): `if (rendered && visible
+**flip guard** ([when.ts](../src/dom/when.ts)): `if (rendered && visible
 === shown) return`. An upstream signal can change a hundred times, but as long as
 the *boolean* doesn't flip, the active branch's DOM and internal state are left
 **completely untouched** — no churn. The swap itself uses an `ErrorSink` so a
@@ -639,19 +637,19 @@ aborting the swap (Phase 1's pattern, applied to DOM).
 ### `each` — keyed list reconciliation
 
 The densest function in the repo: `reconcile`
-([each.ts:137](../src/dom/each.ts#L137)). Its job is to turn "old rows" + "new
+([each.ts](../src/dom/each.ts)). Its job is to turn "old rows" + "new
 items" into the minimal-ish set of mounts, moves, and disposes. Walk it slowly:
 
-1. **Sync from the start** ([L158](../src/dom/each.ts#L158)) — reuse leading rows
+1. **Sync from the start** ([each.ts](../src/dom/each.ts)) — reuse leading rows
    whose key is unchanged (the common "append/prepend" fast path).
-2. **Sync from the end** ([L170](../src/dom/each.ts#L170)) — same from the tail.
+2. **Sync from the end** ([each.ts](../src/dom/each.ts)) — same from the tail.
 3. Then one of three cases:
 
    | Case | Condition | Action |
    |---|---|---|
-   | only new remain | [L182](../src/dom/each.ts#L182) | mount the new rows |
-   | only old remain | [L194](../src/dom/each.ts#L194) | dispose the leftover rows |
-   | mixed middle | [L203](../src/dom/each.ts#L203) | build a `key → newIndex` map, reuse matches, dispose the rest, create the unmatched, then **place right-to-left** carrying the reference node leftward (`refAfter`, [L117](../src/dom/each.ts#L117)) |
+   | only new remain | [each.ts](../src/dom/each.ts) | mount the new rows |
+   | only old remain | [each.ts](../src/dom/each.ts) | dispose the leftover rows |
+   | mixed middle | [each.ts](../src/dom/each.ts) | build a `key → newIndex` map, reuse matches, dispose the rest, create the unmatched, then **place right-to-left** carrying the reference node leftward (`refAfter`, [each.ts](../src/dom/each.ts)) |
 
    The right-to-left placement is a deliberate low-level choice: seeding the
    insertion reference once and carrying it leftward keeps placement **linear**
@@ -697,7 +695,7 @@ a small but careful state machine layered on the cancellation primitive from
 [islands/runtime.ts](../src/islands/runtime.ts).
 
 **Start with the small pieces:**
-- `scheduleTask` ([scheduler.ts:8](../src/internal/scheduler.ts#L8)) —
+- `scheduleTask` ([scheduler.ts](../src/internal/scheduler.ts)) —
   `queueMicrotask` + a `cancelled` flag. The cancellation primitive everything
   else is built on: schedule work, get back a way to call it off.
 - `collectIslands` ([scan.ts](../src/islands/scan.ts)) — checks the root itself
@@ -716,8 +714,8 @@ a small but careful state machine layered on the cancellation primitive from
   | `media` | `matchMedia` + `change` | scheduled load if no query / already matching |
 
 **Then the state machine — `createIslandRuntime`
-([runtime.ts:79](../src/islands/runtime.ts#L79)).** It tracks every island
-through five collections ([runtime.ts:83–88](../src/islands/runtime.ts#L83)):
+([runtime.ts](../src/islands/runtime.ts)).** It tracks every island
+through five collections ([runtime.ts](../src/islands/runtime.ts)):
 
 | Collection | Holds | Purpose |
 |---|---|---|
@@ -729,28 +727,25 @@ through five collections ([runtime.ts:83–88](../src/islands/runtime.ts#L83)):
 
 The flows worth tracing:
 
-- **The token guard** in `hydrate` ([runtime.ts:166](../src/islands/runtime.ts#L166))
+- **The token guard** in `hydrate` ([runtime.ts](../src/islands/runtime.ts))
   — this is the answer to the async-staleness problem. The function snapshots
   `currentToken`, then re-checks `tokens.get(element) === currentToken`
-  **twice** — after `resolve` and after `init`
-  ([L195](../src/islands/runtime.ts#L195), [L208](../src/islands/runtime.ts#L208))
-  — and if the token moved (element disposed/re-scheduled mid-load) it discards
-  *and disposes* the now-stale result. The `finally`
-  ([L220](../src/islands/runtime.ts#L220)) reclaims tokens so failed/no-op
+  **twice** — after `resolve` and after `init` — and if the token moved (element disposed/re-scheduled mid-load) it discards
+  *and disposes* the now-stale result. The `finally` block reclaims tokens so failed/no-op
   hydrations don't slowly retain detached elements.
 - **The error policy.** Scheduled (`start`/`scan`) failures route to `onError`
   (default `console.error`); a **direct `hydrate()` call rejects to its caller**
-  instead ([runtime.ts:277](../src/islands/runtime.ts#L277)). A throwing
+  instead ([runtime.ts](../src/islands/runtime.ts)). A throwing
   `getStrategy`/`getMediaQuery` is treated as a per-island background failure,
-  not a scan-wide crash ([schedule, L284](../src/islands/runtime.ts#L284)).
-- **`normalizeIslandInit`** ([runtime.ts:18](../src/islands/runtime.ts#L18))
+  not a scan-wide crash (handled in `schedule`).
+- **`normalizeIslandInit`** ([runtime.ts](../src/islands/runtime.ts))
   accepts `{ init }`, `{ default: fn }`, and `{ default: { init } }` — flexible
   module shapes, so the runtime doesn't care how an island was authored.
-- **`destroy`** ([runtime.ts:321](../src/islands/runtime.ts#L321)) disposes the
+- **`destroy`** ([runtime.ts](../src/islands/runtime.ts)) disposes the
   *union* of every tracked element, best-effort (Phase 1 again).
 
 **Security note worth reading in full:** the `resolve` doc
-([types.ts:74](../src/islands/types.ts#L74)) — `data-island` is markup-controlled
+([types.ts](../src/islands/types.ts)) — `data-island` is markup-controlled
 input that becomes an `import()` specifier, so it must be validated or
 allowlisted. This is the one place island markup can reach a dangerous sink, and
 it ties directly into Phase 8.
