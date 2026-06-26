@@ -1,8 +1,12 @@
 # Code Tour — Investigating the Internals, Step by Step
 
-A step-by-step plan for reading the `domjuggler` source until you understand
-*how it actually works* — the reactive graph, the owner tree, the DOM bridge,
-anchored regions, and the islands runtime — not just how to call the API.
+A guided read through the `domjuggler` source until you understand *how it
+actually works* — the reactive graph, the owner tree, the DOM bridge, anchored
+regions, and the islands runtime — not just how to call the API.
+
+This is written as **one story told in nine phases**. Each phase states the
+*problem* it solves before showing the code that solves it, then hands off to the
+next. Read in order: every phase builds on the one before.
 
 ## Who this is for, and how it differs from the other docs
 
@@ -11,15 +15,14 @@ anchored regions, and the islands runtime — not just how to call the API.
 - [Technical Reading Path](./technical-tutorial.md) gives a bare file order.
 - [Technical Deep Dive](./technical-deep-dive.md) is a *reference* walkthrough —
   good to keep open beside this one.
-- **This document is a curriculum.** Each phase is a self-contained study unit
-  with the same loop: **Read → Trace → Experiment → Verify.** You read a file,
-  follow one concrete call path through it, run a small experiment that you
-  *predict the outcome of first*, then open the test that locks the behaviour in.
+- **This document is a curriculum.** Each phase runs the same loop: **Read →
+  Trace → Experiment → Verify.** You read a file, follow one concrete call path,
+  run a small experiment that you *predict the outcome of first*, then open the
+  test that locks the behaviour in.
 
 Work the phases in order. They go **foundation-first (inside-out)**: the engine
-at the bottom, the public API at the top. Each phase only depends on the ones
-before it. Budget ~30–60 min per phase; the graph (Phase 2) and regions
-(Phase 6) are the dense ones — give them more.
+at the bottom, the public API at the top. Budget ~30–60 min per phase; the graph
+(Phase 2) and regions (Phase 6) are the dense ones — give them more.
 
 The `src/` tree is about 2,600 lines including JSDoc and types (roughly 1,600 of
 actual logic) — small enough that you can genuinely read all of it.
@@ -118,7 +121,38 @@ Two rules this layout enforces (worth confirming as you read):
 
 ---
 
-## Phase 0 — Orientation: the public surface (30 min)
+## The through-line: one problem, nine chapters
+
+domjuggler exists to answer a single question: **how do you keep the DOM in sync
+with changing state — precisely, with no virtual DOM, and with nothing leaking?**
+Every phase is one sub-problem of that question. Skim this table now; it is the
+spine the rest of the document hangs on, and each phase refers back to it.
+
+| Phase | The problem it solves |
+|------:|------------------------|
+| **0** | *What am I even looking at?* Find the seams and the public/private boundary. |
+| **1** | Reactive code creates long-lived subscriptions and side effects. **How do you guarantee every one of them is torn down?** → the ownership tree. |
+| **2** | When a value changes, **how does it find exactly the computations that depend on it, run each once, in the right order, with no stale reads?** → the reactive graph. |
+| **3** | **What do the public names (`signal`, `effect`, …) actually map to?** → the thin veneer over Phases 1–2. |
+| **4** | The engine knows nothing about the DOM. **How does a signal actually move text into a node?** → the bind bridge. |
+| **5** | A page needs *somewhere* to attach behaviour and *one switch* to tear it all down. **How?** → `enhance`/`mount` scopes. |
+| **6** | Bindings update existing nodes. **How do you add / remove / reorder nodes surgically — without re-rendering the parent or leaking the removed ones?** → anchored regions. |
+| **7** | Big pages shouldn't hydrate everything at once. **How do you lazily activate marked elements, host-agnostically, without races?** → the islands runtime. |
+| **8** | **What recurring patterns make all of the above robust?** → error handling, security-by-construction, the build gate. |
+| **9** | **Can you trace it end to end and extend it?** → capstone. |
+
+A one-line plot summary to carry with you: **Phase 1 builds the safety net,
+Phase 2 builds the engine, Phases 4–6 wire that engine to the DOM, Phase 7 wraps
+it for lazy delivery, and Phase 8 is the glue that keeps it all from falling
+apart.**
+
+---
+
+## Phase 0 — Orientation: the public surface
+
+**Where we are in the story.** Before reading any mechanism, you need the map:
+what is public, what is private, and where the seams are. Get this and you will
+always know which layer a given file belongs to.
 
 **Read:** [package.json](../package.json) (`exports` field) ·
 [src/index.ts](../src/index.ts) · the three barrels
@@ -127,18 +161,22 @@ Two rules this layout enforces (worth confirming as you read):
 [src/islands/index.ts](../src/islands/index.ts) ·
 [Architecture](./architecture.md).
 
-**Read for:** the boundary between *public* and *internal*. Notice that
-`src/internal/*` is exported by **no** barrel — scanning, prop parsing,
-scheduling, graph, and owner internals are deliberately private. The public
-surface is curated by hand (no `export *`).
+**The shape of the package.** There are four public API layers, each a
+hand-written barrel that re-exports a curated set of names — never `export *`.
+Internal helpers (`src/internal/*`, island scanning, prop parsing) are exported
+by **no** barrel, so they cannot leak into the public surface by accident.
+
+| Import specifier | Source barrel | What it gives you |
+|---|---|---|
+| `domjuggler` | [src/index.ts](../src/index.ts) | everything (re-exports the three layers below) |
+| `domjuggler/core` | [src/core/index.ts](../src/core/index.ts) | reactivity only, DOM-free |
+| `domjuggler/dom` | [src/dom/index.ts](../src/dom/index.ts) | bindings + `enhance`/`mount` + `when`/`each` |
+| `domjuggler/islands` | [src/islands/index.ts](../src/islands/index.ts) | the islands runtime |
 
 **Key questions to answer:**
-- The `exports` map has six keys — `.`, `./core`, `./dom`, `./islands`,
-  `./standalone`, and `./package.json`. Which **four** are the public *API
-  layers*, and which source file backs each? (`./package.json` is a utility key;
-  `./standalone` is the next question.)
-- What is `./standalone` and why does it map to a *different* built file but the
-  *same* types?
+- The `exports` map has six keys — the four above plus `./standalone` and
+  `./package.json`. What is `./standalone`, and why does it map to a *different*
+  built file but the *same* types?
 - `src/index.ts` adds zero runtime logic. What is its only job?
 
 *Where it's answered:* the `exports` field in [package.json](../package.json) and
@@ -149,19 +187,29 @@ the standalone split: [tsdown.config.ts](../tsdown.config.ts) (code-split, for
 bundlers) vs [tsdown.standalone.config.ts](../tsdown.standalone.config.ts) (one
 self-contained file, `dts: false` so it reuses the main `dist/index.d.ts`).
 
-**Experiment:** open [tests/unit/exports.test.ts](../tests/unit/exports.test.ts)
-— it asserts the exact public surface. This is your "what counts as public" map.
-
-**Verify:** `npm run test:unit` → the `exports` test passes. You now know the
-shape of everything the rest of the tour explains.
+**Verify:** [tests/unit/exports.test.ts](../tests/unit/exports.test.ts)
+smoke-checks the *planned* surface — it asserts a few representative exports are
+present and that island internals stay out, rather than pinning the complete
+export list. Treat it as a sketch of "what counts as public," and read the
+barrels themselves for the full picture. Run `npm run test:unit`; the `exports`
+test passes. You now know the shape of everything the rest of the tour explains.
 
 ---
 
 ## Phase 1 — Ownership & cleanup: the spine
 
-> The single most important file in the codebase. Effects, memos, regions,
-> `enhance`, and islands *all* hang their teardown off this tree. Understand it
-> first and everything else clicks.
+**The problem.** Reactivity is dangerous on its own. The moment you write
+`effect(() => text(node, count))`, you have created a *subscription* (the effect
+listens to `count`) and a *side effect* (it touches the DOM). Multiply that by a
+page full of widgets, and the question that decides whether the library is usable
+is: **when a widget goes away, how do you guarantee every effect, listener,
+timer, and child scope it created goes away too — with nothing left subscribed to
+a dead node?** domjuggler answers this *before* it does any reactivity, with an
+ownership tree. This is why it is Phase 1: everything later (effects, memos,
+regions, `enhance`, islands) hangs its teardown here.
+
+> The single most important file in the codebase. Understand it first and
+> everything else clicks.
 
 **Read:** [src/internal/owner.ts](../src/internal/owner.ts) (161 lines — read
 the whole thing).
@@ -169,12 +217,16 @@ the whole thing).
 **The data structure.** An `Owner` is just
 `{ children, cleanups, finalizers, parent, disposed }`
 ([owner.ts:22](../src/internal/owner.ts#L22)). Owners form a tree via `parent`
-and `children`. There is one module-level `currentOwner`
-([owner.ts:30](../src/internal/owner.ts#L30)) — the "who owns work created right
-now" pointer — swapped by `runWithOwner()`
-([owner.ts:51](../src/internal/owner.ts#L51)).
+and `children`; disposing a node disposes its whole subtree. There is one
+module-level `currentOwner` ([owner.ts:30](../src/internal/owner.ts#L30)) — the
+"who owns work created right now" pointer — swapped by `runWithOwner()`
+([owner.ts:51](../src/internal/owner.ts#L51)). When `effect`/`root`/`enhance`
+run your code, they set `currentOwner` first, so any `onCleanup` you call lands
+on the right node automatically. That implicit-context trick is what lets the API
+stay so terse.
 
-**The two teardown verbs — this is the crux of the file:**
+**The two teardown verbs — this is the crux of the file.** There are two ways an
+owner is torn down, and the difference is the whole point:
 
 | | `clearOwner` ([L80](../src/internal/owner.ts#L80)) | `disposeOwner` ([L93](../src/internal/owner.ts#L93)) |
 |---|---|---|
@@ -183,28 +235,33 @@ now" pointer — swapped by `runWithOwner()`
 | Runs children + cleanups? | Yes | Yes |
 | Used for | an effect/memo **re-running** | permanent **disposal** |
 
-A re-running effect must release this run's children and cleanups but **stay in
-the graph**, so it calls `clearOwner`. A disposed effect must *also* leave the
-dependency network, so `disposeOwner` runs **finalizers first**
-([L105](../src/internal/owner.ts#L105)) — and the finalizer is exactly the
-"unsubscribe me from my sources" callback that `createMemo`/`createEffect`
-register (you'll see that in Phase 2).
+Why two? Because an effect that *re-runs* must release the previous run's
+children and cleanups but **stay alive in the graph** — so it calls `clearOwner`.
+An effect that is *disposed* must additionally **leave the dependency network**,
+so `disposeOwner` runs **finalizers first** ([L105](../src/internal/owner.ts#L105)).
+The finalizer is exactly the "unsubscribe me from my sources" callback that
+`createMemo`/`createEffect` register (you will meet it in Phase 2). Running it
+*before* user cleanups guarantees a node is out of the graph before any cleanup
+can trigger more reactive work — no resurrection mid-teardown.
 
-**Two more invariants to confirm:**
-- **LIFO teardown.** `runCleanupList` uses `pop()`
-  ([L150](../src/internal/owner.ts#L150)) and `disposeChildren` walks **reverse**
-  ([L133](../src/internal/owner.ts#L133)): resources release inner-to-outer.
-- **First-error-wins, best-effort.** Every teardown step runs even if one
-  throws; the *first* error is kept and rethrown at the end. The
-  `NO_ERROR` symbol ([L7](../src/internal/owner.ts#L7)) — not a
-  `!== undefined` check — exists so that a cleanup doing `throw undefined` still
-  rethrows instead of being read as "no error." Remember this pattern; it
-  recurs in `error-sink.ts`, `when`, `each`, and the islands runtime.
+**Two low-level details that matter:**
+- **LIFO, and ownership-transfer iteration.** `runCleanupList` drains with
+  `pop()` ([L150](../src/internal/owner.ts#L150)) and `disposeChildren` walks
+  **reverse** after `splice(0)`-ing the array ([L131–133](../src/internal/owner.ts#L131)).
+  Splicing first *takes ownership of the list* so a cleanup that triggers more
+  disposal can't make the loop visit a child twice. Resources release
+  inner-to-outer, mirroring construction order.
+- **First-error-wins, best-effort.** Every step runs even if one throws; the
+  *first* error is kept and rethrown at the end (so teardown always completes,
+  but failures still surface). The `NO_ERROR` symbol
+  ([L7](../src/internal/owner.ts#L7)) — not a `!== undefined` check — exists so a
+  cleanup doing `throw undefined` still rethrows instead of being read as "no
+  error." **Remember this pattern**; Phase 8 shows it reused in five places.
 
-**Trace:** `createOwner(parent)` → it skips a disposed parent and pushes itself
-into `parent.children`. Then `disposeOwner(parent)` → `disposeChildren` →
-recursive `disposeOwner(child)`. Follow how a single dispose at the top cascades
-through the whole subtree.
+**Trace:** `createOwner(parent)` → skips a disposed parent, pushes itself into
+`parent.children`. Then `disposeOwner(parent)` → `disposeChildren` → recursive
+`disposeOwner(child)`. Follow how one dispose at the top cascades through the
+whole subtree.
 
 **Experiment** (scratch test): nest `root()` inside `root()`, register an
 `onCleanup` in each, dispose the outer. Predict the print order *before* running.
@@ -226,300 +283,411 @@ tree — proof the bookkeeping doesn't leak.
 
 ## Phase 2 — The reactive graph: the engine room
 
-> The heart of the library. ~500 lines doing fine-grained, glitch-free,
-> synchronous reactivity. Read it in six passes — don't try to swallow it whole.
+**The problem.** Phase 1 gave you safe teardown. Now the central act: a signal
+changes, and *something* must (a) find exactly the computations that read it,
+(b) run each of them **once**, (c) in an order where nobody reads a stale value,
+and (d) skip work that doesn't actually need redoing. Do this wrong and you get
+either missed updates or the classic "glitch" — a diamond dependency where a node
+recomputes twice or with one fresh and one stale input. This file is domjuggler's
+answer: a fine-grained, glitch-free, **synchronous** push-pull graph. It is the
+heart of the library and the densest read in the tour, so take it in six passes.
+
+> ~500 lines. Don't try to swallow it whole — follow the six sub-sections.
 
 **Read:** [src/internal/graph.ts](../src/internal/graph.ts).
 
-### 2a — The data model
+### 2a — The data model (the vocabulary everything else uses)
 
-`SignalNode` / `MemoNode` / `EffectNode`
-([graph.ts:16–42](../src/internal/graph.ts#L16)). Note:
-- `state: 'clean' | 'check' | 'dirty' | 'running' | 'disposed'` — the node
-  colour machine.
-- `sources: Map<SourceNode, number>` on computations — each dependency stored
-  **with a version snapshot**. This is how the graph later decides "did anything
-  I read actually change?"
-- `subscribers: Set<ComputationNode>` on sources — the reverse edges.
-- The module singletons at [L46–50](../src/internal/graph.ts#L46):
-  `activeComputation`, `batchDepth`, `executionDepth`, `flushing`,
-  `effectQueue`. Every read/write/flush decision keys off these five.
+Three node types — `SignalNode` / `MemoNode` / `EffectNode`
+([graph.ts:16–42](../src/internal/graph.ts#L16)) — plus a small set of
+module-level state ([L46–50](../src/internal/graph.ts#L46)). Two low-level
+choices to notice and ask "why":
+
+- **`sources: Map<SourceNode, number>`** on every computation, not a `Set`. The
+  number is a **version snapshot** taken when the dependency was read. That
+  snapshot is the entire basis for "did anything I read *actually* change?" later
+  — a plain set couldn't answer that.
+- **`subscribers: Set<ComputationNode>`** on every source — the reverse edges,
+  so a write can find its dependents in O(1) each.
+
+The node's `state` is a five-value colour machine. Internalise this table; the
+rest of the file is just transitions between these:
+
+| State | Meaning | Set when |
+|---|---|---|
+| `clean` | value current, no work needed | after a successful recompute |
+| `check` | a source *might* have changed — verify first | something upstream of a **memo** went dirty |
+| `dirty` | a source *definitely* changed — must recompute | a **direct** source changed |
+| `running` | executing now (re-entry guard) | during its own recompute/run |
+| `disposed` | gone from the graph for good | the owner finalizer ran (Phase 1) |
+
+The module singletons (`activeComputation`, `batchDepth`, `executionDepth`,
+`flushing`, `effectQueue`) are the "current context" — every read/write/flush
+decision keys off them. They are exactly the `let`s that force one-instance-per-page.
 
 ### 2b — Read & track (the *pull* / subscribe side)
 
 `readSignal` → `trackSource` ([L330](../src/internal/graph.ts#L330)). Tracking
-adds the edge **both ways** (source remembers subscriber, subscriber remembers
-source+version) and is skipped when there is no `activeComputation`. That is the
-whole secret of "reads inside an effect subscribe; reads outside don't."
+records the edge **both ways** (source remembers subscriber; subscriber remembers
+source + its current version) and is **skipped entirely when there is no
+`activeComputation`**. That single guard is the whole secret of "reads inside an
+effect subscribe; reads at the top level don't."
 
-`readMemo` → `ensureMemo` ([L200](../src/internal/graph.ts#L200)): lazy. A memo
-recomputes on *read*, and only if dirty (or `check` + a source really changed).
+`readMemo` → `ensureMemo` ([L200](../src/internal/graph.ts#L200)) is **lazy**: a
+memo recomputes on *read*, and only if it is `dirty` (or `check` *and* a source
+truly changed). An unread memo never computes — that laziness is a feature.
 
 ### 2c — Write & propagate (the *push* side)
 
-`writeSignal` ([L164](../src/internal/graph.ts#L164)):
-- `Object.is` equality cutoff ([L173](../src/internal/graph.ts#L173)) — setting
-  the same value is a no-op, no propagation.
-- bump `version`, then `markSubscribersDirty`, then `flushIfNeeded`.
+`writeSignal` ([L164](../src/internal/graph.ts#L164)) is small but every line
+earns its place:
+- **`Object.is` equality cutoff** ([L173](../src/internal/graph.ts#L173)):
+  writing the same value is a no-op — no version bump, no propagation. Free
+  short-circuit.
+- bump `version`, `markSubscribersDirty`, then `flushIfNeeded`.
 
-**The two-colour scheme (the glitch-free trick).** A direct subscriber of the
-changed signal goes **`dirty`** ([L357](../src/internal/graph.ts#L357) /
-[L397](../src/internal/graph.ts#L397)). Everything *downstream of a memo* only
-goes **`check`** ([L382](../src/internal/graph.ts#L382) /
-[L406](../src/internal/graph.ts#L406)) — "a source *might* have changed, verify
-before recomputing." This is what stops a diamond (A → B, A → C, B&C → D) from
-recomputing D twice or with a stale input.
+**The two-colour scheme — the glitch-free trick, and the single most important
+idea in the file.** A *direct* subscriber of the changed signal is marked
+**`dirty`** ([L357](../src/internal/graph.ts#L357) /
+[L397](../src/internal/graph.ts#L397)). But everything *downstream of a memo* is
+only marked **`check`** ([L382](../src/internal/graph.ts#L382) /
+[L406](../src/internal/graph.ts#L406)) — "a source of yours *might* have changed;
+don't recompute yet, verify when asked." Marking propagates as a wave of `check`
+down the graph without recomputing anything. The recompute happens later, pulled
+on demand, and that ordering is what stops a diamond (A→B, A→C, B&C→D) from
+running D twice or with a stale half. (Note the `[...subscribers]` copy when
+iterating: the set mutates as nodes resubscribe, so it iterates a snapshot.)
 
-### 2d — Pull & recompute
+### 2d — Pull & recompute (where `check` gets resolved)
 
 `recomputeMemo` ([L221](../src/internal/graph.ts#L221)) and `runEffect`
-([L253](../src/internal/graph.ts#L253)) share a shape:
-1. `clearOwner` + `cleanupSources` — **drop last run's children and
-   dependencies** ([L227–228](../src/internal/graph.ts#L227)). Dependencies are
-   re-collected every run, so they're fully **dynamic** (an `if` that reads
-   different signals each time subscribes to different things each time).
-2. set `state = 'running'`, run the user fn under `runComputation` (which sets
-   `activeComputation` and bumps `executionDepth`,
-   [L313](../src/internal/graph.ts#L313)).
-3. `hasSourceChanged` ([L299](../src/internal/graph.ts#L299)) is the `check`
-   resolver: for each source, ensure upstream memos first, then compare stored
-   version to current version. **A memo bumps its own version only when its
-   output changes** (`Object.is` again, [L231](../src/internal/graph.ts#L231)) —
-   so a memo that recomputes to the same value does **not** wake its
-   subscribers. That equality cutoff is a real performance lever.
+([L253](../src/internal/graph.ts#L253)) share one shape:
+
+1. **`clearOwner` + `cleanupSources`** — drop the previous run's children and
+   dependencies ([L227–228](../src/internal/graph.ts#L227)). Because deps are
+   re-collected from scratch each run, dependencies are fully **dynamic**: an
+   `if` that reads different signals on different runs subscribes to different
+   things each time, automatically. This is `clearOwner` from Phase 1 doing its
+   job.
+2. set `state = 'running'`, run the user fn under `runComputation`, which sets
+   `activeComputation` and bumps `executionDepth` ([L313](../src/internal/graph.ts#L313)).
+3. **`hasSourceChanged`** ([L299](../src/internal/graph.ts#L299)) resolves a
+   `check`: for each source, ensure upstream memos first, then compare the stored
+   version snapshot to the current version. The payoff lives at
+   [L231](../src/internal/graph.ts#L231): **a memo bumps its own version only
+   when its output actually changes** (`Object.is` again). So a memo that
+   recomputes to the same value does **not** wake its subscribers — an equality
+   cutoff that can prune whole subtrees of work.
 
 ### 2e — Schedule & flush (the timing model)
 
-- Effects don't run inline when marked; they're pushed onto `effectQueue` with a
-  `queued` dedup flag (`enqueueEffect`, [L420](../src/internal/graph.ts#L420)).
+This sub-section is *why your updates appear when they do.*
+
+- Effects don't run inline when marked dirty — they're pushed onto `effectQueue`
+  with a `queued` dedup flag (`enqueueEffect`, [L420](../src/internal/graph.ts#L420)),
+  so an effect can be marked ten times but runs once per flush.
 - `flushIfNeeded` ([L429](../src/internal/graph.ts#L429)) flushes **only when
   `batchDepth === 0 && executionDepth === 0 && !flushing`.** Read that condition
-  carefully — it is the entire update-timing model:
-  - Outside any computation/batch → a signal write flushes its effects
-    **synchronously, before the next line**.
-  - Inside a running effect/memo (`executionDepth > 0`) → writes are **queued**
-    and drained after the outermost run completes. (Event handlers are *not*
-    auto-batched — wrap multi-write handlers in `batch()`.)
-- `flushEffects` ([L435](../src/internal/graph.ts#L435)): drains FIFO, guards
-  against infinite loops with `maxUpdateDepth = 1000`
-  ([L44](../src/internal/graph.ts#L44)) → "Reactive update depth exceeded."
+  slowly — it is the entire update-timing model in one line:
+
+  | Where the write happens | What you observe |
+  |---|---|
+  | top level (no batch, no running computation) | effects flush **synchronously, before the next statement** |
+  | inside a running effect/memo (`executionDepth > 0`) | writes are **queued**, drained after the outermost run finishes |
+  | inside `batch()` (`batchDepth > 0`) | queued, drained once on the outermost batch exit |
+
+  (Event handlers are *not* auto-batched — wrap multi-write handlers in `batch()`.)
+- `flushEffects` ([L435](../src/internal/graph.ts#L435)) drains FIFO and guards
+  runaway loops with `maxUpdateDepth = 1000` ([L44](../src/internal/graph.ts#L44))
+  → "Reactive update depth exceeded."
 - Re-entrancy guards: a node found `'running'` throws "Circular reactive update
   detected." And `markEffectCheck` has a subtle case
   ([L414](../src/internal/graph.ts#L414)): an effect that writes a memo it
-  depends on *while running* is rescheduled (`running → dirty`) instead of
-  re-entered.
+  depends on *while running* is rescheduled (`running → dirty`) rather than
+  re-entered — turning would-be recursion into a follow-up pass.
 
 ### 2f — Batch, untrack, and error handling
 
-- `runBatch` ([L110](../src/internal/graph.ts#L110)): increments `batchDepth`,
-  and on the **outermost** exit flushes — **even if the body threw**, so
-  observers still see the writes that completed before the throw.
-- `runUntracked` ([L148](../src/internal/graph.ts#L148)): nulls
-  `activeComputation` so reads don't subscribe, *without* touching the owner.
-- Flush errors are first-error-wins too: a throwing effect doesn't stop the
-  queue draining ([L467–474](../src/internal/graph.ts#L467)).
+- `runBatch` ([L110](../src/internal/graph.ts#L110)) increments `batchDepth` and,
+  on the **outermost** exit, flushes — **even if the body threw**, so observers
+  still see the writes that completed before the throw.
+- `runUntracked` ([L148](../src/internal/graph.ts#L148)) nulls
+  `activeComputation` so reads don't subscribe — *without* touching the owner, so
+  cleanups still register correctly.
+- Flush errors are first-error-wins too (Phase 1's pattern again): a throwing
+  effect doesn't stop the queue draining
+  ([L467–474](../src/internal/graph.ts#L467)).
 
 **Experiments (predict first!):**
 
-1. **Glitch-free diamond.** Build A → memo B, A → memo C, effect D reads B and
-   C. Write A once. How many times does D run? (Once.)
+1. **Glitch-free diamond.** A → memo B, A → memo C, effect D reads B and C.
+   Write A once. How many times does D run? (Once — thanks to 2c.)
 2. **Equality cutoff.** `const even = memo(() => n() % 2 === 0)`; effect reads
    `even()`. Set `n` `0 → 2 → 4`. Does the effect re-run? (No — `even` stays
-   `true`, its version never bumps.)
-3. **Sync vs queued timing.** Outside an effect, `setN(1)` then read a value an
-   effect wrote — already updated. Now do two writes *inside* an effect and
-   observe they coalesce.
-4. **Depth guard.** An effect that writes the signal it reads → watch the
-   "Reactive update depth exceeded." guard fire.
+   `true`, version never bumps; that's 2d.)
+3. **Sync vs queued timing.** Top-level `setN(1)`, then read a value an effect
+   wrote — already updated. Now do two writes *inside* an effect and watch them
+   coalesce (2e).
+4. **Depth guard.** An effect that writes the signal it reads → watch
+   "Reactive update depth exceeded." fire.
 
 **Verify:** [tests/unit/core-reactivity.test.ts](../tests/unit/core-reactivity.test.ts)
-is ~500 lines and is essentially the executable spec for this phase — read it.
-Then run `npm run bench` and connect each benchmark (fan-out, diamonds,
-batching, [bench/core.bench.ts](../bench/core.bench.ts)) to the code path you
-just learned.
+(~500 lines) is the executable spec for this phase — read it. Then `npm run bench`
+and connect each benchmark (fan-out, diamonds, batching,
+[bench/core.bench.ts](../bench/core.bench.ts)) to the code path you just learned.
 
 ---
 
 ## Phase 3 — Core public wrappers: the thin veneer
+
+**The problem.** You have now read the engine in its raw, internal form
+(`createSignal`, `createEffect`, `runBatch`…). But users import `signal`,
+`effect`, `batch`. **What is the distance between the public name and the
+machinery?** Almost zero — and confirming that is the point of this short phase.
+It also pins down the exact behaviour *contracts* (in the JSDoc) that the DOM
+layers above will rely on.
 
 **Read:** [signal.ts](../src/core/signal.ts) · [memo.ts](../src/core/memo.ts) ·
 [effect.ts](../src/core/effect.ts) · [batch.ts](../src/core/batch.ts) ·
 [root.ts](../src/core/root.ts) · [cleanup.ts](../src/core/cleanup.ts) ·
 [untrack.ts](../src/core/untrack.ts) · [types.ts](../src/core/types.ts).
 
-These are deliberately tiny — each one is a documented one-liner over the graph
-or owner internals you just read. The point of this phase is to confirm the
-*mapping* and to read the JSDoc, which is the canonical behaviour contract.
+Each file is a documented one-liner over Phase 1/2 internals. The value here is
+the *mapping* and the JSDoc (the canonical contract). Four spots reward a pause:
 
-**Worth pausing on:**
-- `effect()` ([effect.ts](../src/core/effect.ts)) has **two overloads**: return
-  a `Cleanup`, or rely on `onCleanup()`. In the engine, a returned function is
-  registered via `addOwnerCleanup` ([graph.ts:280](../src/internal/graph.ts#L280)).
-- `root()` ([root.ts](../src/core/root.ts)) disposes itself if setup throws —
-  the only error path in the core wrappers.
-- `memo` read-after-dispose semantics: a disposed memo keeps serving its last
-  value, but throws if it was disposed *before it ever computed*
+- `effect()` ([effect.ts](../src/core/effect.ts)) has **two overloads**: return a
+  `Cleanup`, or rely on `onCleanup()`. A returned function is registered via
+  `addOwnerCleanup` ([graph.ts:280](../src/internal/graph.ts#L280)) — the convenience
+  path layered on top of the primary `onCleanup` hook.
+- `root()` ([root.ts](../src/core/root.ts)) disposes itself if setup throws — the
+  only error path in the core wrappers, and the safety net `enhance` builds on
+  in Phase 5.
+- `memo` read-after-dispose: a disposed memo keeps serving its last value, but
+  *throws* if it was disposed before it ever computed
   ([graph.ts:185](../src/internal/graph.ts#L185)). Find the test for this.
 - `types.ts` is the shared vocabulary (`Accessor`, `Setter`, `MaybeAccessor`,
-  `Cleanup`) used by *every* layer above.
+  `Cleanup`) used by *every* layer above — `MaybeAccessor` in particular is the
+  type that lets the DOM bindings in Phase 4 accept "static value or reactive
+  accessor" through one parameter.
 
-**Verify:** the `core reactivity` and `exports` unit tests already cover these;
-no new test needed. You now fully understand the `core` module.
+**Verify:** the `core reactivity` and `exports` unit tests already cover these.
+You now fully understand the `core` module — half the library.
 
 ---
 
 ## Phase 4 — Reactivity meets the DOM: the bind bridge
 
-> How a signal becomes a live `textContent`. The whole `dom` write layer funnels
-> through one ~25-line helper.
+**The problem.** Here is the hinge of the whole library. `core` deliberately
+knows nothing about the DOM — so **how does a number in a signal become a live
+character on the page?** And how do you accept *either* a plain value *or* a
+reactive accessor at every binding without duplicating code? The answer is one
+~25-line helper that every write binding funnels through. Cross this bridge and
+"reactive DOM" stops being magic.
 
 **Read, in order:** [src/internal/utils.ts](../src/internal/utils.ts) →
 [src/dom/bind.ts](../src/dom/bind.ts) → [text.ts](../src/dom/text.ts) →
 [attr.ts](../src/dom/attr.ts) → [prop.ts](../src/dom/prop.ts) →
 [class-list.ts](../src/dom/class-list.ts) → [style.ts](../src/dom/style.ts).
 
-**The bridge is `bindValue`** ([bind.ts](../src/dom/bind.ts)). Two branches:
-- **Static value** → one `untrack`ed write, return `noop`. No effect is
-  allocated. This is why `text(node, 'hi')` costs nothing reactive.
-- **Accessor** → an `effect` that reads the accessor (tracked) and then writes
-  **inside `untrack`**. Ask yourself why the *write* is untracked: writing a DOM
-  property can itself read signals, and those reads must **not** become
-  dependencies of the binding. This untrack-the-write rule is load-bearing.
+**The bridge is `bindValue`** ([bind.ts](../src/dom/bind.ts)). It branches on
+"is this a function?" and that branch is the entire design:
+
+- **Static value** → one `untrack`ed write, return `noop`. **No effect is
+  allocated** — `text(node, 'hi')` costs nothing reactive. This is why the
+  bindings are cheap to use everywhere.
+- **Accessor** → an `effect` that reads the accessor (tracked, so it
+  re-runs on change) and then writes **inside `untrack`**. *Why untrack the
+  write?* Because writing a DOM property can itself read signals (think a setter
+  that consults other state), and those reads must **not** become dependencies of
+  the binding. This untrack-the-write rule is load-bearing — without it bindings
+  would accumulate phantom dependencies.
 
 Every binding is then a 3-line call to `bindValue` with a different write
-function. Two of them do extra work worth studying:
-- `classList` and `style` are **controlled patchers**: they track the keys they
-  set last time (`previousKeys`) and only remove *those*, so unrelated classes
-  / inline styles already on the server-rendered element survive. This is the
-  enhancement-first philosophy showing up at the binding level. Compare with
-  `text`, which fully replaces children.
-- `style` ([style.ts:74](../src/dom/style.ts#L74)) parses a CSS *string* by
-  round-tripping it through a scratch element's `style.cssText` — a neat trick
-  to avoid hand-parsing CSS.
+function:
 
-**Key question:** which bindings return a *real* cleanup vs `noop`, and when
-does the cleanup matter? (Only accessor bindings outside an owner scope — inside
-`enhance`/`root` the effect is owner-disposed for you.)
+| Binding | Writes | Update strategy | Note |
+|---|---|---|---|
+| `text` | `node.textContent` | **replace** children with one text node | `null`/`undefined` → `''`, else `String()` |
+| `attr` | `setAttribute` / `removeAttribute` | set or remove | `false`/`null`/`undefined` **remove** (ARIA caveat) |
+| `prop` | `node[name] = v` | raw IDL property assignment | for `value`, `checked`, …; never bind untrusted to sink-like names |
+| `classList` | `classList.toggle`/`remove` | **controlled patch** — touches only its own keys | string / array / record |
+| `style` | `style.setProperty` / direct | **controlled patch** — touches only its own keys | CSS string or object |
+
+Two are worth studying closely because they encode the library's philosophy:
+
+- `classList` and `style` are **controlled patchers**: they remember the keys
+  they set last time (`previousKeys`) and only remove *those*, so unrelated
+  classes / inline styles already on the server-rendered element survive. That is
+  the **enhancement-first** principle showing up at the lowest level — compare
+  with `text`, which fully owns and replaces its node's children.
+- `style` ([style.ts:74](../src/dom/style.ts#L74)) parses a CSS *string* by
+  round-tripping it through a throwaway element's `style.cssText` — letting the
+  browser parse CSS instead of hand-rolling a parser.
+
+**Key question:** which bindings return a *real* cleanup vs `noop`, and when does
+it matter? (Only accessor bindings outside an owner scope — inside `enhance`/`root`
+the effect is owner-disposed for you. That connection is Phase 5.)
 
 **Verify:** [tests/browser/dom-bindings.browser.test.ts](../tests/browser/dom-bindings.browser.test.ts)
-— run `npm run test:browser` and read the `DOM bindings` suite. Note the ARIA
-edge case for `attr` (`false` removes the attribute).
+— `npm run test:browser`, read the `DOM bindings` suite. Note the ARIA edge case
+for `attr` (`false` removes the attribute).
 
 ---
 
 ## Phase 5 — Scopes over the DOM: `enhance`, `mount`, `on`
 
+**The problem.** Phase 4 binds a *single* node. A real widget binds many, adds
+listeners, starts timers — and all of it must share **one lifetime** and **one
+teardown switch**. So: **how do you give a chunk of setup code an owner scope,
+auto-collect everything it creates, and tear it all down with one call — without
+leaking even if a cleanup throws?** And how does the same primitive express both
+"enhance server HTML" and "own this container"? This phase combines Phase 1
+(ownership) with Phase 4 (bindings) into the API users actually start with.
+
 **Read:** [enhance.ts](../src/dom/enhance.ts) · [mount.ts](../src/dom/mount.ts)
 · [on.ts](../src/dom/on.ts).
 
-- `enhance()` is `root()` + your `setup` + a **combined, idempotent teardown**.
-  The teardown runs your cleanup *then* `dispose`, using `runAll`
-  ([enhance.ts:76](../src/dom/enhance.ts#L76)) so **dispose still runs even if
-  your cleanup throws** — owned effects never leak through a teardown error. The
-  `disposed` flag makes a second call a no-op.
-- `mount()` is *literally* `root.replaceChildren()` then `enhance()`
-  ([mount.ts:49](../src/dom/mount.ts#L49)). That one extra line **is** the SSR
-  boundary: `enhance` preserves server markup; `mount` clears and owns the
-  container. There is no virtual-DOM hydration-mismatch failure mode because no
-  HTML is diffed.
-- `on()` ([on.ts](../src/dom/on.ts)) adds the listener, calls
-  `onCleanup(remove)`, **and** returns the cleanup — so it works both inside a
-  scope (auto-removed) and standalone (you hold the cleanup). This dual contract
-  is the pattern for "scope-aware but also usable bare."
+- **`enhance()`** is `root()` + your `setup` + a **combined, idempotent
+  teardown**. The teardown runs your cleanup *then* `dispose`, via `runAll`
+  ([enhance.ts:76](../src/dom/enhance.ts#L76)) — so **`dispose` still runs even
+  if your cleanup throws** (owned effects never leak through a teardown error),
+  and a `disposed` flag makes a second call a no-op. This is the Phase 1 owner
+  tree wearing a DOM-shaped hat.
+- **`mount()`** is *literally* `root.replaceChildren()` then `enhance()`
+  ([mount.ts:49](../src/dom/mount.ts#L49)). That one extra line **is the SSR
+  boundary:**
 
-**Trace (the enhancement call flow end to end):** `enhance(el, setup)` →
-`root()` creates an owner → `setup` runs under that owner →
-`on()`/`text()` register cleanups/effects on it → returned cleanup →
-`runAll([cleanup, dispose])` → `disposeOwner` cascades. You've now connected
-Phases 1, 2, 4, and 5.
+  | | `enhance(root, setup)` | `mount(root, setup)` |
+  |---|---|---|
+  | Existing children | **preserved** | **cleared** first |
+  | Who owns the container | the server markup; you augment it | the client; you own it |
+  | Use for | progressive enhancement / hydration | client-rendered region / SPA |
+
+  Because no HTML is diffed, neither path has a virtual-DOM
+  hydration-mismatch failure mode.
+- **`on()`** ([on.ts](../src/dom/on.ts)) adds the listener, calls
+  `onCleanup(remove)`, **and** returns the cleanup — so it works both inside a
+  scope (auto-removed) and standalone (you hold the cleanup). That dual contract
+  ("scope-aware but also usable bare") is the template for every lifecycle-owning
+  helper in the library.
+
+**Trace (the enhancement call flow, end to end — this stitches four phases
+together):** `enhance(el, setup)` → `root()` creates an owner (P1) → `setup` runs
+under that owner → `on()`/`text()` register cleanups/effects on it (P4) →
+returned cleanup → `runAll([cleanup, dispose])` → `disposeOwner` cascades (P1) →
+each binding's effect leaves the graph (P2).
 
 **Verify:** [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts)
-for the happy path, and the `binding lifecycle leaks` / `mount replacement
-leaks` suites in
-[tests/browser/leaks.browser.test.ts](../tests/browser/leaks.browser.test.ts)
+for the happy path; the `binding lifecycle leaks` / `mount replacement leaks`
+suites in [tests/browser/leaks.browser.test.ts](../tests/browser/leaks.browser.test.ts)
 for the teardown guarantees.
 
 ---
 
 ## Phase 6 — Anchored regions: the hard part
 
-> `when` and `each` are the most intricate DOM code. They update a *slice* of the
-> DOM between comment anchors without re-rendering the parent. Read the shared
-> machinery first; it makes both operators short.
+**The problem.** Everything so far updates the *contents* of nodes that already
+exist. But real UIs **add, remove, and reorder nodes**: a panel toggles, a list
+gains and loses rows. The naive fix — re-render the parent — throws away DOM
+state (focus, scroll, inputs) and is exactly the VDOM cost domjuggler refuses.
+So the real question: **how do you own a precise slice of the DOM, swap or
+reconcile just that slice, keep stable nodes stable across reorders, and tear
+down the reactivity of removed nodes — with no parent re-render?** This is the
+most intricate code in the repo because it has to satisfy Phases 1, 2, and 5 all
+at once. Read the shared machinery first; it makes both operators short.
 
 **Read, in order:** [src/dom/region.ts](../src/dom/region.ts) →
 [when.ts](../src/dom/when.ts) → [each.ts](../src/dom/each.ts).
 
 ### The shared machinery (`region.ts`)
 
-- `createAnchors` ([region.ts:70](../src/dom/region.ts#L70)) inserts a pair of
-  comment nodes (`<!--when-->`/`<!--/when-->`). Content lives *between* them, so
-  the operator owns a precise DOM range and never disturbs siblings.
-- `toNodeArray` ([region.ts:42](../src/dom/region.ts#L42)) flattens a render
+- **Comment anchors.** `createAnchors` ([region.ts:70](../src/dom/region.ts#L70))
+  inserts a pair of comment nodes (`<!--when-->`/`<!--/when-->`). Content lives
+  *between* them, so the operator owns an exact DOM range and never touches
+  siblings — the surgical-slice mechanism in one move.
+- **`toNodeArray`** ([region.ts:42](../src/dom/region.ts#L42)) flattens a render
   result (node / fragment / array / nullish). It captures a fragment's children
   **before** insertion, because inserting a fragment empties it.
-- **`captureRegionOwner` ([region.ts:140](../src/dom/region.ts#L140)) — the key
-  insight of the whole phase.** Branch/row scopes are parented to the owner
-  active *when the operator was created*, **not** to the controlling effect.
-  Why? The controlling effect `clearOwner`s its children on every re-run. If
-  rows were children of the effect, they'd be destroyed on every reconcile.
-  Parenting them to the region owner lets them **survive effect re-runs** and
-  tear down only when the surrounding scope disposes.
-- `renderScope` ([region.ts:109](../src/dom/region.ts#L109)) ties it together:
-  `runWithOwner(regionOwner, () => root(...))`, render **untracked**, register
-  node removal as an `onCleanup` **before inserting** (so a mid-insert throw
-  still detaches what made it in), then insert. Returns `{ dispose, nodes }`.
+- **`captureRegionOwner`** ([region.ts:140](../src/dom/region.ts#L140)) — *the
+  key insight of the whole phase, and the reason regions don't leak.* Branch/row
+  scopes are parented to the owner active **when the operator was created**, not
+  to the controlling effect. Why does that matter? The controlling effect
+  `clearOwner`s its children on every re-run (Phase 2d). If rows were children of
+  that effect, **every reconcile would destroy and rebuild every row.** Parenting
+  them to the region owner instead lets a row **survive the controlling effect's
+  re-runs**: it is disposed only when its own key leaves the list during
+  reconcile (`each`) or its branch flips away (`when`) — or when the surrounding
+  scope disposes — never just because the effect re-ran. This is Phase 1 and
+  Phase 2 interacting in a way you could only design once you understood both.
+- **`renderScope`** ([region.ts:109](../src/dom/region.ts#L109)) ties it
+  together: `runWithOwner(regionOwner, () => root(...))`, render **untracked**,
+  register node removal as an `onCleanup` **before inserting** (so a mid-insert
+  throw still detaches whatever made it in), then insert. Returns
+  `{ dispose, nodes }`.
 
 ### `when` — conditional swap
 
-The controlling `effect` ([when.ts:70](../src/dom/when.ts#L70)) reads
-`condition` (tracked), then does everything else **untracked**. The flip guard
-([when.ts:77](../src/dom/when.ts#L77)) — `if (rendered && visible === shown)
-return` — means an upstream signal that changes without flipping the boolean
-leaves the active branch's DOM and state **untouched**. The swap uses an
-`ErrorSink` so a throwing *outgoing* cleanup surfaces *after* the incoming
-branch renders, never aborting the swap.
+The controlling `effect` ([when.ts:70](../src/dom/when.ts#L70)) reads `condition`
+(tracked) and does everything else **untracked**. The crucial optimisation is the
+**flip guard** ([when.ts:77](../src/dom/when.ts#L77)): `if (rendered && visible
+=== shown) return`. An upstream signal can change a hundred times, but as long as
+the *boolean* doesn't flip, the active branch's DOM and internal state are left
+**completely untouched** — no churn. The swap itself uses an `ErrorSink` so a
+throwing *outgoing* cleanup surfaces *after* the incoming branch renders, never
+aborting the swap (Phase 1's pattern, applied to DOM).
 
 ### `each` — keyed list reconciliation
 
-This is the densest function in the repo: `reconcile`
-([each.ts:137](../src/dom/each.ts#L137)). Walk it slowly:
+The densest function in the repo: `reconcile`
+([each.ts:137](../src/dom/each.ts#L137)). Its job is to turn "old rows" + "new
+items" into the minimal-ish set of mounts, moves, and disposes. Walk it slowly:
 
-1. **Sync from the start** ([L158](../src/dom/each.ts#L158)) — reuse leading
-   rows whose key is unchanged.
+1. **Sync from the start** ([L158](../src/dom/each.ts#L158)) — reuse leading rows
+   whose key is unchanged (the common "append/prepend" fast path).
 2. **Sync from the end** ([L170](../src/dom/each.ts#L170)) — same from the tail.
 3. Then one of three cases:
-   - **only new remain** ([L182](../src/dom/each.ts#L182)) → mount them.
-   - **only old remain** ([L194](../src/dom/each.ts#L194)) → dispose them.
-   - **mixed middle** ([L203](../src/dom/each.ts#L203)) → build a
-     `key → newIndex` map, reuse matches, dispose the rest, create the
-     unmatched in forward order, then **place right-to-left** carrying the
-     reference node leftward (`refAfter`, [L117](../src/dom/each.ts#L117)).
 
-Two design decisions to internalize: it uses **no longest-increasing-subsequence
-pass** — correctness and linear common-case behaviour over minimal DOM moves
-(reordered middles may move more than strictly necessary). And **`render` runs
-once per key** — identity is the key, so per-row reactivity must come from
-signals the row closes over, *not* from expecting `render` to re-run.
+   | Case | Condition | Action |
+   |---|---|---|
+   | only new remain | [L182](../src/dom/each.ts#L182) | mount the new rows |
+   | only old remain | [L194](../src/dom/each.ts#L194) | dispose the leftover rows |
+   | mixed middle | [L203](../src/dom/each.ts#L203) | build a `key → newIndex` map, reuse matches, dispose the rest, create the unmatched, then **place right-to-left** carrying the reference node leftward (`refAfter`, [L117](../src/dom/each.ts#L117)) |
 
-**Experiment:** in an example or browser scratch, build an `each` over a signal
-array. (1) Reorder two items — confirm their nodes move, not re-render (log in
-`render`). (2) Change a field *inside* a row via a per-row signal — confirm the
-row updates without `render` re-running. Predict both first.
+   The right-to-left placement is a deliberate low-level choice: seeding the
+   insertion reference once and carrying it leftward keeps placement **linear**
+   even when some rows render no nodes, where a per-row forward rescan could
+   degrade toward O(n²).
+
+Two design decisions to internalise: there is **no longest-increasing-subsequence
+pass** — correctness and linear common-case behaviour are chosen over strictly
+minimal DOM moves (a reordered middle may move more than necessary). And
+**`render` runs once per key** — identity *is* the key, so per-row reactivity
+must come from signals the row closes over, *not* from expecting `render` to
+re-run.
+
+**Experiment:** build an `each` over a signal array. (1) Reorder two items —
+confirm their nodes **move**, not re-render (log inside `render`). (2) Change a
+field *inside* a row via a per-row signal — confirm the row updates **without**
+`render` re-running. Predict both first.
 
 **Verify:** [tests/browser/regions.browser.test.ts](../tests/browser/regions.browser.test.ts)
-(`when`, `each`, and `region teardown errors`) is the spec. The
-`region lifecycle leaks` suite in `leaks.browser.test.ts` proves disposal is
-clean. `npm run bench` includes
-[bench/regions.browser.bench.ts](../bench/regions.browser.bench.ts).
+(`when`, `each`, `region teardown errors`) is the spec; the `region lifecycle
+leaks` suite in `leaks.browser.test.ts` proves disposal is clean; `npm run bench`
+includes [bench/regions.browser.bench.ts](../bench/regions.browser.bench.ts).
 
 ---
 
 ## Phase 7 — Islands: host-agnostic lazy hydration
 
-> Find marked elements in the DOM, defer their activation by a strategy, lazily
-> `import()` their module, run `init`, and track cleanup — all without knowing
-> which static-site generator produced the HTML.
+**The problem.** Everything so far assumes you run setup code immediately. But a
+content-heavy page shouldn't ship and execute JS for every widget on load — you
+want each interactive region to **activate on its own schedule** (on idle, when
+scrolled into view, when a media query matches) and you want this to work over
+HTML from *any* generator without coupling to it. That raises hard sub-problems:
+the module load is **async**, so an element can be removed or re-added *while its
+code is still loading* — how do you avoid acting on a stale result? This phase is
+a small but careful state machine layered on the cancellation primitive from
+`scheduler.ts`.
 
 **Read, in order:** [src/internal/scheduler.ts](../src/internal/scheduler.ts) →
 [islands/scan.ts](../src/islands/scan.ts) →
@@ -528,132 +696,151 @@ clean. `npm run bench` includes
 [islands/types.ts](../src/islands/types.ts) →
 [islands/runtime.ts](../src/islands/runtime.ts).
 
-Start small:
+**Start with the small pieces:**
 - `scheduleTask` ([scheduler.ts:8](../src/internal/scheduler.ts#L8)) —
-  `queueMicrotask` + a cancel flag. The cancellation primitive everything else
-  builds on.
+  `queueMicrotask` + a `cancelled` flag. The cancellation primitive everything
+  else is built on: schedule work, get back a way to call it off.
 - `collectIslands` ([scan.ts](../src/islands/scan.ts)) — checks the root itself
-  *and* descendants, dedups with a `Set`.
-- `parseJsonAttribute` ([props.ts](../src/islands/props.ts)) — forgiving:
-  returns the fallback on missing *or* malformed JSON.
-- `scheduleHydration` ([strategies.ts](../src/islands/strategies.ts)) — four
-  strategies, each returning a **cancel** function: `load` (microtask),
-  `idle` (`requestIdleCallback` + `setTimeout` fallback), `visible`
-  (`IntersectionObserver` + fallback), `media` (`matchMedia` + already-matches
-  + change listener). Notice the consistent shape: schedule, return how to
-  cancel.
+  *and* its descendants, dedups with a `Set`.
+- `parseJsonAttribute` ([props.ts](../src/islands/props.ts)) — forgiving by
+  design: returns the fallback on missing *or* malformed JSON, so bad markup
+  never throws into hydration.
+- `scheduleHydration` ([strategies.ts](../src/islands/strategies.ts)) — the four
+  activation strategies, each with the **same shape**: schedule, return a cancel.
+
+  | `data-client` | Mechanism | Fallback |
+  |---|---|---|
+  | `load` (default) | `queueMicrotask` | — |
+  | `idle` | `requestIdleCallback` | `setTimeout(…, 1)` |
+  | `visible` | `IntersectionObserver` | scheduled load |
+  | `media` | `matchMedia` + `change` | scheduled load if no query / already matching |
 
 **Then the state machine — `createIslandRuntime`
-([runtime.ts:79](../src/islands/runtime.ts#L79)).** Five bookkeeping
-collections ([runtime.ts:83–88](../src/islands/runtime.ts#L83)): `hydrated`,
-`active` (cleanups), `pending` (in-flight promises), `scheduled` (cancels),
-`tokens` (monotonic staleness guards). Study these flows:
+([runtime.ts:79](../src/islands/runtime.ts#L79)).** It tracks every island
+through five collections ([runtime.ts:83–88](../src/islands/runtime.ts#L83)):
 
-- **The token guard** in `hydrate` ([runtime.ts:166](../src/islands/runtime.ts#L166)).
-  Module loading is async; the element can be disposed/re-scheduled mid-load. So
-  the function snapshots `currentToken` and re-checks `tokens.get(element) ===
-  currentToken` **twice** — after `resolve` and after `init`
+| Collection | Holds | Purpose |
+|---|---|---|
+| `hydrated` | `Set<Element>` | elements whose `init` completed |
+| `active` | `Map<Element, Cleanup>` | the cleanup for each live island |
+| `pending` | `Map<Element, Promise>` | in-flight hydration (dedups concurrent calls) |
+| `scheduled` | `Map<Element, Cleanup>` | cancel fn for a deferred (not-yet-fired) activation |
+| `tokens` | `Map<Element, number>` | monotonic guard to detect **stale async results** |
+
+The flows worth tracing:
+
+- **The token guard** in `hydrate` ([runtime.ts:166](../src/islands/runtime.ts#L166))
+  — this is the answer to the async-staleness problem. The function snapshots
+  `currentToken`, then re-checks `tokens.get(element) === currentToken`
+  **twice** — after `resolve` and after `init`
   ([L195](../src/islands/runtime.ts#L195), [L208](../src/islands/runtime.ts#L208))
-  — discarding (and disposing) a stale result. The `finally`
+  — and if the token moved (element disposed/re-scheduled mid-load) it discards
+  *and disposes* the now-stale result. The `finally`
   ([L220](../src/islands/runtime.ts#L220)) reclaims tokens so failed/no-op
   hydrations don't slowly retain detached elements.
 - **The error policy.** Scheduled (`start`/`scan`) failures route to `onError`
   (default `console.error`); a **direct `hydrate()` call rejects to its caller**
-  instead ([runtime.ts:277](../src/islands/runtime.ts#L277) vs the returned
-  promise). `getStrategy`/`getMediaQuery` throwing is treated as a per-island
-  background failure, not a scan-wide crash ([schedule, L284](../src/islands/runtime.ts#L284)).
+  instead ([runtime.ts:277](../src/islands/runtime.ts#L277)). A throwing
+  `getStrategy`/`getMediaQuery` is treated as a per-island background failure,
+  not a scan-wide crash ([schedule, L284](../src/islands/runtime.ts#L284)).
 - **`normalizeIslandInit`** ([runtime.ts:18](../src/islands/runtime.ts#L18))
   accepts `{ init }`, `{ default: fn }`, and `{ default: { init } }` — flexible
-  module shapes without the runtime caring how they were authored.
+  module shapes, so the runtime doesn't care how an island was authored.
 - **`destroy`** ([runtime.ts:321](../src/islands/runtime.ts#L321)) disposes the
-  *union* of every tracked element, best-effort.
+  *union* of every tracked element, best-effort (Phase 1 again).
 
 **Security note worth reading in full:** the `resolve` doc
 ([types.ts:74](../src/islands/types.ts#L74)) — `data-island` is markup-controlled
 input that becomes an `import()` specifier, so it must be validated or
-allowlisted. This is the one place island markup can reach a dangerous sink.
+allowlisted. This is the one place island markup can reach a dangerous sink, and
+it ties directly into Phase 8.
 
 **Verify:** [tests/browser/islands.browser.test.ts](../tests/browser/islands.browser.test.ts)
 (795 lines — `onError`, all four strategies, retry/disposal robustness) and
 [tests/unit/islands-token-leak.test.ts](../tests/unit/islands-token-leak.test.ts)
-(proves the token-reclamation in that `finally` actually prevents retention).
+(proves the token reclamation in that `finally` actually prevents retention).
 
 ---
 
 ## Phase 8 — Cross-cutting patterns: what makes it cohere
 
-Now that you've seen every layer, pull back and study the three patterns that
-appear *everywhere*. This is what turns "I read the files" into "I understand the
-codebase."
+**The problem.** You've now seen every layer top to bottom. But a codebase isn't
+its files — it's the handful of ideas repeated across them that make the whole
+thing trustworthy. **What are the patterns that recur everywhere, and why were
+they chosen?** Recognising these is what turns "I read the files" into "I
+understand the design."
 
 **1. Best-effort, first-error-wins teardown.** Read
 [src/internal/error-sink.ts](../src/internal/error-sink.ts) — `createErrorSink`
-(`run`/`rethrow`) and `runAll`. Then notice the *same idea* reimplemented inline
-in `owner.ts` (the hot path keeps its own variant for speed), and *consumed* in
-`when`, `each`, `enhance`, and the islands runtime. The recurring `caught`
-boolean / `NO_ERROR` sentinel (never a `!== undefined` check) is a deliberate
-correctness choice so `throw undefined` is never swallowed. **Why it matters:**
-teardown must always complete — half-torn-down state leaks memory and DOM — but
-errors must still surface. This pattern is how the library gets both.
+(`run`/`rethrow`) and `runAll`. Now notice you've already met this idea three
+times: inline in `owner.ts` (the hot path keeps its own variant for speed,
+Phase 1), and *consumed* in `when`/`each` (Phase 6), `enhance` (Phase 5), and the
+islands runtime (Phase 7). The recurring `caught` boolean / `NO_ERROR` sentinel
+(never a `!== undefined` check) is the deliberate choice that keeps a
+`throw undefined` from being read as success. **Why it matters:** teardown must
+*always* complete — half-torn-down state leaks memory and DOM — but errors must
+still surface. This pattern is how the library gets both at once.
 
-**2. No HTML sinks (security by construction).** Read the "Trusted Types and HTML
-Sinks" section of [Architecture](./architecture.md#trusted-types-and-html-sinks)
-and [SECURITY.md](../SECURITY.md), then look at the enforcement:
-[scripts/check-no-html-sinks.mjs](../scripts/check-no-html-sinks.mjs) and its
-test [tests/unit/check-no-html-sinks.test.ts](../tests/unit/check-no-html-sinks.test.ts).
-Confirm the claim yourself: `text` writes `textContent`, regions insert real
-nodes between comments, islands use plain `import()` — there is no banned sink
-usage (`innerHTML`/`eval`/`<script>` & co.) in the **library source or the
-teaching surfaces** (README, docs, examples, JSDoc). Run `npm run check:sinks`.
-(The guard carries a small `DENYLIST` — `AGENTS.md`, the guard script and its own
-fixtures, and the one allowlisted test helper — files that *deliberately* show
-the banned forms; everything else is scanned.) The caller-owned exceptions are
-`attr`/`prop` (you can still bind a string to a sink-like property — that's your
+**2. No HTML sinks (security by construction).** Read the
+[Trusted Types and HTML Sinks](./architecture.md#trusted-types-and-html-sinks)
+section of Architecture and [SECURITY.md](../SECURITY.md), then the enforcement:
+[scripts/check-no-html-sinks.mjs](../scripts/check-no-html-sinks.mjs) and its test
+[tests/unit/check-no-html-sinks.test.ts](../tests/unit/check-no-html-sinks.test.ts).
+You can now confirm the claim yourself from what you read: `text` writes
+`textContent` (P4), regions insert real nodes between comments (P6), islands use
+plain `import()` (P7) — there is no banned sink usage
+(`innerHTML`/`eval`/`<script>` & co.) in the **library source or the teaching
+surfaces** (README, docs, examples, JSDoc). Run `npm run check:sinks`. (The guard
+carries a small `DENYLIST` — `AGENTS.md`, the guard script and its own fixtures,
+and the one allowlisted test helper — files that *deliberately* show the banned
+forms; everything else is scanned.) The caller-owned exceptions are `attr`/`prop`
+(you can still bind a string to a sink-like property — that's your
 responsibility, not the library's).
 
 **3. The build & gate.** Skim [tsdown.config.ts](../tsdown.config.ts) (chunked
 multi-entry build) vs [tsdown.standalone.config.ts](../tsdown.standalone.config.ts)
 (single-file no-bundler artifact), and [vitest.config.ts](../vitest.config.ts)
 (separate `unit` + `browser` projects). Then read the `check` script in
-[package.json](../package.json): it builds fresh, lints, runs the sink guard,
-typechecks (lib + examples + scripts), runs the full Chromium/Firefox/WebKit
-matrix, and validates the package with `publint` + `attw`. That single command
-is the contract every change must satisfy.
+[package.json](../package.json): build fresh → lint → sink guard → typecheck
+(lib + examples + scripts) → full Chromium/Firefox/WebKit matrix → `publint` +
+`attw`. That one command is the contract every change must satisfy. (It does not
+check this document's line anchors, though — those were verified by hand, so
+expect a little drift as the source evolves.)
 
 ---
 
 ## Phase 9 — Capstone: prove you understand it
 
-Don't skip these. Explaining a flow end-to-end and making a change are what move
-knowledge from short-term to durable.
+**The point.** Reading is recognition; explaining and changing are recall. These
+four exercises force you to reconstruct the story from memory — and your
+mispredictions are a precise map of where your mental model is still wrong.
 
-1. **Trace a click, end to end.** From `on(button, 'click', () => setCount(...))`
-   to the `textContent` updating: name every function the value passes through
-   across `on` → `writeSignal` → `markSubscribersDirty` → `flushIfNeeded` →
-   `flushEffects` → the `text` binding's effect → `bindValue`'s write. Write it
-   out; check yourself against Phases 2, 4, 5.
+1. **Trace a click, end to end.** From
+   `on(button, 'click', () => setCount(...))` to the `textContent` updating, name
+   every function the value passes through: `on` → `writeSignal` →
+   `markSubscribersDirty` → `flushIfNeeded` → `flushEffects` → the `text`
+   binding's effect → `bindValue`'s write. (Phases 2, 4, 5.)
 
-2. **Trace a `visible` island, end to end.** From `runtime.start()` to `init`
-   running: `scan` → `collectIslands` → `schedule` → `scheduleHydration`
-   (`IntersectionObserver`) → intersection fires → `hydrate` → `resolve` →
-   token check → `normalizeIslandInit` → `init` → cleanup stored in `active`.
-   Where exactly could a token make the result get discarded?
+2. **Trace a `visible` island, end to end.** From `runtime.start()` to `init`:
+   `scan` → `collectIslands` → `schedule` → `scheduleHydration`
+   (`IntersectionObserver`) → intersection fires → `hydrate` → `resolve` → token
+   check → `normalizeIslandInit` → `init` → cleanup stored in `active`. Where
+   exactly could a moved token make the result get discarded? (Phase 7.)
 
-3. **Add a binding — on a throwaway branch, to feel the seams.** This is a
-   *learning exercise, not a contribution*: the public surface is curated on
-   purpose ([Architecture](./architecture.md)), so don't actually grow it
-   without an explicit API decision. Implement something like
-   `toggleAttr(node, name, accessor)` (like `attr` but always boolean) following
-   the `bindValue` pattern, wire it through [src/dom/index.ts](../src/dom/index.ts)
-   and `src/index.ts`, mirror an existing browser test, and make `npm run check`
-   pass. Doing so makes you touch export curation, the bind bridge, and the test
-   shape at once — then throw the branch away.
+3. **Add a binding — on a throwaway branch, to feel the seams.** A *learning
+   exercise, not a contribution*: the public surface is curated on purpose
+   ([Architecture](./architecture.md)), so don't actually grow it without an
+   explicit API decision. Implement `toggleAttr(node, name, accessor)` (like
+   `attr` but always boolean) following the `bindValue` pattern, wire it through
+   [src/dom/index.ts](../src/dom/index.ts) and `src/index.ts`, mirror an existing
+   browser test, and make `npm run check` pass. You'll touch export curation
+   (P0), the bind bridge (P4), and the test shape at once — then throw the branch
+   away.
 
 4. **Predict-then-verify on a tricky test.** Pick three cases from
    `core-reactivity.test.ts` you find non-obvious (memo-disposed reads, the
-   circular-update guard, batch-with-throw). Predict the assertion before
-   reading it. Mispredictions are exactly where your model is still wrong — go
-   back to the relevant Phase 2 sub-section.
+   circular-update guard, batch-with-throw). Predict the assertion before reading
+   it. Each miss points you back to a specific Phase 2 sub-section.
 
 ---
 
@@ -672,11 +859,11 @@ these:
   `caught` sentinel so `throw undefined` is never swallowed.
 - **Dependencies are dynamic** — re-collected (`cleanupSources` then re-track)
   on every computation run.
-- **Two-colour propagation** (`dirty` for direct subscribers, `check`
-  downstream) + **per-source version snapshots** = glitch-free diamonds with
-  minimal recompute. A memo **only bumps its version when its output changes**.
+- **Two-colour propagation** (`dirty` for direct subscribers, `check` downstream)
+  + **per-source version snapshots** = glitch-free diamonds with minimal
+  recompute. A memo **only bumps its version when its output changes**.
 - **Timing:** flush happens only at `batchDepth === 0 && executionDepth === 0`.
-  Sync outside computations; queued+deduped inside them. Event handlers are not
+  Sync outside computations; queued + deduped inside them. Event handlers are not
   auto-batched.
 - **Writes are untracked** inside DOM bindings (`bindValue`) so a write's own
   reads don't become dependencies.
