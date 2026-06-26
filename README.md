@@ -97,6 +97,7 @@ import map — all three are covered in
 - [Islands](./docs/islands.md)
 - [Technical reading path](./docs/technical-tutorial.md)
 - [Technical deep dive](./docs/technical-deep-dive.md)
+- [Code tour](./docs/code-tour.md) — a hands-on, foundation-first curriculum for reading the source
 
 ## Running the examples
 

@@ -30,6 +30,9 @@ JavaScript-owned single-page app when you want one.
   the codebase in a sensible order.
 - [Technical Deep Dive](./technical-deep-dive.md) keeps the longer source-tree
   walkthrough.
+- [Code Tour](./code-tour.md) is a hands-on, foundation-first curriculum for
+  reading the whole source — each phase pairs a file with a trace, an
+  experiment, and the test that locks it in.
 
 ## What's Included
 
