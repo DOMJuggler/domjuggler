@@ -399,6 +399,7 @@ export default { init(element, props) {} };
 - `IslandActivationStrategy`
 - `IslandInit`
 - `IslandModule`
+- `IslandModuleLike`
 - `IslandRuntime`
 - `IslandRuntimeOptions`
 

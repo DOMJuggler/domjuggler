@@ -4,6 +4,7 @@ export type {
   IslandActivationStrategy,
   IslandInit,
   IslandModule,
+  IslandModuleLike,
   IslandRuntime,
   IslandRuntimeOptions,
 } from './types.js';

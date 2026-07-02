@@ -44,6 +44,7 @@ export type {
   IslandActivationStrategy,
   IslandInit,
   IslandModule,
+  IslandModuleLike,
   IslandRuntime,
   IslandRuntimeOptions,
 } from './islands/index.js';

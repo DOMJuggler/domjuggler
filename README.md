@@ -91,6 +91,7 @@ import map — all three are covered in
 - [DOM guide](./docs/dom.md)
 - [Core reactivity](./docs/core.md)
 - [Recipes](./docs/recipes.md)
+- [TypeScript](./docs/typescript.md)
 - [API reference](./docs/api.md)
 - [Architecture](./docs/architecture.md)
 - [Lifecycle and cleanup](./docs/lifecycle-and-cleanup.md)
