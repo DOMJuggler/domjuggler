@@ -105,7 +105,7 @@ import map — all three are covered in
 ```bash
 npm install            # once
 
-npm run examples:dev   # the 7 main examples (Vite, live reload — open the printed URL)
+npm run examples:dev   # the 8 main examples (Vite, live reload — open the printed URL)
 ```
 
 The two no-bundler demos load the real built file, so build and copy it first:
@@ -147,7 +147,8 @@ npm run test:browser  # browser tests on Chromium only
 npm run test:coverage # whole-src coverage report: unit + browser on Chromium (never gates)
 npm run test:coverage:unit  # fast Node-only coverage — core graph only; DOM/islands read low by design (never gates)
 npm run precommit     # typecheck (lib + examples + scripts) + unit + full Chromium+Firefox+WebKit tests
-npm run check         # full gate: build, lint, sink guard, types, full Chromium+Firefox+WebKit tests, package checks
+npm run check         # full gate: builds + example smoke + lint + types + full browser matrix + package checks
+npm run check:examples # Chromium-smoke prepared Vite builds + the copied standalone demo
 npm run check:sinks   # ban HTML-string sinks (innerHTML & co) from source and teaching material (gates in check)
 npm run examples:dev  # run the Vite examples/ apps with live reload
 npm run examples:dropin:sync  # copy the standalone build into the no-bundler demo
@@ -156,9 +157,10 @@ npm run size          # report gzipped size per entry (never gates)
 npm run bench         # benchmark harness (never gates)
 ```
 
-`npm run check` is the full gate: it builds fresh, then lints, runs the
-HTML-sink source guard, typechecks, runs the full cross-browser matrix, and
-validates the package — so it needs all three Playwright browsers installed
+`npm run check` is the full gate: it builds the package and all Vite examples,
+syncs and browser-smokes the standalone demo, lints, runs the HTML-sink source
+guard, typechecks, runs the full cross-browser matrix, and validates the package
+— so it needs all three Playwright browsers installed
 (`npm run test:browser:install`). On some Linux
 systems the browsers also need shared system libraries — if one fails to launch,
 run `sudo npx playwright install-deps` once (the only step that needs `sudo`).

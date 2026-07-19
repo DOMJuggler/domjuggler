@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hybrid-navigation — domjuggler</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        line-height: 1.5;
+        margin: 2rem auto;
+        max-width: 48rem;
+        padding: 0 1rem;
+      }
+      nav {
+        display: flex;
+        gap: 1rem;
+      }
+      [aria-current="page"] {
+        font-weight: 700;
+      }
+      #route-view {
+        border: 1px solid #bbb;
+        border-radius: 0.5rem;
+        margin-top: 1rem;
+        min-height: 10rem;
+        padding: 1rem;
+      }
+      #lifecycle-log {
+        color: #555;
+      }
+    </style>
+  </head>
+  <body>
+    <p><a href="/">← all examples</a></p>
+
+    <main id="shell">
+      <h1>hybrid-navigation</h1>
+      <p>
+        The server-owned shell and navigation stay in place while
+        <code>mount()</code> owns only the route view.
+      </p>
+
+      <nav aria-label="Example routes">
+        <a href="?route=home" data-route="home">Home</a>
+        <a href="?route=profile" data-route="profile">Async profile</a>
+      </nav>
+
+      <p>Lifecycle events:</p>
+      <ol id="lifecycle-log" role="log" aria-live="polite" aria-relevant="additions">
+        <li>Waiting for the first route.</li>
+      </ol>
+
+      <section id="route-view" aria-live="polite">
+        <h2>Server-rendered fallback</h2>
+        <p>This remains useful until JavaScript mounts the current route.</p>
+      </section>
+    </main>
+
+    <script type="module" src="./app.ts"></script>
+  </body>
+</html>

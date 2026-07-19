@@ -166,8 +166,14 @@ vendored file, or via the import map:
 import { signal } from "/vendor/domjuggler.js";
 import { mount, on, text } from "/vendor/domjuggler.js";
 
+function readStart(props) {
+  if (!props || typeof props !== "object") return 0;
+  const start = props.start;
+  return typeof start === "number" && Number.isFinite(start) ? start : 0;
+}
+
 export function init(element, props) {
-  const [count, setCount] = signal(props.start ?? 0);
+  const [count, setCount] = signal(readStart(props));
 
   return mount(element, (scope) => {
     const button = document.createElement("button");

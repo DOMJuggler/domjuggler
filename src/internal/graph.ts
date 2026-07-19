@@ -8,6 +8,7 @@ import {
   type Owner,
   runWithOwner,
 } from './owner.js';
+import { assertSynchronousResult } from './utils.js';
 
 type NodeState = 'clean' | 'check' | 'dirty' | 'running' | 'disposed';
 type SourceNode<T = unknown> = SignalNode<T> | MemoNode<T>;
@@ -41,7 +42,7 @@ export interface EffectNode {
   state: NodeState;
 }
 
-const maxUpdateDepth = 1_000;
+const maxEffectRunsPerFlush = 1_000;
 
 let activeComputation: ComputationNode | null = null;
 let batchDepth = 0;
@@ -259,23 +260,26 @@ function runEffect(node: EffectNode): void {
     throw new Error('Circular reactive update detected.');
   }
 
-  if (node.state === 'check' && !hasSourceChanged(node)) {
-    node.state = 'clean';
-    flushIfNeeded();
-    return;
-  }
-
-  if (node.state === 'clean') {
-    flushIfNeeded();
-    return;
-  }
-
   try {
+    // Dependency checks can recompute upstream memos and therefore throw. Keep
+    // them inside the same failure boundary as the effect body so the effect
+    // never remains half-live with its previous cleanup stranded.
+    if (node.state === 'check' && !hasSourceChanged(node)) {
+      node.state = 'clean';
+      flushIfNeeded();
+      return;
+    }
+
+    if (node.state === 'clean') {
+      flushIfNeeded();
+      return;
+    }
     clearOwner(node.owner);
     cleanupSources(node);
     node.state = 'running';
 
     const cleanup = runComputation(node, node.owner, node.fn);
+    assertSynchronousResult(cleanup, 'effect()');
 
     if (isCleanup(cleanup)) {
       // Returning a function is supported as a convenience; onCleanup() is
@@ -441,21 +445,10 @@ function flushEffects(): void {
 
   let firstError: unknown;
   let hasError = false;
-  let updates = 0;
+  const effectRuns = new Map<EffectNode, number>();
 
   try {
     while (effectQueue.length > 0) {
-      updates += 1;
-
-      if (updates > maxUpdateDepth) {
-        if (!hasError) {
-          firstError = new Error('Reactive update depth exceeded.');
-          hasError = true;
-        }
-        clearEffectQueue();
-        break;
-      }
-
       const node = effectQueue.shift();
 
       if (!node) {
@@ -463,6 +456,20 @@ function flushEffects(): void {
       }
 
       node.queued = false;
+
+      const runs = (effectRuns.get(node) ?? 0) + 1;
+      effectRuns.set(node, runs);
+
+      // Guard repeated execution, not queue width: a signal may legitimately
+      // fan out to thousands of independent effects that each run once.
+      if (runs > maxEffectRunsPerFlush) {
+        if (!hasError) {
+          firstError = new Error('Reactive update depth exceeded.');
+          hasError = true;
+        }
+        clearEffectQueue();
+        break;
+      }
 
       try {
         runEffect(node);

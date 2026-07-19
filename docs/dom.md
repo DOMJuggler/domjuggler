@@ -61,7 +61,9 @@ Behavior:
 - creates an owner scope
 - runs setup immediately
 - preserves existing children
-- accepts setup callbacks that return nothing or return a cleanup function
+- accepts synchronous setup callbacks that return nothing or a cleanup function
+- rejects Promise-returning setup callbacks and disposes work created before the
+  promise was returned
 - returns a cleanup function
 
 Inside setup, `text`, `attr`, `prop`, `classList`, `style`, `on`, `effect`, and
@@ -85,7 +87,7 @@ const cleanup = mount(root, (scope) => {
 Behavior:
 
 - clears existing children before setup
-- then behaves like `enhance()`
+- then behaves like `enhance()`, including its synchronous setup boundary
 - cleanup stops future work but does not restore old DOM
 - if setup throws, cleared children are not restored
 
@@ -324,6 +326,12 @@ Behavior:
   leaves the condition unchanged keeps the current branch and its state
 - only the region between the anchors is touched; surrounding markup is left
   alone
+- if the initial branch render throws, its scope and both anchors are removed
+  before the error is rethrown
+- if a later branch render throws, the outgoing branch has already been
+  disposed; the failed incoming scope is rolled back, the region remains empty
+  between its anchors, and the controlling effect stops, so use the returned
+  cleanup and recreate the region before retrying
 - returns a cleanup that disposes the active branch and removes the anchors
 
 Use `options.before` to insert the region before an existing child of `parent`
@@ -362,6 +370,11 @@ Behavior:
   scope's effects, cleanups, and DOM
 - reconciliation uses start/end synchronisation plus a keyed map for the middle;
   it favors correctness and linear common cases over minimal DOM moves
+- row rendering is transactional: an initial failure removes all rows and
+  anchors; a later failure rolls back rows created by that attempt and keeps the
+  previously committed list
+- an error during a reactive update still stops the controlling effect; use the
+  returned cleanup and recreate the region before retrying
 - returns a cleanup that disposes every row and removes the anchors
 
 Use `options.before` to insert the list before an existing child of `parent`.

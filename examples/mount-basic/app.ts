@@ -6,11 +6,25 @@ interface Seed {
   count: number;
 }
 
+function isSeed(value: unknown): value is Seed {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const seed = value as Record<string, unknown>;
+  return (
+    typeof seed.name === 'string' &&
+    typeof seed.count === 'number' &&
+    Number.isFinite(seed.count)
+  );
+}
+
 // 1. Read the seed data the server left in the HTML.
 function readSeed(): Seed {
   const element = document.querySelector('#seed-data');
   try {
-    return JSON.parse(element?.textContent ?? '');
+    const parsed: unknown = JSON.parse(element?.textContent ?? '');
+    return isSeed(parsed) ? parsed : { name: 'world', count: 0 };
   } catch {
     return { name: 'world', count: 0 };
   }

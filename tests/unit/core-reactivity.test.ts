@@ -160,6 +160,43 @@ describe('core reactivity', () => {
     expect(runs).toBe(4);
   });
 
+  test('a memo error during dependency checking disposes its effect', () => {
+    const [value, setValue] = signal(0);
+    let effectRuns = 0;
+    let effectCleanups = 0;
+
+    const guarded = memo(() => {
+      const current = value();
+
+      if (current === 1) {
+        throw new Error('memo failed');
+      }
+
+      return current;
+    });
+
+    effect(() => {
+      guarded();
+      effectRuns += 1;
+
+      onCleanup(() => {
+        effectCleanups += 1;
+      });
+    });
+
+    expect(() => setValue(1)).toThrow('memo failed');
+    expect(effectRuns).toBe(1);
+    expect(effectCleanups).toBe(1);
+
+    setValue(2);
+    expect(effectRuns).toBe(1);
+    expect(effectCleanups).toBe(1);
+
+    // The memo retains its documented retry behavior even though the failed
+    // dependent effect is permanently disposed.
+    expect(guarded()).toBe(2);
+  });
+
   test('untrack suppresses dependency collection without hiding current values', () => {
     const [tracked, setTracked] = signal(0);
     const [ignored, setIgnored] = signal(0);
@@ -285,6 +322,42 @@ describe('core reactivity', () => {
     setCount(1);
 
     expect(runs).toBe(1);
+  });
+
+  test('Promise-returning effect and root callbacks fail and dispose ownership', () => {
+    const [count, setCount] = signal(0);
+    let effectRuns = 0;
+    let effectCleanups = 0;
+    let rootCleanups = 0;
+
+    const hiddenEffectPromise = (() => {
+      count();
+      effectRuns += 1;
+      onCleanup(() => {
+        effectCleanups += 1;
+      });
+      return Promise.resolve();
+    }) as () => void;
+
+    expect(() => effect(hiddenEffectPromise)).toThrow(
+      'effect() callback must be synchronous',
+    );
+    expect(effectCleanups).toBe(1);
+
+    setCount(1);
+    expect(effectRuns).toBe(1);
+
+    const hiddenRootPromise = ((_dispose: () => void) => {
+      onCleanup(() => {
+        rootCleanups += 1;
+      });
+      return Promise.resolve();
+    }) as (_dispose: () => void) => void;
+
+    expect(() => root(hiddenRootPromise)).toThrow(
+      'root() callback must be synchronous',
+    );
+    expect(rootCleanups).toBe(1);
   });
 
   test('flush keeps draining newly queued effects before rethrowing errors', () => {
@@ -429,6 +502,33 @@ describe('core reactivity', () => {
         setCount(count() + 1);
       });
     }).toThrow('Reactive update depth exceeded.');
+  });
+
+  test('large fan-out is not mistaken for a recursive update', () => {
+    const [source, setSource] = signal(0);
+    const fanout = 1_001;
+    const runs = Array.from({ length: fanout }, () => 0);
+    const disposers: Array<() => void> = [];
+
+    for (let index = 0; index < fanout; index += 1) {
+      disposers.push(
+        effect(() => {
+          source();
+          runs[index] = (runs[index] ?? 0) + 1;
+        }),
+      );
+    }
+
+    expect(() => setSource(1)).not.toThrow();
+    expect(runs.every((count) => count === 2)).toBe(true);
+
+    // The full subscriber set remains live after the first wide flush.
+    expect(() => setSource(2)).not.toThrow();
+    expect(runs.every((count) => count === 3)).toBe(true);
+
+    for (const dispose of disposers) {
+      dispose();
+    }
   });
 
   test('a thrown undefined surfaces from a flushed effect rerun', () => {

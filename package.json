@@ -80,7 +80,8 @@
     "check:pack": "node scripts/check-pack.mjs",
     "check:standalone": "node scripts/check-standalone.mjs",
     "check:sinks": "node scripts/check-no-html-sinks.mjs",
-    "check": "npm run build && npm run check:standalone && npm run lint && npm run check:sinks && npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test && npm run lint:package && npm run lint:types && npm run check:pack",
+    "check:examples": "node scripts/check-examples.mjs",
+    "check": "npm run build && npm run examples:build && npm run examples:dropin:sync && npm run check:standalone && npm run check:examples && npm run lint && npm run check:sinks && npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test && npm run lint:package && npm run lint:types && npm run check:pack",
     "precommit": "npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm test",
     "prepublishOnly": "npm run check",
     "prepare": "husky"

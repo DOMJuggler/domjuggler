@@ -37,6 +37,10 @@ type CreateRow<Item, Key> = (
  * rendered once and survives reorders; per-item reactivity should come from
  * signals the render closes over rather than re-running render.
  *
+ * Rendering is transactional: an initial failure removes all rows and anchors,
+ * while a later row-render failure disposes only rows created by that attempt
+ * and leaves the previously committed list intact.
+ *
  * `render` may return a Node, a DocumentFragment, a readonly array of nodes,
  * or nothing.
  *
@@ -83,17 +87,70 @@ export function each<Item, Key>(
 
   let rows: Row<Item, Key>[] = [];
 
-  const stop = effect(() => {
-    const items = resolveValue(list);
+  let stop: Cleanup;
 
-    untrack(() => {
-      // Reconcile best-effort: a throwing row cleanup is collected so the DOM
-      // update still completes, then surfaced once `rows` reflects the update.
-      const sink = createErrorSink();
-      rows = reconcile(parent, end, rows, items, key, createRow, sink);
-      sink.rethrow();
+  try {
+    stop = effect(() => {
+      const items = resolveValue(list);
+
+      untrack(() => {
+        // Track only rows created by this attempt. If render throws, disposing
+        // them restores the previously committed DOM and owner scopes.
+        const createdRows: Row<Item, Key>[] = [];
+        const createTrackedRow: CreateRow<Item, Key> = (...args) => {
+          const row = createRow(...args);
+          createdRows.push(row);
+          return row;
+        };
+
+        // Reconcile best-effort: a throwing row cleanup is collected so the DOM
+        // update still completes, then surfaced once `rows` reflects the update.
+        const sink = createErrorSink();
+
+        try {
+          rows = reconcile(
+            parent,
+            end,
+            rows,
+            items,
+            key,
+            createTrackedRow,
+            sink,
+          );
+        } catch (error) {
+          // Preserve the render error even if rollback cleanup also throws.
+          const rollback = createErrorSink();
+
+          for (let index = createdRows.length - 1; index >= 0; index -= 1) {
+            const row = createdRows[index];
+            if (row) {
+              rollback.run(row.scope.dispose);
+            }
+          }
+
+          throw error;
+        }
+
+        sink.rethrow();
+      });
     });
-  });
+  } catch (error) {
+    // Initial effect failure occurs before each() can return its cleanup. Roll
+    // back every committed scope and both anchors here so standalone use cannot
+    // leak DOM or reactive work.
+    const rollback = createErrorSink();
+
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      const row = rows[index];
+      if (row) {
+        rollback.run(row.scope.dispose);
+      }
+    }
+
+    rows = [];
+    rollback.run(removeAnchors);
+    throw error;
+  }
 
   return () => {
     // Tear everything down best-effort, always removing the anchors, then
@@ -202,8 +259,11 @@ function reconcile<Item, Key>(
     }
   } else {
     // 5. Mixed middle: map remaining new keys, reuse matching old rows, dispose
-    //    the rest, then place every middle slot right-to-left.
+    //    the rest, then place every middle slot right-to-left. Removed rows are
+    //    collected first and disposed only after every new row renders, so a
+    //    render failure leaves the previously committed list intact.
     const keyToNewIndex = new Map<Key, number>();
+    const removedRows: Row<Item, Key>[] = [];
 
     for (let index = i; index <= newEnd; index += 1) {
       keyToNewIndex.set(newKeys[index] as Key, index);
@@ -223,7 +283,7 @@ function reconcile<Item, Key>(
         patched >= toBePatched ? undefined : keyToNewIndex.get(oldRow.key);
 
       if (newIndex === undefined) {
-        sink.run(oldRow.scope.dispose);
+        removedRows.push(oldRow);
       } else {
         result[newIndex] = oldRow;
         patched += 1;
@@ -264,6 +324,10 @@ function reconcile<Item, Key>(
       if (firstNode !== undefined) {
         reference = firstNode;
       }
+    }
+
+    for (const removed of removedRows) {
+      sink.run(removed.scope.dispose);
     }
   }
 

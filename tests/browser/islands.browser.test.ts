@@ -619,6 +619,102 @@ describe('islands onError (additional cases)', () => {
 });
 
 describe('islands retry and disposal robustness', () => {
+  test('stale scan cleanup does not dispose a newer generation', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    let initCalls = 0;
+    const cleaned: number[] = [];
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          const generation = initCalls;
+
+          return () => {
+            cleaned.push(generation);
+          };
+        },
+      }),
+    });
+
+    const disposeFirst = runtime.start(document);
+    await waitFor(() => initCalls === 1);
+
+    disposeFirst();
+    expect(cleaned).toEqual([1]);
+
+    const disposeSecond = runtime.start(document);
+    await waitFor(() => initCalls === 2);
+
+    // This handle belongs to generation one and must not touch generation two.
+    disposeFirst();
+    expect(cleaned).toEqual([1]);
+
+    disposeSecond();
+    expect(cleaned).toEqual([1, 2]);
+  });
+
+  test('replacement waits for stale async init cleanup before starting', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    const events: string[] = [];
+    let initCalls = 0;
+    let releaseFirst = (): void => {};
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init(host) {
+          initCalls += 1;
+          const generation = initCalls;
+          events.push(`init:${generation}`);
+
+          if (generation === 1) {
+            return firstGate.then(() => {
+              return () => {
+                events.push('cleanup:1');
+                host.textContent = 'stale cleanup';
+              };
+            });
+          }
+
+          host.textContent = 'new generation';
+
+          return () => {
+            events.push('cleanup:2');
+          };
+        },
+      }),
+    });
+
+    const disposeFirst = runtime.start(document);
+    await waitFor(() => initCalls === 1);
+
+    disposeFirst();
+    const disposeSecond = runtime.start(document);
+
+    await settle();
+    expect(initCalls).toBe(1);
+
+    releaseFirst();
+    await waitFor(() => element.textContent === 'new generation');
+
+    expect(events.slice(0, 3)).toEqual(['init:1', 'cleanup:1', 'init:2']);
+
+    await settle();
+    disposeSecond();
+    expect(events).toEqual(['init:1', 'cleanup:1', 'init:2', 'cleanup:2']);
+  });
+
   test('a synchronously-activated island can be retried by a later scan', async () => {
     // A matching media island activates on the next task. The bug this guards
     // against left a stale scheduled entry so a rescan never retried.

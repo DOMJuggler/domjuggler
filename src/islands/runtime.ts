@@ -50,12 +50,15 @@ function normalizeIslandInit<Props>(
  *    strategy
  * 3. hydrate — dynamically import the island module, call `init()`, store
  *    the cleanup
- * 4. `destroy()` — tear down all active islands and cancel pending hydrations
+ * 4. `destroy()` — tear down active islands, cancel schedules, and invalidate
+ *    pending hydrations
  *
  * @remarks
- * Stale async operations are guarded: if an island is disposed and
- * re-scheduled while its module is still loading, the old load is silently
- * discarded.
+ * Cleanup handles are generation-scoped. If an island is disposed and
+ * re-scheduled while `init()` is pending, the replacement waits until that
+ * stale attempt settles and its returned cleanup runs. Arbitrary user promises
+ * cannot be cancelled, so a stale `init()` that never settles also delays its
+ * replacement.
  *
  * @param options - Runtime configuration; only `resolve` is required.
  * @returns The runtime handle: `start`, `scan`, `hydrate`, and `destroy`.
@@ -76,13 +79,18 @@ function normalizeIslandInit<Props>(
  * runtime.start();
  * ```
  */
-export function createIslandRuntime<Props = Record<string, unknown>>(
+export function createIslandRuntime<Props = unknown>(
   options: IslandRuntimeOptions<Props>,
 ): IslandRuntime {
+  interface HydrationTask {
+    promise: Promise<void>;
+    token: number;
+  }
+
   const selector = options.selector ?? '[data-island]';
   const hydrated = new Set<Element>(); // Elements that have been fully initialised
   const active = new Map<Element, Cleanup>(); // Cleanup functions for hydrated islands
-  const pending = new Map<Element, Promise<void>>(); // In-flight hydration promises
+  const pending = new Map<Element, HydrationTask>(); // Latest in-flight hydration per element
   const scheduled = new Map<Element, Cleanup>(); // Cancellation functions for deferred activations
   const tokens = new Map<Element, number>(); // Monotonic tokens to detect stale operations
   let nextToken = 0;
@@ -140,13 +148,16 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
     onError(error, element, name);
   }
 
-  // Fully tears down an island: cancels any pending schedule and runs the
-  // active cleanup. Bookkeeping is cleared up front so that a throwing cleanup
-  // cannot leave the element half-tracked; the teardowns then run best-effort
-  // and the first error is rethrown.
-  function disposeElement(element: Element): void {
+  // Invalidates one island generation, cancels its schedule, and runs its active
+  // cleanup. An in-flight task stays tracked until it settles so a replacement
+  // can serialize behind its stale cleanup. Other bookkeeping is cleared before
+  // teardown so a throwing cleanup cannot leave the generation half-tracked.
+  function disposeElement(element: Element, token?: number): void {
+    if (token !== undefined && tokens.get(element) !== token) {
+      return;
+    }
+
     tokens.delete(element);
-    pending.delete(element);
 
     const cancelScheduled = scheduled.get(element);
     scheduled.delete(element);
@@ -161,17 +172,21 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
 
   // Hydrates a single island element: resolves its module, extracts the init
   // function, calls it with the element and parsed props, and stores the
-  // cleanup. Token guards ensure that if the element is disposed during the
-  // async module load, the result is discarded.
+  // cleanup. Token guards discard stale loads, while the per-element task chain
+  // ensures stale init cleanup finishes before a replacement init starts.
   async function hydrate(element: Element, token?: number): Promise<void> {
+    if (token !== undefined && tokens.get(element) !== token) {
+      return;
+    }
+
     if (hydrated.has(element)) {
       return;
     }
 
     const existing = pending.get(element);
 
-    if (existing) {
-      return existing;
+    if (existing && existing.token === tokens.get(element)) {
+      return existing.promise;
     }
 
     const currentToken = token ?? nextToken++;
@@ -183,7 +198,14 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
     scheduled.delete(element);
     cancelScheduled?.();
 
-    const task = (async () => {
+    const previousTask = existing?.promise;
+    let task!: Promise<void>;
+
+    const run = async (): Promise<void> => {
+      if (tokens.get(element) !== currentToken) {
+        return;
+      }
+
       const name = getName(element);
 
       if (!name) {
@@ -217,8 +239,14 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
 
       hydrated.add(element);
       active.set(element, cleanup);
-    })().finally(() => {
-      if (pending.get(element) === task) {
+    };
+
+    // A disposed init cannot be forcibly cancelled. Queue its replacement
+    // behind the older task so the stale cleanup always finishes before the
+    // newer init begins and therefore cannot tear down the newer instance.
+    const predecessor = previousTask?.catch(noop) ?? Promise.resolve();
+    task = predecessor.then(run).finally(() => {
+      if (pending.get(element)?.promise === task) {
         pending.delete(element);
       }
 
@@ -235,24 +263,32 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
       }
     });
 
-    pending.set(element, task);
+    pending.set(element, { promise: task, token: currentToken });
 
     return task;
   }
 
   // Schedules an island for deferred hydration according to its activation
-  // strategy. Returns a cleanup that cancels the schedule and disposes the
-  // island if it was already hydrated.
+  // strategy. The returned cleanup only controls the generation observed or
+  // created by this call.
   function schedule(element: Element): Cleanup {
     if (hydrated.has(element)) {
+      const token = tokens.get(element);
+
       return () => {
-        disposeElement(element);
+        disposeElement(element, token);
       };
     }
 
-    if (scheduled.has(element) || pending.has(element)) {
+    const existingToken = tokens.get(element);
+    const existingPending = pending.get(element);
+
+    if (
+      existingToken !== undefined &&
+      (scheduled.has(element) || existingPending?.token === existingToken)
+    ) {
       return () => {
-        disposeElement(element);
+        disposeElement(element, existingToken);
       };
     }
 
@@ -291,7 +327,7 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
     scheduled.set(element, cleanup);
 
     return () => {
-      disposeElement(element);
+      disposeElement(element, token);
     };
   }
 
@@ -315,9 +351,9 @@ export function createIslandRuntime<Props = Record<string, unknown>>(
     return scan(root);
   }
 
-  // Tears down every tracked island — scheduled, active, or pending. Every
-  // island is disposed best-effort so a throwing cleanup cannot prevent the
-  // others from being torn down; the first error is rethrown afterwards.
+  // Tears down every current island generation and invalidates pending work.
+  // Every island is disposed best-effort so a throwing cleanup cannot prevent
+  // the others from being torn down; the first error is rethrown afterwards.
   function destroy(): void {
     const elements = [
       ...new Set([...scheduled.keys(), ...active.keys(), ...tokens.keys()]),

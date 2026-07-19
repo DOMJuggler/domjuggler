@@ -49,6 +49,6 @@ JavaScript-owned single-page app when you want one.
 - islands `onError` reporting for scheduled background failures, and `load` /
   `idle` / `visible` / `media` activation strategies
 
-Runnable examples live under `examples/`. The seven Vite examples run with
+Runnable examples live under `examples/`. The eight Vite examples run with
 `npm run examples:dev`; the static no-bundler demos run with
 `npm run examples:static` after syncing the drop-in build.

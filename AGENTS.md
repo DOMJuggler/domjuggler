@@ -67,16 +67,18 @@ The runtime is implemented across these areas:
 
 Supporting tooling:
 
-- seven Vite examples under `examples/` (`enhance-basic`, `mount-basic`,
-  `dynamic-list`, `reactive-bindings`, `async-data`, `islands-basic`,
-  `multi-entry-shared-state`), each with a real `index.html` plus entry modules,
-  served by `npm run examples:dev` via a dev-only Vite config
-  (`examples/vite.config.ts`); example sources are type-checked via
-  `npm run typecheck:examples` — plus two static no-bundler demos under
+- eight Vite examples under `examples/` (`enhance-basic`, `mount-basic`,
+  `dynamic-list`, `reactive-bindings`, `async-data`, `hybrid-navigation`,
+  `islands-basic`, `multi-entry-shared-state`), each with a real `index.html`
+  plus entry modules, served by `npm run examples:dev` via a dev-only Vite
+  config (`examples/vite.config.ts`); sources are type-checked via
+  `npm run typecheck:examples` and production-built via
+  `npm run examples:build` — plus two static no-bundler demos under
   `examples/no-bundler/` (`cdn-esm-sh`, `static-dropin`) that load the real built
   artifact over a tiny static server (`npm run examples:static`), kept out of the
   Vite build because they must use the published file, not the `src`-aliased
-  build
+  build; `npm run check:examples` browser-smokes every built Vite page and the
+  copied self-hosted standalone demo (gated in `check`)
 - a second, self-contained build for no-bundler browser use
   (`dist/standalone/domjuggler.js`, built by `tsdown.standalone.config.ts`): the
   **same public surface** as the `domjuggler` root entry inlined into one
@@ -113,6 +115,8 @@ Supporting tooling:
   `tests/browser/leaks.browser.test.ts`)
 - a cross-browser matrix (`npm test` runs Chromium + Firefox + WebKit via the
   `DOMJUGGLER_BROWSERS` env; `check` runs the same full matrix)
+- GitHub Actions CI (`.github/workflows/ci.yml`) installs all Playwright engines
+  and runs the complete `npm run check` gate on pushes and pull requests
 - a benchmark harness (`npm run bench`, `bench/`)
 
 Development-only DX guards (e.g. warning when a binding targets a missing
@@ -191,6 +195,8 @@ If you change a relevant area, prefer running the matching checks:
   WebKit (run `npm run test:browser:install` once first)
 - `npm run typecheck` for public API or typing changes
 - `npm run typecheck:examples` when changing anything under `examples/`
+- `npm run examples:build` and then `npm run check:examples` for runnable
+  example changes
 - `npm run typecheck:scripts` when changing build/release scripts (`scripts/*.mjs`)
   or `examples/vite.config.ts`
 - `npm run check:sinks` when adding docs/examples snippets or JSDoc examples

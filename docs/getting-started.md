@@ -211,8 +211,14 @@ Island module:
 import { signal } from "domjuggler/core";
 import { mount, on, text } from "domjuggler/dom";
 
+function readStart(props) {
+  if (!props || typeof props !== "object") return 0;
+  const start = props.start;
+  return typeof start === "number" && Number.isFinite(start) ? start : 0;
+}
+
 export function init(element, props) {
-  const [count, setCount] = signal(props.start ?? 0);
+  const [count, setCount] = signal(readStart(props));
 
   // element is the island's own element, handed to init() by the runtime.
   return mount(element, (scope) => {

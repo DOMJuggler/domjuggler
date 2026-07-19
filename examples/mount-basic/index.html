@@ -10,9 +10,10 @@
     <h1>mount-basic</h1>
 
     <!--
-      Seed data rendered by the server and kept in the HTML. A JSON script tag
-      is a safe handoff: the browser does not execute it, and it avoids the
-      escaping pitfalls of stuffing JSON into an attribute.
+      Fixed, trusted demo seed. For user-derived data, the server must serialize
+      for the HTML script-data context (including escaping <), and the client
+      must validate the parsed shape. A non-JavaScript type prevents execution;
+      it does not make arbitrary serialized JSON safe to embed.
     -->
     <script type="application/json" id="seed-data">
       { "name": "Ada", "count": 5 }

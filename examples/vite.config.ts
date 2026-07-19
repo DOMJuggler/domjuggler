@@ -19,6 +19,7 @@ export default defineConfig({
         dynamicList: fromHere('dynamic-list/index.html'),
         reactiveBindings: fromHere('reactive-bindings/index.html'),
         asyncData: fromHere('async-data/index.html'),
+        hybridNavigation: fromHere('hybrid-navigation/index.html'),
         islandsBasic: fromHere('islands-basic/index.html'),
         multiEntry: fromHere('multi-entry-shared-state/index.html'),
       },

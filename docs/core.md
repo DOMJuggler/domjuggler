@@ -61,6 +61,8 @@ Behavior:
   `Object.is`
 - reading after its owner is disposed returns the last cached value; it throws
   only if the memo was disposed before it ever computed
+- dependency collection is synchronous; an async memo only tracks reads before
+  its first `await`, so use an explicit async/resource layer instead
 
 ## `effect(fn)`
 
@@ -84,6 +86,8 @@ Behavior:
 - reruns when tracked sources change
 - returns a cleanup function
 - cleanups registered during the effect run execute before rerun and on disposal
+- the callback must be synchronous; Promise-returning callbacks are rejected by
+  the types and at runtime
 
 ```js
 effect(() => {
@@ -97,9 +101,11 @@ effect(() => {
 
 ### Effects that throw are disposed
 
-If an `effect()` body throws, the effect is torn down: its scope is disposed and
-it does **not** run again. The error still propagates to whoever triggered the
-run (the initial `effect()` call, or the `signal` write that scheduled it).
+If an `effect()` body or one of its memo dependencies throws, the effect is torn
+down: its scope is disposed and it does **not** run again. The error still
+propagates to whoever triggered the run (the initial `effect()` call, or the
+`signal` write that scheduled it). A throwing memo remains directly retryable;
+the failed dependent effect does not recover with it.
 
 Every reactive DOM binding (`text`, `attr`, `prop`, `classList`, `style`) runs
 inside an effect, so a binding whose accessor throws stops updating permanently —
@@ -124,6 +130,9 @@ batch(() => {
   setLastName("Lovelace");
 });
 ```
+
+The batch ends when the callback returns. Do not pass an async callback: writes
+after an `await` are outside the batch.
 
 ### Update timing
 
@@ -154,7 +163,8 @@ effect(() => {
 ```
 
 `untrack()` does not change owner context. Cleanup registration still belongs to
-the surrounding owner.
+the surrounding owner. Its no-tracking window ends when the callback returns,
+so reads after an `await` are not covered.
 
 ## `root(fn)`
 
@@ -176,7 +186,8 @@ cleanup();
 ```
 
 Use `root()` when you need owner-managed cleanup without `enhance()` or
-`mount()`.
+`mount()`. The setup callback is synchronous; Promise-returning callbacks are
+rejected because owner context cannot cross an `await`.
 
 ## `onCleanup(cleanup)`
 

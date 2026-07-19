@@ -610,6 +610,194 @@ describe('each', () => {
   });
 });
 
+describe('region render errors', () => {
+  test('initial when failure disposes its scope and removes its anchors', () => {
+    const root = el('main');
+    let cleanups = 0;
+
+    expect(() => {
+      when(root, true, () => {
+        onCleanup(() => {
+          cleanups += 1;
+        });
+        throw new Error('initial when render failed');
+      });
+    }).toThrow('initial when render failed');
+
+    expect(cleanups).toBe(1);
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('failed when update rolls back the new branch and leaves the region inert', () => {
+    const root = el('main');
+    const [open, setOpen] = signal(false);
+    const [tick, setTick] = signal(0);
+    let closedCleanups = 0;
+    let failedCleanups = 0;
+    let failedReads = 0;
+
+    const stop = when(
+      root,
+      open,
+      () => {
+        onCleanup(() => {
+          failedCleanups += 1;
+        });
+
+        const node = el('p');
+        text(node, () => {
+          failedReads += 1;
+          return `open:${tick()}`;
+        });
+        throw new Error('updated when render failed');
+      },
+      () => {
+        onCleanup(() => {
+          closedCleanups += 1;
+        });
+        return el('p', 'closed');
+      },
+    );
+
+    expect(() => setOpen(true)).toThrow('updated when render failed');
+    expect(closedCleanups).toBe(1);
+    expect(failedCleanups).toBe(1);
+    expect(root.querySelector('p')).toBeNull();
+    expect(root.childNodes.length).toBe(2);
+
+    const readsAfterRollback = failedReads;
+    setTick(1);
+    setOpen(false);
+    expect(failedReads).toBe(readsAfterRollback);
+    expect(root.querySelector('p')).toBeNull();
+
+    stop();
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('initial each failure rolls back earlier rows and removes its anchors', () => {
+    const root = el('ul');
+    const [tick, setTick] = signal(0);
+    const disposed: string[] = [];
+    let reads = 0;
+
+    expect(() => {
+      each(
+        root,
+        ['a', 'bad'],
+        (item) => item,
+        (item) => {
+          onCleanup(() => {
+            disposed.push(item);
+          });
+
+          if (item === 'bad') {
+            throw new Error('initial row render failed');
+          }
+
+          const li = el('li');
+          text(li, () => {
+            reads += 1;
+            return `${item}:${tick()}`;
+          });
+          return li;
+        },
+      );
+    }).toThrow('initial row render failed');
+
+    expect([...disposed].sort()).toEqual(['a', 'bad']);
+    expect(root.childNodes.length).toBe(0);
+
+    const readsAfterRollback = reads;
+    setTick(1);
+    expect(reads).toBe(readsAfterRollback);
+  });
+
+  test('failed append rolls back new rows and returned cleanup remains complete', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['a']);
+    const [tick, setTick] = signal(0);
+    const disposed: string[] = [];
+    let bReads = 0;
+
+    const stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        if (item === 'bad') {
+          throw new Error('updated row render failed');
+        }
+
+        onCleanup(() => {
+          disposed.push(item);
+        });
+
+        const li = el('li', item);
+        if (item === 'b') {
+          text(li, () => {
+            bReads += 1;
+            return `b:${tick()}`;
+          });
+        }
+        return li;
+      },
+    );
+
+    expect(() => setItems(['a', 'b', 'bad'])).toThrow(
+      'updated row render failed',
+    );
+
+    expect(
+      [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['a']);
+    expect(disposed).toEqual(['b']);
+
+    const readsAfterRollback = bReads;
+    setTick(1);
+    expect(bReads).toBe(readsAfterRollback);
+
+    stop();
+    expect(disposed).toEqual(['b', 'a']);
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('failed mixed reconciliation preserves rows pending removal', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['a', 'old']);
+    const disposed: string[] = [];
+
+    const stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        if (item === 'bad') {
+          throw new Error('mixed row render failed');
+        }
+
+        onCleanup(() => {
+          disposed.push(item);
+        });
+        return el('li', item);
+      },
+    );
+
+    expect(() => setItems(['a', 'b', 'bad'])).toThrow(
+      'mixed row render failed',
+    );
+
+    expect(
+      [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['a', 'old']);
+    expect(disposed).toEqual(['b']);
+
+    stop();
+    expect(disposed).toEqual(['b', 'a', 'old']);
+    expect(root.childNodes.length).toBe(0);
+  });
+});
+
 describe('region teardown errors', () => {
   test('each cleanup is best-effort when a row cleanup throws', () => {
     const root = el('ul');

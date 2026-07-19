@@ -33,12 +33,18 @@ an empty container for the client:
 <div id="app"></div>
 ```
 
-A JSON `<script>` tag is a safe handoff — the browser does not execute it, and
-it avoids the escaping pitfalls of stuffing JSON into an attribute.
+A non-JavaScript `<script>` tag keeps this fixed JSON payload from executing,
+but it does not make arbitrary serialized data safe for an HTML document. The
+HTML parser can still end the element when user-derived JSON contains a closing
+script sequence. Serialize dynamic JSON for the script-data context on the
+server (at minimum escape `<`, commonly as `\u003c`) and validate the parsed
+shape in the client. Attribute-based JSON needs its own quote-aware HTML
+escaping. The fixed Ada payload above contains no dynamic data.
 
 [`app.ts`](./app.ts) does three things:
 
-1. **Read** the seed with `JSON.parse(element.textContent)`.
+1. **Read and validate** the seed with `JSON.parse(element.textContent)` plus a
+   runtime shape check. Valid JSON can still have the wrong type or fields.
 2. **Build a component** — `createCounterCard()` creates its DOM, binds `text()`
    to a signal, and attaches a click handler with `on()`. Its reactive work is
    owned by the surrounding `mount()` scope, so it is cleaned up with it.

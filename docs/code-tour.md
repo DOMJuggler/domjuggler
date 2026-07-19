@@ -72,7 +72,7 @@ For the DOM, regions, and islands layers (Phases 4–7) you need a real browser:
 
 ```bash
 npm run test:browser           # run the browser project (Chromium)
-npm run examples:dev           # the 7 live examples — great for hands-on poking
+npm run examples:dev           # the 8 live examples — great for hands-on poking
 ```
 
 And to *see* the performance shape of what you learn in Phase 2:
@@ -396,8 +396,10 @@ This sub-section is *why your updates appear when they do.*
 
   (Event handlers are *not* auto-batched — wrap multi-write handlers in `batch()`.)
 - `flushEffects` ([graph.ts](../src/internal/graph.ts)) drains FIFO and guards
-  runaway loops with `maxUpdateDepth = 1000` ([graph.ts](../src/internal/graph.ts))
-  → "Reactive update depth exceeded."
+  runaway loops by limiting how many times the **same effect** can run in one
+  flush ([graph.ts](../src/internal/graph.ts)) → "Reactive update depth
+  exceeded." Queue width is deliberately not the limit: thousands of
+  independent effects may legitimately react once to the same write.
 - Re-entrancy guards: a node found `'running'` throws "Circular reactive update
   detected." And `markEffectCheck` has a subtle case
   ([graph.ts](../src/internal/graph.ts)): an effect that writes a memo it

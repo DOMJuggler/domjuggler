@@ -348,6 +348,26 @@ describe('DOM bindings', () => {
     expect(label.textContent).toBe('0');
   });
 
+  test('Promise-returning enhance setup fails and disposes created bindings', () => {
+    const root = document.createElement('main');
+    const label = document.createElement('span');
+    const [count, setCount] = signal(0);
+
+    root.append(label);
+
+    const hiddenPromise = ((scope: HTMLElement) => {
+      text(scope.querySelector('span') as HTMLSpanElement, count);
+      return Promise.resolve();
+    }) as (scope: HTMLElement) => void;
+
+    expect(() => enhance(root, hiddenPromise)).toThrow(
+      'enhance()/mount() setup callback must be synchronous',
+    );
+
+    setCount(1);
+    expect(label.textContent).toBe('0');
+  });
+
   test('onCleanup timer pattern clears intervals when enhance scope disposes', () => {
     vi.useFakeTimers();
 
@@ -477,6 +497,27 @@ describe('DOM bindings', () => {
     }).toThrow('mount setup failed');
 
     expect(root.childElementCount).toBe(0);
+  });
+
+  test('Promise-returning mount setup fails after clearing and disposes ownership', () => {
+    const root = document.createElement('main');
+    let cleanups = 0;
+
+    setHTML(root, '<p>SSR</p>');
+
+    const hiddenPromise = (() => {
+      onCleanup(() => {
+        cleanups += 1;
+      });
+      return Promise.resolve();
+    }) as () => void;
+
+    expect(() => mount(root, hiddenPromise)).toThrow(
+      'enhance()/mount() setup callback must be synchronous',
+    );
+
+    expect(root.childNodes.length).toBe(0);
+    expect(cleanups).toBe(1);
   });
 
   test('mount cleanup is idempotent', () => {

@@ -1,7 +1,7 @@
 import { root as createRoot } from '../core/root.js';
 import type { Cleanup } from '../core/types.js';
 import { runAll } from '../internal/error-sink.js';
-import { noop } from '../internal/utils.js';
+import { assertSynchronousResult, noop } from '../internal/utils.js';
 
 /**
  * A setup function that receives a DOM root node and optionally returns a
@@ -12,13 +12,21 @@ export type DomSetup<T extends ParentNode> = (root: T) => Cleanup | undefined;
 /** A setup function that relies entirely on owner-registered cleanups. */
 export type VoidDomSetup<T extends ParentNode> = (root: T) => void;
 
+type SynchronousDomSetup<T extends ParentNode, Result> = ((root: T) => Result) &
+  ([Result] extends [never]
+    ? unknown
+    : Result extends PromiseLike<unknown>
+      ? never
+      : unknown);
+
 /**
  * Binds a setup function to an existing DOM subtree inside a reactive root,
  * preserving the markup that is already there. The setup runs immediately and
  * receives the DOM node; register teardown with `onCleanup()` (bindings like
  * `text`/`attr`/`on` do this automatically). Calling the returned cleanup
  * disposes the reactive root, releasing all effects and cleanups registered
- * inside it.
+ * inside it. Setup is synchronous: Promise-returning callbacks are rejected
+ * because owner context cannot cross an `await`.
  *
  * @param root - The existing element (or other parent node) to enhance.
  * @param setup - Runs once with `root`.
@@ -34,31 +42,13 @@ export type VoidDomSetup<T extends ParentNode> = (root: T) => void;
  * });
  * ```
  */
-export function enhance<T extends ParentNode>(
+export function enhance<T extends ParentNode, Result>(
   root: T,
-  setup: VoidDomSetup<T>,
-): Cleanup;
-/**
- * Binds a setup function to an existing DOM subtree inside a reactive root,
- * preserving the markup that is already there. When the returned cleanup is
- * called, it first runs the setup's own cleanup (if any) and then disposes
- * the reactive root, releasing all effects and cleanups registered inside it.
- *
- * @param root - The existing element (or other parent node) to enhance.
- * @param setup - Runs once with `root`; may return its own cleanup.
- * @returns A cleanup that runs the setup's cleanup, then disposes the root.
- */
-export function enhance<T extends ParentNode>(
-  root: T,
-  setup: DomSetup<T>,
-): Cleanup;
-// Implementation shared by both overloads.
-export function enhance<T extends ParentNode>(
-  root: T,
-  setup: (root: T) => unknown,
+  setup: SynchronousDomSetup<T, Result>,
 ): Cleanup {
   return createRoot((dispose) => {
     const maybeCleanup = setup(root);
+    assertSynchronousResult(maybeCleanup, 'enhance()/mount() setup');
     const cleanup: Cleanup =
       typeof maybeCleanup === 'function' ? (maybeCleanup as Cleanup) : noop;
     let disposed = false;

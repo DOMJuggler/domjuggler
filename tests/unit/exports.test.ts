@@ -49,4 +49,24 @@ describe('public entry points', () => {
 
     expect(calls).toEqual(['setup', 'scope']);
   });
+
+  test('direct Promise-returning owner callbacks are rejected by TypeScript', () => {
+    // Compile-only assertions: this function is never called, while tsc
+    // verifies each @ts-expect-error remains necessary.
+    const assertTypes = (): void => {
+      // @ts-expect-error effect callbacks are synchronous.
+      core.effect(async () => {});
+
+      // @ts-expect-error root owner context cannot cross await.
+      core.root(async () => {});
+
+      // @ts-expect-error enhance setup cannot return a Promise.
+      dom.enhance({} as ParentNode, async () => {});
+
+      // @ts-expect-error mount setup cannot return a Promise.
+      dom.mount({} as ParentNode & { replaceChildren(): void }, async () => {});
+    };
+
+    expect(assertTypes).toBeTypeOf('function');
+  });
 });

@@ -84,9 +84,10 @@ export interface IslandRuntimeOptions<Props = unknown> {
 
 /**
  * The public API returned by `createIslandRuntime`:
- * - `start(root)` / `scan(root)` — find and schedule all islands under root
+ * - `start(root)` / `scan(root)` — find and schedule all islands under root;
+ *   their cleanup handles apply only to the generations they discovered
  * - `hydrate(element)` — immediately hydrate a single element
- * - `destroy()` — tear down every active island
+ * - `destroy()` — tear down every current island generation
  */
 export interface IslandRuntime {
   destroy: () => void;

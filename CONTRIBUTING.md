@@ -29,9 +29,10 @@ are affected.
 ## Key Commands
 
 ```bash
-npm run check      # the gate: build, lint, sink guard, types, full browser matrix, package checks
-npm test           # unit + browser tests on all three engines
-npm run precommit  # what the pre-commit hook runs
+npm run check          # full build, example smoke, lint, types, browser matrix, package checks
+npm run check:examples # smoke prepared example builds in Chromium
+npm test               # unit + browser tests on all three engines
+npm run precommit      # what the pre-commit hook runs
 ```
 
 For focused work, `AGENTS.md` § Testing Expectations lists the per-area

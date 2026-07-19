@@ -53,14 +53,21 @@ private.
 
 ### Build pipeline
 
-The library build is configured in [tsdown.config.ts](../tsdown.config.ts).
+The package has two build configurations:
 
-It:
+- [tsdown.config.ts](../tsdown.config.ts) builds the code-split ESM entry points
+  for bundlers
+- [tsdown.standalone.config.ts](../tsdown.standalone.config.ts) builds the
+  import-free `dist/standalone/domjuggler.js` artifact for direct browser use
 
-- builds multiple ESM entry points
-- targets browsers, not Node
-- outputs to `dist/`
-- emits minified output and declaration files (no source maps)
+Together they:
+
+- build multiple ESM entry points
+- target browsers, not Node
+- output to `dist/`
+- emit minified output and declaration files (no source maps)
+- keep the standalone artifact on the same public surface as the root
+  `domjuggler` entry rather than introducing a separate API layer
 
 The result is a small package shape that works well across the spectrum: progressively-enhanced pages, islands, multi-entry browser projects, and JavaScript-owned single-page apps.
 
@@ -73,14 +80,17 @@ Validation is spread across a few places:
 - [tests/unit/core-reactivity.test.ts](../tests/unit/core-reactivity.test.ts) validates initial core graph behavior
 - [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts) validates browser DOM access and parts of the islands lifecycle
 - [tests/browser/islands.browser.test.ts](../tests/browser/islands.browser.test.ts) validates the islands `onError` policy, all four activation strategies, and retry/disposal robustness
-- [package.json](../package.json) wires `publint` and `attw` into the release checks
+- [scripts/check-examples.mjs](../scripts/check-examples.mjs) browser-smokes built examples
+- [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs the full gate in CI
+- [package.json](../package.json) wires builds, tests, example smoke, `publint`, and `attw` into the release checks
 
 The unit and browser projects cover the public surface, the core graph, the DOM
 bindings (including anchored `when()` and keyed `each()`), and the islands
 runtime — including the `onError` policy and all four activation strategies.
-Leak-focused tests, a benchmark harness, a size report, a publish-contents
-gate, an HTML-sink source guard (`npm run check:sinks`), and an opt-in
-cross-browser matrix round out the validation (see
+Leak-focused tests, built-example browser smoke, a benchmark harness, a size
+report, a publish-contents gate, an HTML-sink source guard
+(`npm run check:sinks`), and the gating cross-browser matrix round out the
+validation (see
 [Architecture](./architecture.md) for the tooling overview).
 
 ## 3. Source Tree Walkthrough
@@ -194,6 +204,10 @@ It behaves as follows:
 - `fn` runs once immediately
 - `onCleanup()` calls inside the effect are captured
 - if `fn` returns a cleanup function, that cleanup is captured too
+- Promise-returning callbacks are rejected because tracking and ownership are
+  synchronous
+- an error from the body or dependency checking disposes the effect and runs its
+  owned cleanup; throwing memos remain directly retryable
 - the effect reruns when tracked signals or memos change
 - the runtime unsubscribes and resubscribes on each rerun
 - queued reruns are deduplicated and flushed synchronously outside batches
@@ -208,6 +222,7 @@ Behavior:
 
 - `batch()` coalesces downstream effect work and flushes synchronously on outermost exit
 - `untrack()` suppresses dependency collection without changing owner context
+- both contexts end when their callback returns; they do not cross `await`
 
 #### Graph and owner internals
 
@@ -248,7 +263,8 @@ Relevant files:
 It:
 
 - creates a reactive root scope using `root()`
-- runs a setup function against an existing DOM subtree
+- runs a synchronous setup function against an existing DOM subtree and rejects
+  PromiseLike results
 - returns a combined cleanup that first runs the setup cleanup, then disposes the root scope
 
 This is the key progressive-enhancement primitive.
@@ -357,15 +373,18 @@ Internally it keeps several maps and sets:
 
 - `hydrated`: elements that completed initialization
 - `active`: cleanup functions for hydrated islands
-- `pending`: in-flight hydration promises
+- `pending`: the latest per-element hydration task, chained behind any older
+  in-flight generation
 - `scheduled`: cancellation functions for deferred activations
 - `tokens`: monotonic guards to ignore stale async work
 
 Key internal functions:
 
 - `normalizeIslandInit()`: accepts multiple module shapes
-- `disposeElement()`: cancels scheduling, runs cleanup, clears bookkeeping
-- `hydrate()`: loads a module, runs `init()`, stores cleanup, guards against stale async results
+- `disposeElement()`: generation-checks cleanup handles, cancels scheduling, runs
+  active cleanup, and invalidates pending work
+- `hydrate()`: loads a module, runs `init()`, stores cleanup, and serializes a
+  replacement behind stale async init cleanup
 - `schedule()`: chooses the right activation strategy
 - `scan()`: finds island elements and schedules each one
 - `start()`: alias for `scan()`
@@ -418,7 +437,7 @@ The runtime provides:
 - anchored `when()` conditional regions and keyed `each()` list regions, with owner-scoped disposal
 - islands scanning, scheduling, hydration guards, explicit disposal, retry-after-failure, and the `onError` reporting path
 
-The `examples/` directory holds seven Vite examples — each with a real
+The `examples/` directory holds eight Vite examples — each with a real
 `index.html` plus entry modules, served by `npm run examples:dev` — plus two
 static no-bundler demos under `examples/no-bundler/` (`cdn-esm-sh`,
 `static-dropin`) that load the real built artifact over a tiny static server
@@ -461,8 +480,10 @@ This path is test-covered.
 6. When the chosen strategy fires, `hydrate()` resolves the module.
 7. `normalizeIslandInit()` accepts a few export shapes.
 8. The island `init()` runs with the element and parsed props from [src/islands/props.ts](../src/islands/props.ts).
-9. The returned cleanup is stored in `active`.
-10. `destroy()` or per-element disposal runs cleanup and clears runtime bookkeeping.
+9. The returned cleanup is stored in `active` when its generation is current;
+   stale results are cleaned before a queued replacement starts.
+10. `destroy()` or per-element disposal invalidates that generation and runs its
+    available cleanup; old cleanup handles cannot affect replacements.
 
 ## 7. Sharp Edges to Keep in Mind
 

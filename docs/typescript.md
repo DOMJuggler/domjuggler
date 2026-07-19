@@ -108,6 +108,21 @@ effect(() => {
 });
 ```
 
+Ownership callbacks are synchronous. Direct async callbacks passed to
+`effect()`, `root()`, `enhance()`, or `mount()` are type errors:
+
+```ts
+// Error: an effect cannot track reads or own cleanup after await.
+effect(async () => {
+  await loadData();
+});
+```
+
+TypeScript intentionally allows an async function to be assigned to a
+`() => void` variable. That indirection can hide the promise from static
+checking, so the runtime also rejects PromiseLike results and disposes work
+created synchronously before the callback returned.
+
 ## DOM Bindings
 
 The bindings split into two groups by how strict their value type is.

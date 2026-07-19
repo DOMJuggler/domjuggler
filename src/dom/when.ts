@@ -22,7 +22,11 @@ import {
  * `render`/`fallback` may return a Node, a DocumentFragment, a readonly array
  * of nodes, or nothing. The active branch runs inside its own owner scope, so
  * swapping disposes the outgoing branch's effects, cleanups, and DOM before
- * the incoming branch renders.
+ * the incoming branch renders. If the initial render throws, its scope and the
+ * region anchors are removed before the error is rethrown. If a later branch
+ * render throws, the outgoing branch is already gone, the failed incoming
+ * scope is disposed, and the controlling effect stops; dispose and recreate
+ * the region before retrying.
  *
  * @param parent - The node the region's comment anchors are inserted into.
  * @param condition - A static value or accessor; coerced to boolean.
@@ -67,30 +71,41 @@ export function when(
     scope?.dispose();
   };
 
-  const stop = effect(() => {
-    const visible = Boolean(resolveValue(condition));
+  let stop: Cleanup;
 
-    untrack(() => {
-      // Re-render only when the branch actually flips. This keeps the active
-      // branch's DOM and inner state stable when an upstream signal changes but
-      // the boolean result does not.
-      if (rendered && visible === shown) {
-        return;
-      }
+  try {
+    stop = effect(() => {
+      const visible = Boolean(resolveValue(condition));
 
-      // Dispose the outgoing branch best-effort, then always render the
-      // incoming one. A throwing outgoing cleanup surfaces after the swap
-      // completes rather than aborting it.
-      const sink = createErrorSink();
-      sink.run(clear);
-      shown = visible;
-      rendered = true;
+      untrack(() => {
+        // Re-render only when the branch actually flips. This keeps the active
+        // branch's DOM and inner state stable when an upstream signal changes but
+        // the boolean result does not.
+        if (rendered && visible === shown) {
+          return;
+        }
 
-      const branch = visible ? render : fallback;
-      current = branch ? renderScope(regionOwner, parent, end, branch) : null;
-      sink.rethrow();
+        // Dispose the outgoing branch best-effort, then always render the
+        // incoming one. A throwing outgoing cleanup surfaces after the swap
+        // completes rather than aborting it.
+        const sink = createErrorSink();
+        sink.run(clear);
+        shown = visible;
+        rendered = true;
+
+        const branch = visible ? render : fallback;
+        current = branch ? renderScope(regionOwner, parent, end, branch) : null;
+        sink.rethrow();
+      });
     });
-  });
+  } catch (error) {
+    // No cleanup handle is returned after an initial failure, so remove any
+    // branch scope and anchors before propagating the original error.
+    const rollback = createErrorSink();
+    rollback.run(clear);
+    rollback.run(removeAnchors);
+    throw error;
+  }
 
   return () => {
     const sink = createErrorSink();

@@ -1,12 +1,21 @@
 import { createOwner, disposeOwner, runWithOwner } from '../internal/owner.js';
+import { assertSynchronousResult } from '../internal/utils.js';
 import type { Cleanup } from './types.js';
+
+type SynchronousRoot<Result> = ((dispose: Cleanup) => Result) &
+  ([Result] extends [never]
+    ? unknown
+    : Result extends PromiseLike<unknown>
+      ? never
+      : unknown);
 
 /**
  * Creates a reactive ownership root. The provided function receives a
  * `dispose` callback; calling it tears down every cleanup registered inside
  * this root (via `onCleanup` or effect return values). This is the top-level
  * boundary that prevents cleanup leaks — every long-lived reactive tree
- * should be wrapped in a root.
+ * should be wrapped in a root. The setup callback must be synchronous because
+ * owner context is restored as soon as it returns.
  *
  * @param fn - Receives the root's `dispose` callback.
  * @returns Whatever `fn` returns.
@@ -21,14 +30,16 @@ import type { Cleanup } from './types.js';
  * dispose(); // tears down everything created inside the root
  * ```
  */
-export function root<T>(fn: (dispose: Cleanup) => T): T {
+export function root<Result>(fn: SynchronousRoot<Result>): Result {
   const owner = createOwner();
   const dispose: Cleanup = () => {
     disposeOwner(owner);
   };
 
   try {
-    return runWithOwner(owner, () => fn(dispose));
+    const result = runWithOwner(owner, () => fn(dispose));
+    assertSynchronousResult(result, 'root()');
+    return result;
   } catch (error) {
     try {
       dispose();

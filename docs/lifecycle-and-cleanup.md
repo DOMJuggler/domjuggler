@@ -20,6 +20,57 @@ larger widgets.
 5. Cleanups are safe to call more than once.
 6. Cleanup stops future work. It does not restore previous DOM.
 
+## Ownership And Tracking Are Synchronous
+
+Owner and dependency-tracking context exists only while a callback is on the
+synchronous call stack. It is restored as soon as that callback returns; a
+JavaScript promise does not carry the context across `await`.
+
+For that reason, `effect()`, `root()`, `enhance()`, and `mount()` reject
+Promise-returning callbacks. Direct async callbacks are rejected by TypeScript,
+and the runtime throws a `TypeError` when JavaScript or a `() => void` type
+hides the promise. Work created synchronously before the promise is returned is
+disposed before the error propagates. The guard cannot cancel an async function
+that has already started, so do not use it as async cancellation.
+
+Without this boundary:
+
+- signal reads after `await` are not dependencies of an effect or memo;
+- `onCleanup()` after `await` has no active owner and does nothing;
+- bindings or effects created after `await` are not owned by the setup scope;
+- a promised cleanup cannot be used as an effect or DOM setup cleanup.
+
+`memo()`, `batch()`, and `untrack()` also have synchronous tracking or
+scheduling windows. Avoid async callbacks there: only work before the first
+`await` is memo-tracked, batched, or untracked.
+
+Event and timer callbacks run later and therefore do not inherit the owner that
+existed when they were registered. An async event handler is fine, but resources
+it creates need explicit cancellation owned by the synchronous setup:
+
+```js
+const cleanup = enhance(form, () => {
+  let request = null;
+
+  onCleanup(() => request?.abort());
+
+  on(form, "submit", async (event) => {
+    event.preventDefault();
+    request?.abort();
+    request = new AbortController();
+
+    await saveForm({ signal: request.signal });
+  });
+});
+```
+
+Island `init()` is the deliberate exception: the islands runtime awaits its
+result and owns the cleanup it eventually returns. When a disposed async init is
+replaced, the replacement waits for the stale init and its cleanup to settle so
+old teardown cannot undo the newer instance. Prefer starting cancellable async
+work inside a synchronous `mount()` / `enhance()` scope so disposal can abort it
+immediately; an `init()` promise that never settles also delays its replacement.
+
 ## Who Owns Cleanup?
 
 | Work | Inside `enhance()` / `mount()` / `root()` | Outside an owner scope |
@@ -126,6 +177,9 @@ active branch or list row runs inside its own owner scope.
 
 - swapping a `when()` branch disposes the previous branch's effects, cleanups,
   and DOM before the next branch renders
+- if a new `when()` branch throws while rendering, its partial scope is
+  disposed, the region remains empty, and the controlling effect stops; dispose
+  and recreate the region before retrying
 - removing an `each()` item disposes that row's scope; cleanup registered inside
   a row (timers, `onCleanup()`, listeners) runs when that row is removed, not
   only when the whole list is disposed
@@ -261,14 +315,22 @@ cleanup();
 runtime.destroy();
 ```
 
-Island modules should return cleanup from `mount()` or `enhance()`.
+Island modules should return cleanup from `mount()` or `enhance()`. Cleanup
+handles returned by `start()` and `scan()` are generation-aware: an old handle
+cannot dispose a later hydration of the same element.
 
 ```js
 import { signal } from "domjuggler/core";
 import { mount, on, text } from "domjuggler/dom";
 
+function readStart(props) {
+  if (!props || typeof props !== "object") return 0;
+  const start = props.start;
+  return typeof start === "number" && Number.isFinite(start) ? start : 0;
+}
+
 export function init(el, props) {
-  const [count, setCount] = signal(props.start ?? 0);
+  const [count, setCount] = signal(readStart(props));
 
   return mount(el, (root) => {
     const button = document.createElement("button");
@@ -299,6 +361,11 @@ Do this instead:
 cleanup();
 root.remove();
 ```
+
+For a runnable route-level version of this pattern, see
+[hybrid-navigation](../examples/hybrid-navigation/README.md): it disposes the
+previous mount before rendering the next route and aborts route-scoped async
+work.
 
 ### Ignoring Standalone Dynamic Cleanup
 

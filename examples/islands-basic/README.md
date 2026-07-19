@@ -86,8 +86,15 @@ const cleanup = runtime.start(document);
 import { signal } from "domjuggler/core";
 import { mount, on, text } from "domjuggler/dom";
 
+// data-props accepts any JSON value, so validate before reading fields.
+function startCount(props) {
+  if (!props || typeof props !== "object") return 0;
+  const start = props.start;
+  return typeof start === "number" && Number.isFinite(start) ? start : 0;
+}
+
 export function init(element, props) {
-  const [count, setCount] = signal(props.start ?? 0);
+  const [count, setCount] = signal(startCount(props));
 
   return mount(element, (root) => {
     const button = document.createElement("button");

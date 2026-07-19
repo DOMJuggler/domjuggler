@@ -1,10 +1,19 @@
 import { createEffect } from '../internal/graph.js';
 import type { Cleanup } from './types.js';
 
+type SynchronousEffect<Result> = (() => Result) &
+  ([Result] extends [never]
+    ? unknown
+    : Result extends PromiseLike<unknown>
+      ? never
+      : unknown);
+
 /**
  * Runs a side-effect immediately, tracks every signal/memo read it makes, and
  * reruns it when any of those sources change. The cleanup returned by `fn`
- * runs before each rerun and on dispose.
+ * runs before each rerun and on dispose. The effect body is synchronous:
+ * Promise-returning callbacks are rejected because reads and cleanup ownership
+ * after an `await` cannot belong to the effect run.
  *
  * @param fn - The effect body; the cleanup it returns is tied to that run.
  * @returns A cleanup that disposes the effect: subscriptions, owned child
@@ -20,18 +29,6 @@ import type { Cleanup } from './types.js';
  * });
  * ```
  */
-export function effect(fn: () => Cleanup): Cleanup;
-/**
- * Runs a side-effect immediately, tracks every signal/memo read it makes, and
- * reruns it when any of those sources change. Register teardown for each run
- * with `onCleanup()` inside the body.
- *
- * @param fn - The effect body.
- * @returns A cleanup that disposes the effect: subscriptions, owned child
- * scopes, and the latest `onCleanup()` registrations.
- */
-export function effect(fn: () => void): Cleanup;
-// Implementation shared by both overloads.
-export function effect(fn: () => unknown): Cleanup {
+export function effect<Result>(fn: SynchronousEffect<Result>): Cleanup {
   return createEffect(fn);
 }
