@@ -11,7 +11,8 @@ type islands safely.
 
 There is no `@types/domjuggler` — the types come from the package itself. Every
 entry point (`domjuggler`, `domjuggler/core`, `domjuggler/dom`,
-`domjuggler/islands`) has a matching `.d.ts` wired through the package's
+`domjuggler/islands`, and `domjuggler/standalone`, which shares the root
+entry's declarations) has a matching `.d.ts` wired through the package's
 `exports` map, so imports resolve their types automatically:
 
 ```ts
@@ -116,6 +117,15 @@ Ownership callbacks are synchronous. Direct async callbacks passed to
 effect(async () => {
   await loadData();
 });
+```
+
+The compiler reports this rejection as a generic assignability error rather
+than a custom message. If you see the following diagnostic on one of these
+four calls, the cause is an async (or otherwise Promise-returning) callback:
+
+```text
+error TS2345: Argument of type '() => Promise<void>' is not assignable to
+parameter of type 'never'.
 ```
 
 TypeScript intentionally allows an async function to be assigned to a
@@ -297,7 +307,8 @@ Every public type, by entry point:
   `IslandRuntimeOptions<Props>`
 
 The root `domjuggler` entry re-exports all of them alongside the runtime
-functions.
+functions, and `domjuggler/standalone` ships the same surface — its
+declarations are the root entry's.
 
 Read next:
 

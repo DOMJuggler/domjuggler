@@ -10,6 +10,9 @@ const fromHere = (path: string): string =>
 // real public API surface.
 export default defineConfig({
   root: fromHere('.'),
+  // Relative asset URLs plus relative page links keep the built examples
+  // working when hosted below a path prefix, not only at the site root.
+  base: './',
   build: {
     rollupOptions: {
       input: {

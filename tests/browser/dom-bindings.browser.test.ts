@@ -223,6 +223,69 @@ describe('DOM bindings', () => {
     expect(panel.style.fontSize).toBe('14px');
   });
 
+  test('style string bindings preserve and update declaration priority', () => {
+    const root = document.createElement('main');
+    const panel = document.createElement('section');
+    const [styles, setStyles] = signal(
+      'color: red !important; font-size: 14px;',
+    );
+
+    root.append(panel);
+
+    enhance(root, () => {
+      style(panel, styles);
+    });
+
+    expect(panel.style.getPropertyValue('color')).toBe('red');
+    expect(panel.style.getPropertyPriority('color')).toBe('important');
+    expect(panel.style.getPropertyPriority('font-size')).toBe('');
+
+    // Same value, demoted priority: the declaration must be reapplied as a
+    // normal declaration, not left important.
+    setStyles('color: red; font-size: 14px;');
+
+    expect(panel.style.getPropertyValue('color')).toBe('red');
+    expect(panel.style.getPropertyPriority('color')).toBe('');
+
+    setStyles('color: red !important; font-size: 14px;');
+    expect(panel.style.getPropertyPriority('color')).toBe('important');
+
+    // Dropping the property clears an important declaration too.
+    setStyles('font-size: 14px;');
+    expect(panel.style.getPropertyValue('color')).toBe('');
+  });
+
+  test('prop treats direct functions as accessors and () => handler as a value', () => {
+    const root = document.createElement('main');
+    const host = document.createElement('section') as HTMLElement & {
+      computed?: string;
+      onSelect?: (() => string) | null;
+    };
+    const first = (): string => 'first';
+    const second = (): string => 'second';
+    const [handler, setHandler] = signal<() => string>(first);
+
+    root.append(host);
+
+    enhance(root, () => {
+      // A direct function is an accessor: its return value is assigned.
+      prop(host, 'computed', () => `is-${handler()()}`);
+
+      // A function value needs the accessor wrapper; reading the signal
+      // inside it keeps the assignment reactive.
+      prop(host, 'onSelect', () => handler());
+    });
+
+    expect(host.computed).toBe('is-first');
+    expect(host.onSelect).toBe(first);
+    expect(host.onSelect?.()).toBe('first');
+
+    setHandler(() => second);
+
+    expect(host.computed).toBe('is-second');
+    expect(host.onSelect).toBe(second);
+  });
+
   test('binding helpers can be disposed directly outside enhance scopes', () => {
     const label = document.createElement('span');
     const [count, setCount] = signal(0);

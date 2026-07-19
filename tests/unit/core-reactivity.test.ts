@@ -160,6 +160,30 @@ describe('core reactivity', () => {
     expect(runs).toBe(4);
   });
 
+  test('onCleanup outside any owner is a silent no-op by contract', () => {
+    let calls = 0;
+
+    // No root/effect/enhance scope is active here. The registration is
+    // deliberately dropped without throwing or logging — RUNTIME-07 locks
+    // this as the documented contract in every build.
+    expect(() => {
+      onCleanup(() => {
+        calls += 1;
+      });
+    }).not.toThrow();
+
+    // Owned work elsewhere is unaffected, and the dropped cleanup never runs.
+    const dispose = root((disposeRoot) => {
+      onCleanup(() => {
+        calls += 10;
+      });
+      return disposeRoot;
+    });
+
+    dispose();
+    expect(calls).toBe(10);
+  });
+
   test('a memo error during dependency checking disposes its effect', () => {
     const [value, setValue] = signal(0);
     let effectRuns = 0;

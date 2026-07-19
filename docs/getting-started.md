@@ -184,7 +184,7 @@ HTML:
 
 Runtime bootstrap:
 
-```js
+```js verify
 import { createIslandRuntime } from "domjuggler/islands";
 
 const runtime = createIslandRuntime({
@@ -207,7 +207,7 @@ see
 
 Island module:
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { mount, on, text } from "domjuggler/dom";
 

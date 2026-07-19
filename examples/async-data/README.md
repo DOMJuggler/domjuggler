@@ -20,26 +20,35 @@ first to see the error path, then press Load again to retry.
 
 - A `status` signal (`idle | loading | error | loaded`) is the single source of
   truth; `user` and `error` signals hold the result.
+- **Owned cancellation** — an `AbortController` lives in the synchronous
+  setup, and `onCleanup(() => controller?.abort())` is registered before any
+  request exists, so disposing the scope aborts an in-flight request. Each new
+  load aborts the previous one first.
+- **Stale-result guards** — every continuation checks `signal.aborted` before
+  writing, and expected `AbortError` rejections are swallowed, so a superseded
+  request can never overwrite a newer one.
 - **`when()` per state** — one region for loading, one for error, one for
   loaded. Only one is active at a time, and each tears down when its branch
   deactivates.
-- **`prop()`** disables the button while a request is in flight, which also
-  prevents overlapping requests.
+- **`prop()`** disables the button while a request is in flight, and
+  **`attr()`** mirrors the busy state as `aria-busy`; the output region is a
+  polite live region, so state changes are announced to assistive technology.
 - **`text()`** binds the error message and the loaded profile fields, so the
   same region updates if the underlying signal changes.
 
 The fetch is simulated (`fetchUser`) so the example works offline and the error
-path is easy to trigger. In a real app, replace it with `fetch()`:
+path is easy to trigger. It honors `AbortSignal` exactly the way `fetch()`
+does, so a real app only swaps the transport:
 
 ```ts
-const response = await fetch('/api/user');
+const response = await fetch('/api/user', { signal: abortSignal });
 if (!response.ok) {
   throw new Error(`Request failed: ${response.status}`);
 }
 setUser(await response.json());
 ```
 
-For overlapping requests beyond simple button-disabling, guard the result with a
-request token so a stale response cannot overwrite a newer one.
+The same pattern is written up as a copy-paste recipe in
+[Cancellable Async Work](../../docs/recipes.md#cancellable-async-work).
 
 Read more in the [DOM Guide](../../docs/dom.md).

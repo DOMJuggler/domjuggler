@@ -8,6 +8,8 @@ Entry points:
 - `domjuggler/core`
 - `domjuggler/dom`
 - `domjuggler/islands`
+- `domjuggler/standalone` — the same public surface as `domjuggler`, packaged
+  as one self-contained file for use without a bundler
 
 The root entry re-exports the public APIs from the three layer entries.
 
@@ -225,6 +227,12 @@ prop(checkbox, "checked", checked);
 
 Use for live DOM state such as form control values and booleans.
 
+A directly passed function is treated as a reactive accessor and invoked; to
+assign a function value, use the accessor form `prop(node, "onSelect", () =>
+handler)`. Function-typed properties require that form at the type level for
+their callable members; non-function members such as `null` remain directly
+assignable.
+
 ### `classList(node, value)`
 
 Patches controlled class names.
@@ -266,6 +274,7 @@ Behavior:
 - missing controlled properties are cleared on later updates
 - custom properties and kebab-case names use `setProperty`
 - camelCase names are assigned directly
+- string declarations keep their `!important` priority when reapplied
 - `null` and `undefined` clear a property
 
 ### `on(target, type, handler, options?)`
@@ -384,6 +393,8 @@ Behavior:
 - scan/start cleanup handles cannot dispose a newer island generation
 - replacement init waits for a disposed async init and its stale cleanup to
   settle; a never-settling init therefore delays the replacement
+- a missing `data-client` defaults to `load`; an empty or unrecognized value is
+  reported through `onError` and leaves the island inactive (fail closed)
 
 ### Runtime Options
 

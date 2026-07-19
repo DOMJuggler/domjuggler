@@ -14,7 +14,7 @@ export type StyleValue =
 /**
  * Applies inline styles to an HTMLElement.
  * - String values are parsed as CSS declarations and patched by property
- *   name.
+ *   name; declaration priority (`!important`) is preserved.
  * - Object values are applied property-by-property. CSS custom properties
  *   and kebab-case names use `setProperty()`; camelCase properties are
  *   assigned directly to the `CSSStyleDeclaration`.
@@ -42,53 +42,73 @@ export function style(
 
     for (const name of previousKeys) {
       if (!declarations.has(name)) {
-        applyStyleValue(node, name, '');
+        applyStyleValue(node, name, '', '');
       }
     }
 
-    for (const [name, nextValue] of declarations) {
-      applyStyleValue(node, name, nextValue);
+    for (const [name, declaration] of declarations) {
+      applyStyleValue(node, name, declaration.value, declaration.priority);
     }
 
     previousKeys = new Set(declarations.keys());
   });
 }
 
+interface StyleDeclaration {
+  readonly priority: string;
+  readonly value: string;
+}
+
 function normalizeStyleValue(
   node: HTMLElement,
   value: StyleValue,
-): Map<string, string> {
+): Map<string, StyleDeclaration> {
   if (typeof value === 'string') {
     return parseCssText(node, value);
   }
 
-  const declarations = new Map<string, string>();
+  const declarations = new Map<string, StyleDeclaration>();
 
   for (const [name, rawValue] of Object.entries(value)) {
-    declarations.set(name, rawValue == null ? '' : String(rawValue));
+    declarations.set(name, {
+      priority: '',
+      value: rawValue == null ? '' : String(rawValue),
+    });
   }
 
   return declarations;
 }
 
-function parseCssText(node: HTMLElement, cssText: string): Map<string, string> {
-  const declarations = new Map<string, string>();
+function parseCssText(
+  node: HTMLElement,
+  cssText: string,
+): Map<string, StyleDeclaration> {
+  const declarations = new Map<string, StyleDeclaration>();
   const scratch = node.ownerDocument.createElement('div');
 
   scratch.style.cssText = cssText;
 
   for (let index = 0; index < scratch.style.length; index += 1) {
     const name = scratch.style.item(index);
-    declarations.set(name, scratch.style.getPropertyValue(name));
+    declarations.set(name, {
+      priority: scratch.style.getPropertyPriority(name),
+      value: scratch.style.getPropertyValue(name),
+    });
   }
 
   return declarations;
 }
 
-function applyStyleValue(node: HTMLElement, name: string, value: string): void {
-  // CSS custom properties and kebab-case names must use setProperty.
-  if (name.startsWith('--') || name.includes('-')) {
-    node.style.setProperty(name, value);
+function applyStyleValue(
+  node: HTMLElement,
+  name: string,
+  value: string,
+  priority: string,
+): void {
+  // Direct assignment cannot carry a declaration priority, and CSS custom
+  // properties and kebab-case names must use setProperty in any case.
+  if (priority !== '' || name.startsWith('--') || name.includes('-')) {
+    node.style.setProperty(name, value, priority);
     return;
   }
 

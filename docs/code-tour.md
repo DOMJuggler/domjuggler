@@ -172,6 +172,7 @@ by **no** barrel, so they cannot leak into the public surface by accident.
 | `domjuggler/core` | [src/core/index.ts](../src/core/index.ts) | reactivity only, DOM-free |
 | `domjuggler/dom` | [src/dom/index.ts](../src/dom/index.ts) | bindings + `enhance`/`mount` + `when`/`each` |
 | `domjuggler/islands` | [src/islands/index.ts](../src/islands/index.ts) | the islands runtime |
+| `domjuggler/standalone` | [src/index.ts](../src/index.ts) (separate single-file build) | the same surface as `domjuggler` for no-bundler pages |
 
 **Key questions to answer:**
 - The `exports` map has six keys — the four above plus `./standalone` and
@@ -507,7 +508,7 @@ function:
 
 | Binding | Writes | Update strategy | Note |
 |---|---|---|---|
-| `text` | `node.textContent` | **replace** children with one text node | `null`/`undefined` → `''`, else `String()` |
+| `text` | `node.textContent` | **replace** children with one text node (none for `''`) | `null`/`undefined` → `''`, else `String()` |
 | `attr` | `setAttribute` / `removeAttribute` | set or remove | `false`/`null`/`undefined` **remove** (ARIA caveat) |
 | `prop` | `node[name] = v` | raw IDL property assignment | for `value`, `checked`, …; never bind untrusted to sink-like names |
 | `classList` | `classList.toggle`/`remove` | **controlled patch** — touches only its own keys | string / array / record |

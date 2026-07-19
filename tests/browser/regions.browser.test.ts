@@ -878,3 +878,44 @@ describe('region teardown errors', () => {
     expect(root.childNodes.length).toBe(0);
   });
 });
+
+describe('large keyed list disposal', () => {
+  test('clearing a large list disposes every row and stays reusable', () => {
+    const root = el('ul');
+    const size = 1_500;
+    const base = Array.from({ length: size }, (_, index) => index);
+    const [items, setItems] = signal<readonly number[]>(base);
+    let cleanups = 0;
+
+    const stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        onCleanup(() => {
+          cleanups += 1;
+        });
+        return el('li', String(item));
+      },
+    );
+
+    expect(root.querySelectorAll('li').length).toBe(size);
+
+    // Clearing disposes each row's owner individually — the path that was
+    // quadratic before O(1) sibling detachment.
+    setItems([]);
+
+    expect(root.querySelectorAll('li').length).toBe(0);
+    expect(cleanups).toBe(size);
+
+    // The region is still live and rebuilds correctly after the mass clear.
+    setItems([1, 2, 3]);
+    expect(
+      [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['1', '2', '3']);
+
+    stop();
+    expect(cleanups).toBe(size + 3);
+    expect(root.childNodes.length).toBe(0);
+  });
+});

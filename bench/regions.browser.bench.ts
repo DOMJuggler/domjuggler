@@ -89,6 +89,15 @@ describe(`keyed each reconciliation (${SIZE} rows)`, () => {
     shuffleTarget(shuffled);
     shuffleTarget(base);
   });
+
+  // Clearing disposes every row's owner individually; O(1) sibling
+  // detachment keeps this linear in list size.
+  const clearTarget = setupList(base);
+
+  bench('clear <-> rebuild', () => {
+    clearTarget([]);
+    clearTarget(base);
+  });
 });
 
 // Half the rows render no nodes. A per-row forward rescan for the insertion

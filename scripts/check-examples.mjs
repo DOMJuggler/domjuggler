@@ -38,14 +38,22 @@ const pages = [
   ['/multi-entry-shared-state/', 'multi-entry-shared-state'],
 ];
 
+// The Vite build is also served below this prefix to verify that example
+// navigation and assets stay functional when not deployed at the site root.
+const PREFIX = '/nested/site';
+
 /**
  * @param {string | undefined} rawUrl
  * @returns {string | null}
  */
 function resolvePath(rawUrl) {
-  const pathname = decodeURIComponent(
+  let pathname = decodeURIComponent(
     new URL(rawUrl ?? '/', 'http://127.0.0.1').pathname,
   );
+
+  if (pathname === PREFIX || pathname.startsWith(`${PREFIX}/`)) {
+    pathname = pathname.slice(PREFIX.length) || '/';
+  }
 
   const isStandalone =
     pathname === '/static-dropin' || pathname.startsWith('/static-dropin/');
@@ -166,6 +174,51 @@ try {
           `hybrid-navigation did not preserve cancellation ordering: ${JSON.stringify(events)}`,
         );
       }
+
+      // Gallery route: islands hydrate inside the route view and are
+      // disposed with the route on partial navigation.
+      await page.getByRole('link', { name: 'Gallery' }).click();
+      const likeButton = page.locator('button[data-like]:not([disabled])');
+      await likeButton.first().waitFor();
+      await likeButton.first().click();
+
+      const likeCount = await page
+        .locator('[data-like-count]')
+        .first()
+        .textContent();
+
+      if (likeCount?.trim() !== '1') {
+        throw new Error(
+          `hybrid-navigation gallery island did not react: ${JSON.stringify(likeCount)}`,
+        );
+      }
+
+      await page.getByRole('link', { name: 'Home' }).click();
+      await page
+        .locator('#lifecycle-log li')
+        .filter({ hasText: 'Disposed gallery islands with their route.' })
+        .waitFor();
+
+      // Unstable route: the first mount fails by design, the shell reports it
+      // and renders a fallback, and Try again mounts the route successfully.
+      await page.getByRole('link', { name: 'Unstable' }).click();
+      await page.getByRole('button', { name: 'Try again' }).waitFor();
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await page.getByRole('heading', { name: 'Unstable' }).waitFor();
+
+      const recoveryEvents = await page
+        .locator('#lifecycle-log li')
+        .allTextContents();
+
+      if (
+        !recoveryEvents.some((entry) =>
+          entry.includes('Route "unstable" failed to render'),
+        )
+      ) {
+        throw new Error(
+          `hybrid-navigation did not report the designed route failure: ${JSON.stringify(recoveryEvents)}`,
+        );
+      }
     }
 
     if (failures.length > 0) {
@@ -208,8 +261,47 @@ try {
   }
 
   console.log('  ✓ /static-dropin/');
-  console.log('  ✓ all good');
   await standalonePage.close();
+
+  // Path-prefix deployment: the same build served below a prefix must keep
+  // its relative links, assets, and module loading working.
+  const prefixedPage = await browser.newPage();
+  const prefixedFailures = [];
+
+  prefixedPage.on('pageerror', (error) => {
+    prefixedFailures.push(`page error: ${error.message}`);
+  });
+  prefixedPage.on('console', (message) => {
+    if (message.type() === 'error') {
+      prefixedFailures.push(`console error: ${message.text()}`);
+    }
+  });
+
+  const prefixedResponse = await prefixedPage.goto(`${origin}${PREFIX}/`, {
+    waitUntil: 'networkidle',
+  });
+
+  if (!prefixedResponse?.ok()) {
+    throw new Error('The prefixed example index did not load.');
+  }
+
+  await prefixedPage.getByRole('link', { name: 'enhance-basic' }).click();
+  await prefixedPage.getByRole('heading', { name: 'enhance-basic' }).waitFor();
+  await prefixedPage.locator('[data-increment]').click();
+
+  if ((await prefixedPage.locator('[data-count]').textContent()) !== '1') {
+    throw new Error('The prefixed enhance-basic counter did not update.');
+  }
+
+  if (prefixedFailures.length > 0) {
+    throw new Error(
+      `path-prefix deployment failed:\n${prefixedFailures.join('\n')}`,
+    );
+  }
+
+  console.log(`  ✓ ${PREFIX}/ (path-prefix deployment)`);
+  console.log('  ✓ all good');
+  await prefixedPage.close();
 } finally {
   await browser?.close();
 

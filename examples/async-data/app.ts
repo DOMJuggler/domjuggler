@@ -1,5 +1,5 @@
-import { signal } from 'domjuggler/core';
-import { enhance, on, prop, text, when } from 'domjuggler/dom';
+import { onCleanup, signal } from 'domjuggler/core';
+import { attr, enhance, on, prop, text, when } from 'domjuggler/dom';
 
 interface User {
   name: string;
@@ -9,16 +9,35 @@ interface User {
 type Status = 'idle' | 'loading' | 'error' | 'loaded';
 
 // Stand-in for a real fetch() so the example is offline-friendly and the error
-// path is easy to trigger. Swap this for fetch() in a real app.
-function fetchUser(shouldFail: boolean): Promise<User> {
+// path is easy to trigger. It honors AbortSignal the same way fetch() does —
+// swap in fetch(url, { signal }) in a real app.
+function fetchUser(
+  shouldFail: boolean,
+  abortSignal: AbortSignal,
+): Promise<User> {
   return new Promise((resolve, reject) => {
-    setTimeout(() => {
+    const abort = (): void => {
+      window.clearTimeout(timeoutId);
+      reject(new DOMException('The user request was aborted.', 'AbortError'));
+    };
+
+    const timeoutId = window.setTimeout(() => {
+      abortSignal.removeEventListener('abort', abort);
+
       if (shouldFail) {
         reject(new Error('Server returned 500'));
         return;
       }
+
       resolve({ name: 'Ada Lovelace', email: 'ada@example.com' });
     }, 800);
+
+    if (abortSignal.aborted) {
+      abort();
+      return;
+    }
+
+    abortSignal.addEventListener('abort', abort, { once: true });
   });
 }
 
@@ -38,20 +57,50 @@ if (app) {
       return;
     }
 
+    // Owned cancellation: the controller lives in the synchronous setup and
+    // the abort is registered with onCleanup() before any request exists, so
+    // disposing this scope aborts whatever request is in flight.
+    let controller: AbortController | null = null;
+    onCleanup(() => controller?.abort());
+
     async function load(): Promise<void> {
+      // One request at a time: a new load cancels the previous one.
+      controller?.abort();
+      controller = new AbortController();
+      const { signal: abortSignal } = controller;
+
       setStatus('loading');
+
       try {
-        const data = await fetchUser(failToggle?.checked ?? false);
+        const data = await fetchUser(failToggle?.checked ?? false, abortSignal);
+
+        // Stale-result guard: a request aborted while awaiting must not win.
+        if (abortSignal.aborted) {
+          return;
+        }
+
         setUser(data);
         setStatus('loaded');
       } catch (caught) {
+        if (caught instanceof DOMException && caught.name === 'AbortError') {
+          return; // expected: superseded by a newer request or disposed
+        }
+
+        if (abortSignal.aborted) {
+          return;
+        }
+
         setError(caught instanceof Error ? caught.message : 'Unknown error');
         setStatus('error');
       }
     }
 
-    // Disable the trigger while a request is in flight (also prevents overlap).
+    // Disable the trigger while a request is in flight (also prevents overlap)
+    // and mirror the busy state for assistive technology.
     prop(loadButton, 'disabled', () => status() === 'loading');
+    attr(output, 'aria-busy', () =>
+      status() === 'loading' ? 'true' : 'false',
+    );
 
     on(loadButton, 'click', () => {
       void load();

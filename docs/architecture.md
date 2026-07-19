@@ -92,9 +92,13 @@ The repo keeps separate unit and browser projects:
   ownership, mount/enhance behavior, and islands lifecycle smoke paths
 
 `npm run check` is the single gate: it builds the package and all Vite examples,
-syncs the standalone demo, browser-smokes the built examples in Chromium, lints,
-runs the HTML-sink source guard (`check:sinks`), typechecks the library, example
-sources, and Node-side tooling scripts (`typecheck:scripts`), runs the full
-Chromium + Firefox + WebKit test matrix, validates package/type exports, and
-verifies publish contents. GitHub Actions runs this same gate on pushes and pull
-requests, and `prepublishOnly` runs it before publishing.
+syncs the standalone demo, browser-smokes the built examples in Chromium
+(including a path-prefix deployment pass), enforces per-entry gzip size budgets
+(`check:size`), lints, runs the HTML-sink source guard (`check:sinks`),
+validates Markdown links/anchors (`check:links`), type-checks the no-bundler
+inline scripts (`check:inline`) and opted-in doc snippets (`check:snippets`),
+typechecks the library, example sources, and Node-side tooling scripts
+(`typecheck:scripts`), runs the full Chromium + Firefox + WebKit test matrix,
+validates package/type exports, and verifies publish contents. GitHub Actions
+runs this same gate on pushes and pull requests, and `prepublishOnly` runs it
+before publishing.

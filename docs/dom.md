@@ -115,8 +115,10 @@ comes from*, and it has consequences beyond the decision rule.
 `mount()` renders the region from the client:
 
 - it decouples the script from the server markup — the script owns the contents
-- but that region has **no** server-rendered content: it is not crawlable, it is
-  invisible without JavaScript, and it can cause layout shift as it fills in
+- but that region has **no** server-rendered content: it is absent from the
+  initial HTML and not reliably available to crawlers (some execute JavaScript,
+  many do not), it is invisible without JavaScript, and it can cause layout
+  shift as it fills in
 
 The upside of this model, on both sides, is that domjuggler has no virtual-DOM
 hydration-mismatch bug class: `enhance()` reads existing nodes and binds to them
@@ -149,7 +151,8 @@ Notes:
 - outside an owner scope, keep the returned cleanup
 
 `text()` sets the node's text content, replacing **all** existing child nodes
-with a single text node. In an enhance-first page this means `text(el, …)` on an
+with a single text node — except that assigning an empty string leaves no child
+node at all. In an enhance-first page this means `text(el, …)` on an
 element that contains child elements removes them. Target a dedicated text holder
 (for example a `<span>`) when the surrounding markup must be preserved.
 
@@ -205,6 +208,26 @@ Rule of thumb:
 For a button disabled state, prefer `prop(button, "disabled", saving)` unless
 you intentionally need the HTML attribute.
 
+### Function-valued properties
+
+A directly passed function is always treated as a reactive accessor and
+invoked — its return value is what gets assigned. To assign a function itself
+(an event-handler IDL property, a custom-element callback), wrap it in an
+accessor:
+
+```js
+// Wrong intent: calls handleSelect immediately and assigns its return value.
+// prop(picker, "onSelect", handleSelect);
+
+// Assigns handleSelect itself; swap handlers by reading a signal inside.
+prop(picker, "onSelect", () => handleSelect);
+```
+
+For properties whose type can hold a function, the TypeScript signature
+requires this accessor form for the callable members, while the union's
+non-function members stay directly assignable — clearing a handler with
+`prop(picker, "onSelect", null)` still type-checks.
+
 ## `classList(node, value)`
 
 Patches controlled class names while preserving unrelated classes.
@@ -253,6 +276,8 @@ Notes:
 - camelCase names are assigned directly
 - `null` and `undefined` clear a controlled property
 - numeric `0` is set as `"0"`, not cleared
+- string values keep each declaration's priority: `color: red !important`
+  stays important when reapplied (the object form has no priority syntax)
 
 String style values are parsed as CSS declarations on every update, which
 allocates a throwaway element to do the parsing. For styles that change often,

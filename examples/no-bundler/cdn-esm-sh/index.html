@@ -15,7 +15,7 @@
     </p>
 
     <main data-counter>
-      <p>Count: <span data-count>0</span></p>
+      <p role="status">Count: <span data-count>0</span></p>
       <button type="button" data-increment>+1</button>
     </main>
 
@@ -28,13 +28,22 @@
         text,
       } from 'https://esm.sh/domjuggler@0.1.0';
 
+      const counter = document.querySelector('[data-counter]');
       const [count, setCount] = signal(0);
-      enhance(document.querySelector('[data-counter]'), (root) => {
-        text(root.querySelector('[data-count]'), count);
-        on(root.querySelector('[data-increment]'), 'click', () =>
-          setCount((n) => n + 1),
-        );
-      });
+
+      if (counter) {
+        enhance(counter, (root) => {
+          const countEl = root.querySelector('[data-count]');
+          const button = root.querySelector('[data-increment]');
+
+          if (!countEl || !button) {
+            return;
+          }
+
+          text(countEl, count);
+          on(button, 'click', () => setCount((n) => n + 1));
+        });
+      }
     </script>
   </body>
 </html>

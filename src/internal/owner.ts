@@ -20,11 +20,17 @@ function rethrowFirstError(firstError: unknown): void {
 }
 
 export interface Owner {
-  readonly children: Owner[];
+  // Detached slots become undefined tombstones so sibling removal never
+  // rescans or reshuffles the array; compactChildren() reclaims them.
+  readonly children: (Owner | undefined)[];
   readonly cleanups: Cleanup[];
   readonly finalizers: Cleanup[];
   readonly parent: Owner | null;
+  childTombstones: number;
   disposed: boolean;
+  // This owner's slot in parent.children, kept current by push and
+  // compaction; -1 once detached or when there is no parent.
+  parentIndex: number;
 }
 
 let currentOwner: Owner | null = null;
@@ -36,11 +42,13 @@ export function getOwner(): Owner | null {
 export function createOwner(parent: Owner | null = currentOwner): Owner {
   const activeParent = parent && !parent.disposed ? parent : null;
   const owner: Owner = {
+    childTombstones: 0,
     children: [],
     cleanups: [],
     disposed: false,
     finalizers: [],
     parent: activeParent,
+    parentIndex: activeParent ? activeParent.children.length : -1,
   };
 
   activeParent?.children.push(owner);
@@ -113,22 +121,58 @@ export function runCleanups(cleanups: Cleanup[]): void {
   rethrowFirstError(runCleanupList(cleanups, NO_ERROR));
 }
 
+// O(1) sibling detachment: tombstone the owner's known slot instead of
+// scanning and splicing the shared array, so disposing N siblings one by one
+// stays linear overall instead of quadratic.
 function detachOwner(owner: Owner): void {
   const parent = owner.parent;
+  const index = owner.parentIndex;
 
-  if (!parent) {
+  if (!parent || index < 0) {
     return;
   }
 
-  const index = parent.children.indexOf(owner);
+  owner.parentIndex = -1;
 
-  if (index >= 0) {
-    parent.children.splice(index, 1);
+  if (parent.children[index] === owner) {
+    parent.children[index] = undefined;
+    parent.childTombstones += 1;
+    compactChildren(parent);
   }
+}
+
+// Amortized reclamation: once tombstones dominate, rewrite the array in one
+// linear pass, preserving creation order and each survivor's parentIndex. The
+// size floor avoids churn on small arrays.
+function compactChildren(parent: Owner): void {
+  const children = parent.children;
+
+  if (
+    parent.childTombstones <= 4 ||
+    parent.childTombstones * 2 <= children.length
+  ) {
+    return;
+  }
+
+  let write = 0;
+
+  for (let read = 0; read < children.length; read += 1) {
+    const child = children[read];
+
+    if (child) {
+      child.parentIndex = write;
+      children[write] = child;
+      write += 1;
+    }
+  }
+
+  children.length = write;
+  parent.childTombstones = 0;
 }
 
 function disposeChildren(owner: Owner, firstError: unknown): unknown {
   const children = owner.children.splice(0);
+  owner.childTombstones = 0;
 
   for (let index = children.length - 1; index >= 0; index -= 1) {
     const child = children[index];

@@ -44,12 +44,18 @@ function createCounterCard(label: string, initial: number): HTMLElement {
   const name = document.createElement('strong');
   greeting.append('Hello ', name, ` — your saved count was ${initial}.`);
 
-  const button = document.createElement('button');
+  // The readout is a status region so assistive technology announces count
+  // changes; the button keeps a stable label.
+  const readoutLine = document.createElement('p');
   const readout = document.createElement('span');
-  button.type = 'button';
-  button.append('Count: ', readout);
+  readoutLine.setAttribute('role', 'status');
+  readoutLine.append('Count: ', readout);
 
-  card.append(greeting, button);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = '+1';
+
+  card.append(greeting, readoutLine, button);
 
   text(name, label); // static string — one-shot write
   text(readout, count); // accessor — reactive binding

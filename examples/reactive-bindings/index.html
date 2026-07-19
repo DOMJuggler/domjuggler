@@ -20,7 +20,7 @@
     </style>
   </head>
   <body>
-    <p><a href="/">← all examples</a></p>
+    <p><a href="../">← all examples</a></p>
     <h1>reactive-bindings</h1>
     <p>
       Live form binding with <code>attr()</code>, <code>prop()</code>,
@@ -30,9 +30,9 @@
     </p>
 
     <form id="form">
-      <label>Username <input id="name" type="text" /></label>
-      <div id="bar"></div>
-      <p id="hint"></p>
+      <label>Username <input id="name" type="text" aria-describedby="hint" /></label>
+      <div id="bar" aria-hidden="true"></div>
+      <p id="hint" role="status"></p>
       <button id="submit" type="submit">Create account</button>
     </form>
 

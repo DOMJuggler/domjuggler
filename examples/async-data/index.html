@@ -12,10 +12,15 @@
       .error {
         color: crimson;
       }
+      .hint {
+        color: #555;
+        font-size: 0.9rem;
+        margin-top: 0.25rem;
+      }
     </style>
   </head>
   <body>
-    <p><a href="/">← all examples</a></p>
+    <p><a href="../">← all examples</a></p>
     <h1>async-data</h1>
     <p>
       Fetching with <code>when()</code> + signals: a status signal drives the
@@ -26,10 +31,16 @@
     <div id="app">
       <button id="load" type="button">Load profile</button>
       <label>
-        <input id="fail" type="checkbox" /> Simulate failure
+        <input id="fail" type="checkbox" aria-describedby="fail-hint" />
+        Simulate failure
       </label>
+      <p id="fail-hint" class="hint">
+        Tick before loading to exercise the error state.
+      </p>
 
-      <div id="output"></div>
+      <!-- Announced politely as regions swap; aria-busy is bound while a
+           request is in flight. -->
+      <div id="output" role="status" aria-live="polite"></div>
     </div>
 
     <script type="module" src="./app.ts"></script>

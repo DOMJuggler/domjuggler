@@ -136,10 +136,28 @@ export default {
 
 Supported values:
 
-- `load`: activate after a queued task
-- `idle`: activate through `requestIdleCallback` or a timeout fallback
+- `load`: activate after a queued task once `start()` or `scan()` has seen the
+  island — near-immediate, not literally "on page load"
+- `idle`: activate through `requestIdleCallback`
 - `visible`: activate when `IntersectionObserver` reports visibility
-- `media`: activate when a media query matches
+- `media`: activate when the `data-media` query matches
+
+A missing `data-client` attribute uses the `load` default. A present value is
+matched exactly (no trimming or case folding): an empty or unrecognized value —
+a typo such as `data-client="visble"` — is reported through `onError` and the
+island stays **inactive** until the markup is corrected and a later `scan()`
+picks it up. Lazy activation fails closed instead of silently loading eagerly.
+
+### Exact fallback semantics
+
+Deferred strategies degrade deliberately when a platform capability is missing.
+The degraded behavior is a scheduled load — activation still happens, just
+without the deferral:
+
+- `idle` without `requestIdleCallback` (for example Safari) becomes a
+  one-millisecond timer: near-eager rather than meaningfully idle
+- `visible` without `IntersectionObserver` becomes a scheduled load
+- `media` with no `data-media` query becomes a scheduled load
 
 Example media island:
 

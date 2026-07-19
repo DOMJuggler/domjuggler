@@ -35,6 +35,8 @@ Public entry points:
 - `domjuggler/core`
 - `domjuggler/dom`
 - `domjuggler/islands`
+- `domjuggler/standalone` (the root surface as one self-contained no-bundler
+  file — not a separate API layer)
 
 Important package rules:
 
@@ -91,11 +93,27 @@ Supporting tooling:
   (`tsconfig.scripts.json`, relaxed JS profile with `@types/node`); the library
   `tsconfig.json` deliberately excludes these files
 - a size-reporting script (`npm run size`, reports only, `scripts/size.mjs`)
+  plus gating gzip budgets per entry (`npm run check:size`, gated in `check`,
+  `scripts/check-size.mjs`) — smallness is a core product claim, so budgets
+  fail the gate; raising one is a deliberate, reviewed decision. Benchmarks
+  stay advisory: wall-clock numbers never gate, deterministic complexity
+  properties are locked by tests instead
+- Markdown link/anchor validation (`npm run check:links`, gated in `check`,
+  `scripts/check-doc-links.mjs`) and opt-in doc-snippet type-checking
+  (`npm run check:snippets`, gated in `check`, `scripts/check-doc-snippets.mjs`;
+  only fences opened as ```` ```ts verify ````/```` ```js verify ```` are
+  checked and must be self-contained modules)
+- inline no-bundler script type-checking (`npm run check:inline`, gated in
+  `check`, `scripts/check-inline-scripts.mjs`): extracts the
+  `<script type="module">` blocks from `examples/no-bundler/**` and checks
+  them against the root public surface
 - optional, never-gating coverage (`npm run test:coverage` = unit + browser on
   Chromium, the whole-`src` number; `npm run test:coverage:unit` = the fast
   Node-only view, which under-reports `src/dom`/`src/islands` by design — they
   are exercised by the browser project; reports land in `coverage/`,
-  gitignored)
+  gitignored). Non-gating is the documented policy, not an oversight: the gate
+  is behavior (matrix, leak tests, smokes), and a threshold would invite
+  padding tests to satisfy a number
 - publish-contents verification (`npm run check:pack`, gated in `check`,
   `scripts/check-pack.mjs`)
 - an HTML-sink source guard (`npm run check:sinks`, gated in `check`,
@@ -201,6 +219,12 @@ If you change a relevant area, prefer running the matching checks:
   or `examples/vite.config.ts`
 - `npm run check:sinks` when adding docs/examples snippets or JSDoc examples
   that put markup on the page
+- `npm run check:links` and `npm run check:snippets` when editing Markdown
+  (links/anchors always; snippet checking only touches ```` ```ts/js verify ````
+  fences)
+- `npm run check:inline` when editing the no-bundler example pages
+- `npm run check:size` (after `npm run build`) when a change could grow a
+  published entry
 - `npm run lint` for repo-wide formatting/lint validation
 
 If a change affects package shape or exports, also consider:

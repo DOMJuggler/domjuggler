@@ -40,6 +40,13 @@ Without this boundary:
 - bindings or effects created after `await` are not owned by the setup scope;
 - a promised cleanup cannot be used as an effect or DOM setup cleanup.
 
+An ownerless `onCleanup()` — after an `await`, or inside an event or timer
+callback — is a **silent** no-op **by design**, in every build. domjuggler
+ships no development-only warnings because no low-complexity mechanism
+delivers them to the no-bundler audience at zero production cost, so this is
+the one ownership misuse the runtime does not report. Register cleanups
+synchronously in the setup, as shown below.
+
 `memo()`, `batch()`, and `untrack()` also have synchronous tracking or
 scheduling windows. Avoid async callbacks there: only work before the first
 `await` is memo-tracked, batched, or untracked.
@@ -82,6 +89,7 @@ immediately; an `init()` promise that never settles also delays its replacement.
 | `style(node, accessor)` | scope owns it | keep returned cleanup |
 | `on(node, type, handler)` | scope owns it | keep returned cleanup |
 | `effect(fn)` | scope owns it | keep returned cleanup |
+| `memo(fn)` | scope owns it (unsubscribed on dispose) | stays subscribed — see below |
 | `when(parent, condition, render)` | scope owns it | keep returned cleanup |
 | `each(parent, list, key, render)` | scope owns it | keep returned cleanup |
 | `setInterval`, observers, external subscriptions | use `onCleanup()` | clean up yourself |
@@ -89,6 +97,40 @@ immediately; an `init()` promise that never settles also delays its replacement.
 
 Static DOM writes such as `text(label, "Ready")` return a no-op cleanup.
 You can ignore it.
+
+### Standalone Memo Lifetime
+
+`memo()` returns only an accessor — there is no standalone disposer. Created
+inside an owner (`root()`, `enhance()`, `mount()`, an effect, a region
+branch), the memo is unsubscribed from its sources when that owner disposes.
+Created **outside** any owner, it stays subscribed to its sources for as long
+as they live.
+
+That makes two usage shapes:
+
+- **Module- or page-lifetime memos** — a memo defined at module scope over
+  module-scope signals is fine outside an owner: everything shares the page's
+  lifetime anyway.
+- **Dynamic memos** — a memo created per interaction, per row, or per view
+  must be created inside an owner scope. Outside one, each creation adds a
+  permanent subscription to its (long-lived) sources: a leak that grows with
+  every repetition.
+
+```js
+// Fine: page-lifetime derived state.
+const total = memo(() => price() * quantity());
+
+// Leak: a new permanent subscription on every call.
+function makeRowTotal(row) {
+  return memo(() => row.price() * row.quantity());
+}
+
+// Fixed: the surrounding scope owns and disposes it.
+enhance(rowEl, () => {
+  const rowTotal = memo(() => row.price() * row.quantity());
+  text(rowEl, rowTotal);
+});
+```
 
 ## Enhance Existing HTML
 

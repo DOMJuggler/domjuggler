@@ -2,6 +2,23 @@ import type { Cleanup } from '../core/types.js';
 import { scheduleTask } from '../internal/scheduler.js';
 import type { IslandActivationStrategy } from './types.js';
 
+// Must list every member of IslandActivationStrategy; the satisfies clause
+// rejects entries outside the union.
+const activationStrategies = [
+  'load',
+  'idle',
+  'visible',
+  'media',
+] as const satisfies readonly IslandActivationStrategy[];
+
+// Exact-match guard for markup-supplied strategy strings (no trimming or
+// case folding) — the boundary between attribute text and the typed union.
+export function isActivationStrategy(
+  value: string,
+): value is IslandActivationStrategy {
+  return (activationStrategies as readonly string[]).includes(value);
+}
+
 export interface ScheduleHydrationOptions {
   element: Element;
   load: () => void;

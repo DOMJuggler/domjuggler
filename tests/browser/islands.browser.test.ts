@@ -889,3 +889,154 @@ describe('islands retry and disposal robustness', () => {
     expect(cleaned.sort()).toEqual(['a', 'b', 'c']);
   });
 });
+
+// Removes a global API from wherever it lives on the prototype chain and
+// returns a restore function. Used to exercise scheduler fallbacks; on engines
+// that never had the API (e.g. WebKit and requestIdleCallback) the fallback is
+// already the natural path and the restore is a no-op.
+function suppressGlobal(name: string): () => void {
+  let target: object | null = globalThis;
+
+  while (target && !Object.getOwnPropertyDescriptor(target, name)) {
+    target = Object.getPrototypeOf(target);
+  }
+
+  if (!target) {
+    return () => {};
+  }
+
+  const holder = target;
+  const descriptor = Object.getOwnPropertyDescriptor(holder, name);
+  Reflect.deleteProperty(holder, name);
+
+  return () => {
+    if (descriptor) {
+      Object.defineProperty(holder, name, descriptor);
+    }
+  };
+}
+
+describe('islands strategy validation and fallbacks', () => {
+  test('a missing data-client keeps the load default', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    let initCalls = 0;
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+        },
+      }),
+    });
+
+    const dispose = runtime.start(document);
+    await waitFor(() => initCalls === 1);
+    dispose();
+  });
+
+  test('unknown and empty data-client report through onError and stay inactive', async () => {
+    setBody(
+      '<div id="typo" data-island="demo" data-client="visble"></div>' +
+        '<div id="empty" data-island="demo" data-client=""></div>',
+    );
+
+    const errors: unknown[] = [];
+    let initCalls = 0;
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+        },
+      }),
+    });
+
+    runtime.start(document);
+    await settle();
+
+    expect(initCalls).toBe(0);
+    expect(errors).toHaveLength(2);
+    expect(firstError(errors).message).toContain(
+      'Unknown island activation strategy "visble"',
+    );
+
+    // Corrected markup activates normally on a later scan: an absent
+    // attribute takes the load default and a recognized value schedules.
+    document.querySelector('#typo')?.setAttribute('data-client', 'load');
+    document.querySelector('#empty')?.removeAttribute('data-client');
+
+    const dispose = runtime.scan(document);
+    await waitFor(() => initCalls === 2);
+    expect(errors).toHaveLength(2);
+    dispose();
+  });
+
+  test('idle falls back to a short timer without requestIdleCallback', async () => {
+    const restore = suppressGlobal('requestIdleCallback');
+
+    try {
+      setBody('<div data-island="demo" data-client="idle"></div>');
+
+      let initCalls = 0;
+      const runtime = createIslandRuntime({
+        resolve: async () => ({
+          init() {
+            initCalls += 1;
+          },
+        }),
+      });
+
+      const dispose = runtime.start(document);
+      await waitFor(() => initCalls === 1);
+      dispose();
+    } finally {
+      restore();
+    }
+  });
+
+  test('visible falls back to a scheduled load without IntersectionObserver', async () => {
+    const restore = suppressGlobal('IntersectionObserver');
+
+    try {
+      // The element sits far outside the viewport; without the observer the
+      // strategy degrades to a scheduled load and hydrates anyway.
+      setBody(
+        '<div style="margin-top: 300vh" data-island="demo" data-client="visible"></div>',
+      );
+
+      let initCalls = 0;
+      const runtime = createIslandRuntime({
+        resolve: async () => ({
+          init() {
+            initCalls += 1;
+          },
+        }),
+      });
+
+      const dispose = runtime.start(document);
+      await waitFor(() => initCalls === 1);
+      dispose();
+    } finally {
+      restore();
+    }
+  });
+
+  test('media without a query falls back to a scheduled load', async () => {
+    setBody('<div data-island="demo" data-client="media"></div>');
+
+    let initCalls = 0;
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+        },
+      }),
+    });
+
+    const dispose = runtime.start(document);
+    await waitFor(() => initCalls === 1);
+    dispose();
+  });
+});

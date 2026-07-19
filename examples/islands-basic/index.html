@@ -4,28 +4,112 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>islands-basic — domjuggler</title>
+    <style>
+      section {
+        border-top: 1px solid #ccc;
+        margin-top: 1.5rem;
+        padding-top: 0.5rem;
+      }
+      [data-island-log] {
+        color: #555;
+      }
+    </style>
   </head>
   <body>
-    <p><a href="/">← all examples</a></p>
+    <p><a href="../">← all examples</a></p>
     <article>
       <h1>islands-basic</h1>
-
-      <p>This island activates immediately (default <code>load</code> strategy):</p>
-      <div data-island="counter" data-props='{"start":3}'></div>
-
-      <p style="margin-top: 120vh">
-        This island uses a separate module that is only fetched once scrolled
-        into view (<code>data-client="visible"</code>). Open the Network tab
-        and watch for <code>lazy-panel.ts</code> to load as you scroll here:
+      <p>
+        One page, every activation strategy. Each island ships useful
+        server-rendered content and <code>enhance()</code>s it in place — the
+        markup stays readable if JavaScript never runs, and hydration causes no
+        layout shift. The buttons arrive disabled and are armed on hydration.
       </p>
-      <!--
-        The placeholder gives the island a real box so IntersectionObserver can
-        detect it (an empty zero-height div is unreliable). mount() replaces it
-        on hydration.
-      -->
-      <div data-island="lazy-panel" data-client="visible">
-        <p>Placeholder — not hydrated yet. Scroll here to load the module.</p>
-      </div>
+
+      <section aria-labelledby="load-heading">
+        <h2 id="load-heading">load (default)</h2>
+        <p>Activates after a queued task as soon as the page is scanned:</p>
+        <div data-island="counter" data-props='{"start":3}'>
+          <p role="status">Count: <span data-count>3</span></p>
+          <button type="button" data-increment disabled>+1</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="idle-heading">
+        <h2 id="idle-heading">idle</h2>
+        <p>
+          Same module, <code>data-client="idle"</code>: activates through
+          <code>requestIdleCallback</code> (near-eager fallback where the API
+          is missing):
+        </p>
+        <div data-island="counter" data-client="idle" data-props='{"start":40}'>
+          <p role="status">Count: <span data-count>40</span></p>
+          <button type="button" data-increment disabled>+1</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="media-heading">
+        <h2 id="media-heading">media</h2>
+        <p>
+          Same module again, <code>data-client="media"</code> with
+          <code>data-media="(max-width: 700px)"</code>: hydrates only once the
+          viewport is narrow. Shrink the window to arm this counter.
+        </p>
+        <div
+          data-island="counter"
+          data-client="media"
+          data-media="(max-width: 700px)"
+          data-props='{"start":700}'
+        >
+          <p role="status">Count: <span data-count>700</span></p>
+          <button type="button" data-increment disabled>+1</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="lifecycle-heading">
+        <h2 id="lifecycle-heading">dispose, re-scan, errors, retry</h2>
+        <p>
+          The scan handle disposes exactly the islands it scheduled. The flaky
+          island is <code>data-manual</code> (excluded from scanning via the
+          runtime's <code>selector</code> option) and hydrated directly — it
+          fails on its first attempt by design, the failure is reported
+          visibly below, and hydrating again retries.
+        </p>
+        <div data-island="flaky" data-manual>
+          <p data-flaky-note>Not hydrated yet.</p>
+        </div>
+        <p>
+          <button type="button" data-hydrate-flaky>Hydrate flaky island</button>
+          <button type="button" data-dispose>Dispose scanned islands</button>
+          <button type="button" data-rescan>Re-scan</button>
+        </p>
+        <p id="island-log-label">Island lifecycle log:</p>
+        <ol
+          data-island-log
+          role="log"
+          aria-live="polite"
+          aria-labelledby="island-log-label"
+        ></ol>
+      </section>
+
+      <section aria-labelledby="visible-heading">
+        <h2 id="visible-heading">visible</h2>
+        <p style="margin-top: 120vh">
+          This island uses a separate module that is only fetched once scrolled
+          into view (<code>data-client="visible"</code>). Open the Network tab
+          and watch for <code>lazy-panel.ts</code> to load as you scroll here:
+        </p>
+        <!--
+          The placeholder gives the island a real box so IntersectionObserver
+          can detect it (an empty zero-height div is unreliable). This island
+          deliberately uses mount() — contrast with the enhanced counters:
+          mount() replaces the placeholder, and disposal leaves the mounted
+          DOM in place instead of restoring it.
+        -->
+        <div data-island="lazy-panel" data-client="visible">
+          <p>Placeholder — not hydrated yet. Scroll here to load the module.</p>
+        </div>
+      </section>
     </article>
 
     <script type="module" src="./islands.ts"></script>

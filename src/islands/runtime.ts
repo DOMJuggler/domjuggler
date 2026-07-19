@@ -3,9 +3,8 @@ import { runAll } from '../internal/error-sink.js';
 import { noop } from '../internal/utils.js';
 import { parseJsonAttribute } from './props.js';
 import { collectIslands } from './scan.js';
-import { scheduleHydration } from './strategies.js';
+import { isActivationStrategy, scheduleHydration } from './strategies.js';
 import type {
-  IslandActivationStrategy,
   IslandInit,
   IslandModuleLike,
   IslandRuntime,
@@ -109,12 +108,27 @@ export function createIslandRuntime<Props = unknown>(
       return parseJsonAttribute(element, 'data-props', {} as Props);
     });
 
-  // Determine the activation strategy — defaults to data-client attribute, falling back to 'load'.
+  // Determine the activation strategy from data-client. A missing attribute
+  // keeps the documented 'load' default; a present-but-empty or unknown value
+  // (matched exactly, no trimming) throws so schedule() fails closed: the
+  // error routes through onError and the island stays inactive.
   const getStrategy =
     options.getStrategy ??
     ((element: Element) => {
       const strategy = element.getAttribute('data-client');
-      return (strategy as IslandActivationStrategy | null) ?? 'load';
+
+      if (strategy === null) {
+        return 'load';
+      }
+
+      if (isActivationStrategy(strategy)) {
+        return strategy;
+      }
+
+      throw new Error(
+        `Unknown island activation strategy ${JSON.stringify(strategy)} — ` +
+          `expected "load", "idle", "visible", or "media".`,
+      );
     });
 
   // Read the media query string (for strategy='media') from data-media.

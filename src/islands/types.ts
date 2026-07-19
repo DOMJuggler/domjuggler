@@ -2,7 +2,7 @@ import type { Cleanup } from '../core/types.js';
 
 /**
  * When an island should be activated (hydrated):
- * - `'load'` — immediately on page load (default)
+ * - `'load'` — a queued task after `start()`/`scan()` sees the island (default)
  * - `'idle'` — when the browser is idle (`requestIdleCallback`)
  * - `'visible'` — when the element enters the viewport
  *   (`IntersectionObserver`)

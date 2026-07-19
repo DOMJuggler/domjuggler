@@ -69,4 +69,42 @@ describe('public entry points', () => {
 
     expect(assertTypes).toBeTypeOf('function');
   });
+
+  test('prop rejects bare callables and keeps non-function members static', () => {
+    // Compile-only assertions, as above. The runtime invokes every directly
+    // passed function as an accessor, so callable members require the
+    // () => handler form while non-function members of the same union (null)
+    // stay directly assignable.
+    interface Widget {
+      // biome-ignore lint/complexity/noBannedTypes: the broad Function shape is exactly what this regression guards.
+      broad: Function | null;
+      onSelect: ((value: string) => void) | null;
+    }
+
+    const assertTypes = (widget: Widget, button: HTMLButtonElement): void => {
+      const handler = (value: string): void => {
+        console.log(value);
+      };
+
+      // Allowed: static non-function member, accessor wrappers.
+      dom.prop(widget, 'onSelect', null);
+      dom.prop(widget, 'onSelect', () => handler);
+      dom.prop(widget, 'broad', null);
+      dom.prop(widget, 'broad', () => handler);
+      dom.prop(button, 'onclick', null);
+
+      // @ts-expect-error a bare typed callback must use the accessor form.
+      dom.prop(widget, 'onSelect', handler);
+
+      // @ts-expect-error a bare handler on a broad Function property must use the accessor form.
+      dom.prop(widget, 'broad', (value: number) => value);
+
+      // @ts-expect-error a bare DOM event handler must use the accessor form.
+      dom.prop(button, 'onclick', (event: MouseEvent) => {
+        console.log(event.type);
+      });
+    };
+
+    expect(assertTypes).toBeTypeOf('function');
+  });
 });

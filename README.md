@@ -76,6 +76,8 @@ conditional/list, and shared-state patterns.
 - `domjuggler/core`
 - `domjuggler/dom`
 - `domjuggler/islands`
+- `domjuggler/standalone` (the same public surface as `domjuggler`, built as a
+  single self-contained file for no-bundler use)
 
 Loading without a bundler? The browser cannot resolve the bare `"domjuggler"`
 specifier on its own. Use a CDN (`https://esm.sh/domjuggler@0.1.0`), copy the
@@ -150,17 +152,23 @@ npm run precommit     # typecheck (lib + examples + scripts) + unit + full Chrom
 npm run check         # full gate: builds + example smoke + lint + types + full browser matrix + package checks
 npm run check:examples # Chromium-smoke prepared Vite builds + the copied standalone demo
 npm run check:sinks   # ban HTML-string sinks (innerHTML & co) from source and teaching material (gates in check)
+npm run check:size    # gzipped size budgets per entry (gates in check)
+npm run check:links   # validate local Markdown links and heading anchors (gates in check)
+npm run check:inline  # type-check the no-bundler examples' inline scripts (gates in check)
+npm run check:snippets # type-check docs snippets opted in with ```ts/js verify (gates in check)
 npm run examples:dev  # run the Vite examples/ apps with live reload
 npm run examples:dropin:sync  # copy the standalone build into the no-bundler demo
 npm run examples:static       # serve the no-bundler demos over HTTP (file:// won't work)
-npm run size          # report gzipped size per entry (never gates)
+npm run size          # report gzipped size per entry (report only; budgets gate via check:size)
 npm run bench         # benchmark harness (never gates)
 ```
 
 `npm run check` is the full gate: it builds the package and all Vite examples,
-syncs and browser-smokes the standalone demo, lints, runs the HTML-sink source
-guard, typechecks, runs the full cross-browser matrix, and validates the package
-— so it needs all three Playwright browsers installed
+syncs and browser-smokes the standalone demo (including a path-prefix
+deployment pass), enforces the size budgets, lints, runs the HTML-sink source
+guard, validates Markdown links and verified snippets, type-checks the
+no-bundler inline scripts, typechecks, runs the full cross-browser matrix, and
+validates the package — so it needs all three Playwright browsers installed
 (`npm run test:browser:install`). On some Linux
 systems the browsers also need shared system libraries — if one fails to launch,
 run `sudo npx playwright install-deps` once (the only step that needs `sudo`).

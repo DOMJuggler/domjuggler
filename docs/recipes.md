@@ -178,7 +178,7 @@ Outside `enhance()`, `mount()`, or `root()`, keep returned cleanups.
 <div data-clock><time></time></div>
 ```
 
-```js
+```js verify
 import { onCleanup } from "domjuggler/core";
 import { enhance, text } from "domjuggler/dom";
 
@@ -400,3 +400,87 @@ Reordering the array moves the existing DOM nodes instead of rebuilding them.
 
 Use `options.before` on either operator to insert the region before an existing
 child of the parent instead of appending it.
+
+## Cancellable Async Work
+
+domjuggler deliberately ships no resource abstraction and never cancels async
+work for you. This pattern is the canonical substitute: the synchronous setup
+owns an `AbortController`, registers the abort with `onCleanup()` before any
+request exists, and every continuation guards against stale results.
+
+```html
+<section data-profile>
+  <button type="button">Load profile</button>
+  <p role="status" aria-live="polite"></p>
+</section>
+```
+
+```js verify
+import { onCleanup, signal } from "domjuggler/core";
+import { enhance, on, text } from "domjuggler/dom";
+
+const section = document.querySelector("[data-profile]");
+
+if (section) {
+  enhance(section, (scope) => {
+    const button = scope.querySelector("button");
+    const status = scope.querySelector("[role='status']");
+
+    if (!button || !status) {
+      return;
+    }
+
+    const [message, setMessage] = signal("Not loaded.");
+    let controller = null;
+
+    // Registered synchronously, so disposing the scope aborts whatever
+    // request is in flight at that moment.
+    onCleanup(() => controller?.abort());
+
+    text(status, message);
+
+    on(button, "click", async () => {
+      // One request at a time: starting a new one cancels the previous.
+      controller?.abort();
+      controller = new AbortController();
+      const { signal: abortSignal } = controller;
+
+      setMessage("Loading…");
+
+      try {
+        const response = await fetch("/api/profile", { signal: abortSignal });
+        const data = await response.json();
+
+        // Stale-result guard: if a newer click or scope disposal aborted
+        // this request while it was awaiting, its result must not win.
+        if (abortSignal.aborted) {
+          return;
+        }
+
+        setMessage(typeof data?.name === "string" ? data.name : "No name.");
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return; // expected: superseded by a newer request or disposed
+        }
+
+        if (!abortSignal.aborted) {
+          setMessage("Request failed.");
+        }
+      }
+    });
+  });
+}
+```
+
+Three parts make it safe:
+
+- **`AbortController` ownership** — the controller lives in the synchronous
+  setup closure, so the scope can reach and abort it at disposal time.
+- **Synchronous `onCleanup()`** — registered before any request exists; a
+  cleanup registered after an `await` would be silently dropped.
+- **Stale-result guards** — every continuation checks `aborted` before
+  writing, and expected `AbortError` rejections are swallowed.
+
+The same shape scales to route views — see the
+[hybrid-navigation example](../examples/hybrid-navigation/README.md) — and to
+any listener-driven request.

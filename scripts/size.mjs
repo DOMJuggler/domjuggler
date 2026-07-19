@@ -5,7 +5,9 @@
 //
 // Important: this script REPORTS, it never GATES. It never exits non-zero
 // because an entry is large. The only failure mode is an operational one:
-// `dist/` is missing, so there is nothing to measure.
+// `dist/` is missing, so there is nothing to measure. The gating size budgets
+// live in `check-size.mjs`, which imports this file's measurement so both
+// always agree on what is measured.
 //
 // Each public entry is a tiny re-export shim that imports one or more shared
 // chunks, and those chunks import each other, so a consumer importing
@@ -16,7 +18,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -24,7 +26,7 @@ const rootDir = resolve(scriptDir, '..');
 const distDir = join(rootDir, 'dist');
 
 // Public entries measured by the size report.
-const entries = [
+export const entries = [
   { name: 'domjuggler', file: 'index.js' },
   { name: 'domjuggler/core', file: 'core.js' },
   { name: 'domjuggler/dom', file: 'dom.js' },
@@ -46,7 +48,7 @@ const entries = [
 const SPECIFIER =
   /\bfrom\s*["']([^"']+)["']|\bimport\s*\(?\s*["']([^"']+)["']/g;
 
-function collectClosure(entryFile) {
+export function collectClosure(entryFile) {
   const seen = new Set();
   const stack = [join(distDir, entryFile)];
   while (stack.length > 0) {
@@ -67,7 +69,7 @@ function collectClosure(entryFile) {
   return [...seen];
 }
 
-function measure(files) {
+export function measure(files) {
   let raw = 0;
   let gzip = 0;
   for (const file of files) {
@@ -78,7 +80,7 @@ function measure(files) {
   return { raw, gzip };
 }
 
-function kb(bytes) {
+export function kb(bytes) {
   return `${(bytes / 1024).toFixed(2)} KB`;
 }
 
@@ -90,62 +92,74 @@ function padStart(text, width) {
   return text.padStart(width);
 }
 
+// Measures every entry's built import closure; shared by the report below
+// and by the check-size gate. Exits the process when dist/ is stale.
+export function measureEntries() {
+  if (!existsSync(distDir)) {
+    console.error('size: dist/ not found. Run `npm run build` first.');
+    process.exit(1);
+  }
+
+  const missingEntries = entries.filter(
+    (entry) => !existsSync(join(distDir, entry.file)),
+  );
+  if (missingEntries.length > 0) {
+    console.error(
+      `size: missing built entries: ${missingEntries.map((entry) => entry.file).join(', ')}. Run \`npm run build\` first.`,
+    );
+    process.exit(1);
+  }
+
+  return entries.map((entry) => {
+    const files = collectClosure(entry.file).filter((file) =>
+      file.endsWith('.js'),
+    );
+    const { raw, gzip } = measure(files);
+    return { entry, files, raw, gzip };
+  });
+}
+
 // --- Run -------------------------------------------------------------------
 
-if (!existsSync(distDir)) {
-  console.error('size: dist/ not found. Run `npm run build` first.');
-  process.exit(1);
-}
+const isMain =
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
 
-const missing = entries.filter(
-  (entry) => !existsSync(join(distDir, entry.file)),
-);
-if (missing.length > 0) {
-  console.error(
-    `size: missing built entries: ${missing.map((entry) => entry.file).join(', ')}. Run \`npm run build\` first.`,
+if (isMain) {
+  const rows = measureEntries();
+
+  const nameWidth = Math.max(
+    ...rows.map((row) => row.entry.name.length),
+    'Entry'.length,
   );
-  process.exit(1);
-}
-
-const rows = entries.map((entry) => {
-  const files = collectClosure(entry.file).filter((file) =>
-    file.endsWith('.js'),
-  );
-  const { raw, gzip } = measure(files);
-  return { entry, files, raw, gzip };
-});
-
-const nameWidth = Math.max(
-  ...rows.map((row) => row.entry.name.length),
-  'Entry'.length,
-);
-const header = `${pad('Entry', nameWidth)}  ${padStart('Gzip', 10)}  ${padStart('Raw', 10)}  ${padStart('Files', 5)}`;
-console.log(
-  '\ndomjuggler size report (gzipped JS, per-entry import closure)\n',
-);
-console.log(header);
-console.log('-'.repeat(header.length + 8));
-
-for (const { entry, files, raw, gzip } of rows) {
+  const header = `${pad('Entry', nameWidth)}  ${padStart('Gzip', 10)}  ${padStart('Raw', 10)}  ${padStart('Files', 5)}`;
   console.log(
-    `${pad(entry.name, nameWidth)}  ${padStart(kb(gzip), 10)}  ${padStart(kb(raw), 10)}  ${padStart(String(files.length), 5)}`,
+    '\ndomjuggler size report (gzipped JS, per-entry import closure)\n',
   );
-}
+  console.log(header);
+  console.log('-'.repeat(header.length + 8));
 
-console.log(
-  '\nNotes: gzip is summed per file (each chunk is a separate resource). Entries',
-);
-console.log(
-  'share chunks, so per-entry sizes are not additive. This reports size only',
-);
-console.log('and never gates the build. Source maps (.map) are excluded.\n');
+  for (const { entry, files, raw, gzip } of rows) {
+    console.log(
+      `${pad(entry.name, nameWidth)}  ${padStart(kb(gzip), 10)}  ${padStart(kb(raw), 10)}  ${padStart(String(files.length), 5)}`,
+    );
+  }
 
-if (process.env.SIZE_VERBOSE) {
-  for (const { entry, files } of rows) {
-    console.log(`${entry.name}:`);
-    for (const file of files.sort()) {
-      console.log(`  ${relative(distDir, file)}  ${kb(statSync(file).size)}`);
+  console.log(
+    '\nNotes: gzip is summed per file (each chunk is a separate resource). Entries',
+  );
+  console.log(
+    'share chunks, so per-entry sizes are not additive. This reports size only',
+  );
+  console.log('and never gates the build. Source maps (.map) are excluded.\n');
+
+  if (process.env.SIZE_VERBOSE) {
+    for (const { entry, files } of rows) {
+      console.log(`${entry.name}:`);
+      for (const file of files.sort()) {
+        console.log(`  ${relative(distDir, file)}  ${kb(statSync(file).size)}`);
+      }
+      console.log('');
     }
-    console.log('');
   }
 }

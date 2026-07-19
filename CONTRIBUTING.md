@@ -39,6 +39,53 @@ For focused work, `AGENTS.md` § Testing Expectations lists the per-area
 commands (`test:unit`, `test:browser`, `typecheck`, `check:sinks`, …).
 `npm run check` green is the bar for every change.
 
+## Documentation Checks
+
+Three documentation gates run inside `npm run check`:
+
+- `npm run check:links` validates every local Markdown link and heading
+  anchor.
+- `npm run check:inline` extracts the inline `<script type="module">` blocks
+  from the no-bundler example pages and type-checks them against the public
+  surface.
+- `npm run check:snippets` type-checks **opted-in** documentation snippets.
+  Open a fence as ` ```ts verify ` or ` ```js verify ` to opt in. A verified
+  fence must be a self-contained module: every import written out, no ambient
+  page variables. `ts verify` runs under full strict; `js verify` runs under
+  strict `checkJs` with `noImplicitAny` relaxed (prose JavaScript carries no
+  annotations). Unmarked fences are never checked — most snippets are
+  deliberately partial.
+
+## Size Budgets, Benchmarks, And Coverage
+
+- **Size gates.** `npm run check:size` fails when a published entry's gzipped
+  size exceeds its budget (set in `scripts/check-size.mjs` with headroom over
+  the current size). Smallness is a core product claim, so it has a regression
+  budget; raise a budget only as a deliberate, reviewed decision.
+- **Benchmarks stay advisory.** `npm run bench` reports and never gates —
+  wall-clock numbers are too machine-dependent for CI. Deterministic
+  complexity properties are locked by tests instead (see
+  `tests/unit/owner-detach.test.ts`).
+- **Coverage stays optional and non-gating** — a deliberate policy, not an
+  oversight. The gate is behavior: the full cross-browser matrix, leak-focused
+  tests, and example smokes. A coverage threshold invites padding tests to
+  satisfy a number; use `npm run test:coverage` locally to find genuinely
+  untested branches.
+
+## Releasing
+
+`prepublishOnly` runs the full gate, so every publish is built fresh and
+verified. Beyond that, these release-process items are still open decisions or
+post-publish steps:
+
+- decide the CHANGELOG or Changesets workflow before the first release cadence
+  settles;
+- decide whether publishing uses npm `--provenance`;
+- decide whether to enable a dependency-update bot;
+- after `0.1.0` is published: run `npm run examples:static` and open the
+  `cdn-esm-sh` demo to confirm the `https://esm.sh/domjuggler@0.1.0` path
+  resolves and the counter reacts (it cannot work pre-publish).
+
 ## Pre-commit Hook
 
 A Husky hook (installed by `npm install` via the `prepare` script) runs Biome

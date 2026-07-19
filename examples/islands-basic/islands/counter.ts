@@ -1,5 +1,5 @@
-import { signal } from 'domjuggler/core';
-import { mount, on, text } from 'domjuggler/dom';
+import { onCleanup, signal } from 'domjuggler/core';
+import { enhance, on, text } from 'domjuggler/dom';
 
 // Props arrive from data-props JSON, so they are `unknown` until validated.
 function startCount(props: unknown): number {
@@ -12,20 +12,30 @@ function startCount(props: unknown): number {
   return 0;
 }
 
-// An island module owns its element: mount() clears it, renders, and the
-// returned cleanup runs when the island is disposed.
+// The island element arrives with useful server-rendered content: a readable
+// count and a disabled button. enhance() binds those existing nodes in place —
+// nothing is cleared, there is no layout shift, and the markup stays
+// meaningful if JavaScript never runs. The returned cleanup runs when the
+// island is disposed.
 export function init(element: Element, props: unknown) {
   const [count, setCount] = signal(startCount(props));
 
-  return mount(element, (root) => {
-    const button = document.createElement('button');
-    const label = document.createElement('span');
+  return enhance(element, (root) => {
+    const countEl = root.querySelector('[data-count]');
+    const button = root.querySelector<HTMLButtonElement>('[data-increment]');
 
-    button.type = 'button';
-    button.append('Count: ', label);
-    root.append(button);
+    if (!countEl || !button) {
+      return;
+    }
 
-    text(label, count);
+    // The server ships the button disabled; hydration arms it, and disposal
+    // returns it to its pre-hydration state.
+    button.disabled = false;
+    onCleanup(() => {
+      button.disabled = true;
+    });
+
+    text(countEl, count);
     on(button, 'click', () => setCount((value) => value + 1));
   });
 }

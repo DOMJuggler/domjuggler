@@ -1,7 +1,9 @@
 # islands-basic
 
-This example shows the generic islands runtime: static HTML marks interactive
-regions, and each island module activates only when its strategy fires.
+This example is the consolidated island lifecycle surface: static HTML marks
+interactive regions, each island ships **useful server-rendered fallback
+content**, and every activation strategy plus disposal, re-scan, visible error
+reporting, and retry is demonstrated on one page.
 
 ## Run it
 
@@ -11,29 +13,55 @@ From the repository root:
 npm run examples:dev
 ```
 
-Then open the printed URL and go to `/islands-basic/`. The first island
-(`counter`) activates on `load`. The second (`lazy-panel`) only activates once
-scrolled into view (`data-client="visible"`).
+Then open the printed URL and go to `/islands-basic/`.
 
-To see the lazy load: open the **Network** tab, then scroll down to the second
-island. You should see `lazy-panel.ts` requested only at that moment — its
-module is not fetched on page load. The two islands use **different** modules on
-purpose; if they shared one, the second would hit the ES-module cache and you'd
-see no request.
+- **load** — the first counter activates as soon as the page is scanned.
+- **idle** — the second counter (same module) activates through
+  `requestIdleCallback`.
+- **media** — the third counter activates only once
+  `(max-width: 700px)` matches; shrink the window to arm it.
+- **visible** — `lazy-panel` is a separate module fetched only when scrolled
+  into view. Open the **Network** tab and scroll to the bottom: you should see
+  `lazy-panel.ts` requested only at that moment. The two modules are different
+  on purpose; if they shared one, the second would hit the ES-module cache and
+  you'd see no request.
+- **dispose / re-scan / errors / retry** — buttons in the lifecycle section
+  dispose everything the last scan scheduled, re-scan for fresh generations,
+  and directly hydrate a `data-manual` island that fails on its first attempt.
+  Failures appear in the on-page log (a polite live region), and pressing the
+  button again retries.
 
 The live files are [`index.html`](./index.html), the runtime bootstrap
 [`islands.ts`](./islands.ts), and the island modules
-[`islands/counter.ts`](./islands/counter.ts) and
+[`islands/counter.ts`](./islands/counter.ts),
+[`islands/flaky.ts`](./islands/flaky.ts), and
 [`islands/lazy-panel.ts`](./islands/lazy-panel.ts).
 
 ## HTML
+
+Each enhanced island carries its own real markup — a readable count and a
+disabled button that hydration arms:
 
 ```html
 <article>
   <h1>Static article</h1>
 
-  <!-- activates on load -->
-  <div data-island="counter" data-props='{"start":3}'></div>
+  <!-- activates on load; enhance() binds the existing nodes in place -->
+  <div data-island="counter" data-props='{"start":3}'>
+    <p role="status">Count: <span data-count>3</span></p>
+    <button type="button" data-increment disabled>+1</button>
+  </div>
+
+  <!-- same module, deferred strategies -->
+  <div data-island="counter" data-client="idle" data-props='{"start":40}'>…</div>
+  <div
+    data-island="counter"
+    data-client="media"
+    data-media="(max-width: 700px)"
+    data-props='{"start":700}'
+  >
+    …
+  </div>
 
   <!-- separate module, fetched only when scrolled into view; the placeholder
        gives it a real box so IntersectionObserver can detect it -->
@@ -54,10 +82,13 @@ import { createIslandRuntime } from "domjuggler/islands";
 // mirrors how a real site maps island names to built chunks.
 const modules = {
   counter: () => import("./islands/counter.js"),
+  flaky: () => import("./islands/flaky.js"),
   "lazy-panel": () => import("./islands/lazy-panel.js"),
 };
 
 const runtime = createIslandRuntime({
+  // data-manual islands opt out of scanning and are hydrated explicitly.
+  selector: "[data-island]:not([data-manual])",
   resolve: (name) => {
     const load = modules[name];
     if (!load) {
@@ -67,24 +98,27 @@ const runtime = createIslandRuntime({
   },
   // Scheduled (load/idle/visible/media) background failures are reported here,
   // defaulting to console.error. Direct hydrate() calls reject to their caller
-  // instead.
+  // instead. Report visibly, not only to the console.
   onError: (error, _element, name) => {
-    console.error(`Island "${name}" failed to activate`, error);
+    reportToPageLog(`Island "${name}" failed`, error);
   },
 });
 
-const cleanup = runtime.start(document);
+// The returned cleanup disposes exactly the generations this scan observed or
+// created; scan again for fresh generations.
+let cleanup = runtime.start(document);
 
-// Later, before page teardown:
-// cleanup();
-// or runtime.destroy();
+// Explicit disposal and retry:
+// cleanup();                        // dispose this scan's islands
+// cleanup = runtime.scan(document); // hydrate again as new generations
+// runtime.hydrate(element).catch(showError); // direct hydrate; retry by calling again
 ```
 
 ## Island Module
 
 ```js
-import { signal } from "domjuggler/core";
-import { mount, on, text } from "domjuggler/dom";
+import { onCleanup, signal } from "domjuggler/core";
+import { enhance, on, text } from "domjuggler/dom";
 
 // data-props accepts any JSON value, so validate before reading fields.
 function startCount(props) {
@@ -96,18 +130,26 @@ function startCount(props) {
 export function init(element, props) {
   const [count, setCount] = signal(startCount(props));
 
-  return mount(element, (root) => {
-    const button = document.createElement("button");
-    const label = document.createElement("span");
+  // enhance() keeps the server-rendered fallback and binds it in place.
+  return enhance(element, (root) => {
+    const countEl = root.querySelector("[data-count]");
+    const button = root.querySelector("[data-increment]");
 
-    button.type = "button";
-    button.append("Count: ", label);
-    root.append(button);
+    if (!countEl || !button) return;
 
-    text(label, count);
+    button.disabled = false;
+    onCleanup(() => {
+      button.disabled = true;
+    });
+
+    text(countEl, count);
     on(button, "click", () => setCount((value) => value + 1));
   });
 }
 ```
+
+`lazy-panel` deliberately uses `mount()` instead: it replaces its placeholder,
+and disposal leaves the mounted DOM in place rather than restoring it — the
+contrast between the two ownership models is part of what this page teaches.
 
 Read more in [Islands](../../docs/islands.md).

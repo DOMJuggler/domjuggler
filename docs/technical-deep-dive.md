@@ -33,19 +33,25 @@ The root public entry point in [src/index.ts](../src/index.ts) simply curates ex
 
 ### Public entry points
 
-The package exports are defined manually in [package.json](../package.json):
+The package exports are defined manually in [package.json](../package.json).
+The `exports` map has six keys — five importable entries plus `./package.json`:
 
 - `domjuggler`
 - `domjuggler/core`
 - `domjuggler/dom`
 - `domjuggler/islands`
+- `domjuggler/standalone` — the same public surface as `domjuggler`, built as
+  one self-contained file for no-bundler use
+- `./package.json` — the conventional metadata passthrough
 
-Those map to these source entry files:
+The importable entries map to these source entry files:
 
 - [src/index.ts](../src/index.ts)
 - [src/core/index.ts](../src/core/index.ts)
 - [src/dom/index.ts](../src/dom/index.ts)
 - [src/islands/index.ts](../src/islands/index.ts)
+- [src/index.ts](../src/index.ts) again for `standalone`, inlined by
+  [tsdown.standalone.config.ts](../tsdown.standalone.config.ts)
 
 This is an important part of the package shape. The public API is curated on
 purpose, and internal helpers such as island scanning and prop parsing are kept
@@ -80,15 +86,21 @@ Validation is spread across a few places:
 - [tests/unit/core-reactivity.test.ts](../tests/unit/core-reactivity.test.ts) validates initial core graph behavior
 - [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts) validates browser DOM access and parts of the islands lifecycle
 - [tests/browser/islands.browser.test.ts](../tests/browser/islands.browser.test.ts) validates the islands `onError` policy, all four activation strategies, and retry/disposal robustness
-- [scripts/check-examples.mjs](../scripts/check-examples.mjs) browser-smokes built examples
+- [scripts/check-examples.mjs](../scripts/check-examples.mjs) browser-smokes built examples, including a path-prefix deployment pass
+- [scripts/check-size.mjs](../scripts/check-size.mjs) gates per-entry gzip budgets
+- [scripts/check-doc-links.mjs](../scripts/check-doc-links.mjs) validates Markdown links and anchors
+- [scripts/check-doc-snippets.mjs](../scripts/check-doc-snippets.mjs) type-checks opted-in doc snippets
+- [scripts/check-inline-scripts.mjs](../scripts/check-inline-scripts.mjs) type-checks the no-bundler inline scripts
 - [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs the full gate in CI
 - [package.json](../package.json) wires builds, tests, example smoke, `publint`, and `attw` into the release checks
 
 The unit and browser projects cover the public surface, the core graph, the DOM
 bindings (including anchored `when()` and keyed `each()`), and the islands
-runtime — including the `onError` policy and all four activation strategies.
-Leak-focused tests, built-example browser smoke, a benchmark harness, a size
-report, a publish-contents gate, an HTML-sink source guard
+runtime — including the `onError` policy, all four activation strategies,
+strategy validation, and the missing-API fallbacks.
+Leak-focused tests, built-example browser smoke, a benchmark harness, gating
+size budgets with an advisory size report, Markdown link and opt-in snippet
+validation, a publish-contents gate, an HTML-sink source guard
 (`npm run check:sinks`), and the gating cross-browser matrix round out the
 validation (see
 [Architecture](./architecture.md) for the tooling overview).

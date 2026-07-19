@@ -63,6 +63,10 @@ Behavior:
   only if the memo was disposed before it ever computed
 - dependency collection is synchronous; an async memo only tracks reads before
   its first `await`, so use an explicit async/resource layer instead
+- there is no standalone disposer: a memo created outside any owner stays
+  subscribed to its sources indefinitely, so create dynamic memos inside
+  `root()`, `enhance()`, or `mount()` (see
+  [Lifecycle and Cleanup](./lifecycle-and-cleanup.md#standalone-memo-lifetime))
 
 ## `effect(fn)`
 
