@@ -24,7 +24,7 @@ Work the phases in order. They go **foundation-first (inside-out)**: the engine
 at the bottom, the public API at the top. Budget ~30–60 min per phase; the graph
 (Phase 2) and regions (Phase 6) are the dense ones — give them more.
 
-The `src/` tree is about 2,600 lines including JSDoc and types (roughly 1,600 of
+The `src/` tree is about 2,900 lines including JSDoc and types (roughly 1,750 of
 actual logic) — small enough that you can genuinely read all of it.
 
 ---
@@ -161,10 +161,13 @@ always know which layer a given file belongs to.
 [src/islands/index.ts](../src/islands/index.ts) ·
 [Architecture](./architecture.md).
 
-**The shape of the package.** There are four public API layers, each a
-hand-written barrel that re-exports a curated set of names — never `export *`.
-Internal helpers (`src/internal/*`, island scanning, prop parsing) are exported
-by **no** barrel, so they cannot leak into the public surface by accident.
+**The shape of the package.** Three public API layers (`core`, `dom`,
+`islands`) are exposed through four source entry points — the root entry is a
+facade that re-exports the three — plus `domjuggler/standalone`, a single-file
+build of the root barrel for no-bundler pages. All four barrels are
+hand-written and re-export a curated set of names — never `export *`. Internal
+helpers (`src/internal/*`, island scanning, prop parsing) are exported by
+**no** barrel, so they cannot leak into the public surface by accident.
 
 | Import specifier | Source barrel | What it gives you |
 |---|---|---|
@@ -175,9 +178,9 @@ by **no** barrel, so they cannot leak into the public surface by accident.
 | `domjuggler/standalone` | [src/index.ts](../src/index.ts) (separate single-file build) | the same surface as `domjuggler` for no-bundler pages |
 
 **Key questions to answer:**
-- The `exports` map has six keys — the four above plus `./standalone` and
-  `./package.json`. What is `./standalone`, and why does it map to a *different*
-  built file but the *same* types?
+- The `exports` map has six keys — the five above plus `./package.json`. What
+  is `./standalone`, and why does it map to a *different* built file but the
+  *same* types?
 - `src/index.ts` adds zero runtime logic. What is its only job?
 
 *Where it's answered:* the `exports` field in [package.json](../package.json) and
@@ -212,13 +215,18 @@ regions, `enhance`, islands) hangs its teardown here.
 > The single most important file in the codebase. Understand it first and
 > everything else clicks.
 
-**Read:** [src/internal/owner.ts](../src/internal/owner.ts) (161 lines — read
+**Read:** [src/internal/owner.ts](../src/internal/owner.ts) (204 lines — read
 the whole thing).
 
 **The data structure.** An `Owner` is just
-`{ children, cleanups, finalizers, parent, disposed }`
+`{ children, cleanups, finalizers, parent, disposed, parentIndex, childTombstones }`
 ([owner.ts](../src/internal/owner.ts)). Owners form a tree via `parent`
-and `children`; disposing a node disposes its whole subtree. There is one
+and `children`; disposing a node disposes its whole subtree. The last two
+fields are detach bookkeeping: a removed child leaves an `undefined` tombstone
+in its parent's `children` slot instead of splicing the array, and
+`compactChildren()` reclaims slots once tombstones pile up — that is what makes
+disposing one sibling among thousands amortized O(1)
+(locked by [tests/unit/owner-detach.test.ts](../tests/unit/owner-detach.test.ts)). There is one
 module-level `currentOwner` ([owner.ts](../src/internal/owner.ts)) — the
 "who owns work created right now" pointer — swapped by `runWithOwner()`
 ([owner.ts](../src/internal/owner.ts)). When `effect`/`root`/`enhance`
@@ -433,7 +441,7 @@ This sub-section is *why your updates appear when they do.*
    "Reactive update depth exceeded." fire.
 
 **Verify:** [tests/unit/core-reactivity.test.ts](../tests/unit/core-reactivity.test.ts)
-(~500 lines) is the executable spec for this phase — read it. Then `npm run bench`
+(~600 lines) is the executable spec for this phase — read it. Then `npm run bench`
 and connect each benchmark (fan-out, diamonds, batching,
 [bench/core.bench.ts](../bench/core.bench.ts)) to the code path you just learned.
 
@@ -652,7 +660,7 @@ items" into the minimal-ish set of mounts, moves, and disposes. Walk it slowly:
    |---|---|---|
    | only new remain | [each.ts](../src/dom/each.ts) | mount the new rows |
    | only old remain | [each.ts](../src/dom/each.ts) | dispose the leftover rows |
-   | mixed middle | [each.ts](../src/dom/each.ts) | build a `key → newIndex` map, reuse matches, dispose the rest, create the unmatched, then **place right-to-left** carrying the reference node leftward (`refAfter`, [each.ts](../src/dom/each.ts)) |
+   | mixed middle | [each.ts](../src/dom/each.ts) | build a `key → newIndex` map, reuse matches, create the unmatched, **place right-to-left** carrying the reference node leftward (`refAfter`, [each.ts](../src/dom/each.ts)), and only then dispose the leftover rows — so a failed render leaves the committed list intact |
 
    The right-to-left placement is a deliberate low-level choice: seeding the
    insertion reference once and carrying it leftward keeps placement **linear**
@@ -724,7 +732,7 @@ through five collections ([runtime.ts](../src/islands/runtime.ts)):
 |---|---|---|
 | `hydrated` | `Set<Element>` | elements whose `init` completed |
 | `active` | `Map<Element, Cleanup>` | the cleanup for each live island |
-| `pending` | `Map<Element, Promise>` | in-flight hydration (dedups concurrent calls) |
+| `pending` | `Map<Element, HydrationTask>` (promise + token) | the latest hydration task per element — dedups concurrent calls and queues a replacement behind the older generation |
 | `scheduled` | `Map<Element, Cleanup>` | cancel fn for a deferred (not-yet-fired) activation |
 | `tokens` | `Map<Element, number>` | monotonic guard to detect **stale async results** |
 
@@ -735,7 +743,10 @@ The flows worth tracing:
   `currentToken`, then re-checks `tokens.get(element) === currentToken`
   **twice** — after `resolve` and after `init` — and if the token moved (element disposed/re-scheduled mid-load) it discards
   *and disposes* the now-stale result. The `finally` block reclaims tokens so failed/no-op
-  hydrations don't slowly retain detached elements.
+  hydrations don't slowly retain detached elements. A replacement task also
+  **waits** for the stale generation's promise and cleanup to settle before
+  running its own `init` — old teardown can never undo the newer instance; the
+  flip side is that a never-settling stale `init` delays its replacement.
 - **The error policy.** Scheduled (`start`/`scan`) failures route to `onError`
   (default `console.error`); a **direct `hydrate()` call rejects to its caller**
   instead ([runtime.ts](../src/islands/runtime.ts)). A throwing
@@ -754,7 +765,7 @@ allowlisted. This is the one place island markup can reach a dangerous sink, and
 it ties directly into Phase 8.
 
 **Verify:** [tests/browser/islands.browser.test.ts](../tests/browser/islands.browser.test.ts)
-(795 lines — `onError`, all four strategies, retry/disposal robustness) and
+(1,042 lines — `onError`, all four strategies, retry/disposal robustness) and
 [tests/unit/islands-token-leak.test.ts](../tests/unit/islands-token-leak.test.ts)
 (proves the token reclamation in that `finally` actually prevents retention).
 
