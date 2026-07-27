@@ -43,8 +43,8 @@ commands (`test:unit`, `test:browser`, `typecheck`, `check:sinks`, …).
 
 Three documentation gates run inside `npm run check`:
 
-- `npm run check:links` validates every local Markdown link and heading
-  anchor.
+- `npm run check:links` validates local Markdown links plus canonical GitHub
+  links back to this repository, including heading anchors.
 - `npm run check:inline` extracts the inline `<script type="module">` blocks
   from the no-bundler example pages and type-checks them against the public
   surface.
@@ -76,16 +76,27 @@ Three documentation gates run inside `npm run check`:
 
 `prepublishOnly` runs the full gate, so every publish is built fresh and
 verified. Releases use a standard, manually maintained [CHANGELOG.md](./CHANGELOG.md):
-keep upcoming user-visible changes under `[Unreleased]`, then replace that
-heading with the version and release date before publishing.
+keep upcoming user-visible changes under `[Unreleased]`. When cutting a
+release, move those entries into a dated version section and leave a fresh
+`[Unreleased]` section above it.
 
 Publishing does not use npm `--provenance` for now. The release owner should:
 
-1. set and verify the intended version in `package.json`;
-2. finalize the matching changelog section and date;
-3. run `npm run check` (also enforced by `prepublishOnly`);
-4. publish normally with `npm publish`;
-5. create the matching Git tag and GitHub release from the changelog notes.
+1. start from the intended release commit with a clean working tree;
+2. synchronize the version in `package.json` and `package-lock.json` (when a
+   change is needed, use `npm version <version> --no-git-tag-version`);
+3. move the accumulated changelog entries into
+   `## [<version>] - YYYY-MM-DD` and recreate an empty `[Unreleased]` section
+   above it;
+4. run `npm run check` (also enforced by `prepublishOnly`);
+5. review the final release diff and commit it;
+6. publish normally with `npm publish`;
+7. tag the exact release commit and create the GitHub release from the
+   changelog notes.
+
+Preparing release files does not authorize committing, tagging, publishing, or
+creating a GitHub release. Agents perform each of those actions only when it is
+explicitly requested.
 
 After `0.1.0` is published, run `npm run examples:static` and open the
 `cdn-esm-sh` demo to confirm the `https://esm.sh/domjuggler@0.1.0` path

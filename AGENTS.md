@@ -98,8 +98,9 @@ Supporting tooling:
   fail the gate; raising one is a deliberate, reviewed decision. Benchmarks
   stay advisory: wall-clock numbers never gate, deterministic complexity
   properties are locked by tests instead
-- Markdown link/anchor validation (`npm run check:links`, gated in `check`,
-  `scripts/check-doc-links.mjs`) and opt-in doc-snippet type-checking
+- local and canonical same-repository GitHub Markdown link/anchor validation
+  (`npm run check:links`, gated in `check`, `scripts/check-doc-links.mjs`)
+  and opt-in doc-snippet type-checking
   (`npm run check:snippets`, gated in `check`, `scripts/check-doc-snippets.mjs`;
   only fences opened as ```` ```ts verify ````/```` ```js verify ```` are
   checked and must be self-contained modules)
@@ -178,6 +179,54 @@ The core runtime follows these rules:
 Do not improvise a different reactive model without a deliberate decision and
 matching tests. `docs/technical-deep-dive.md` explains the rationale.
 
+## Agent Workflow and Change Discipline
+
+Before editing:
+
+- read this file plus the documentation and tests for the area being changed
+- inspect `git status --short` and preserve every unrelated or pre-existing
+  change
+- identify the public behavior, package boundary, and lifecycle implications
+  before choosing an implementation
+
+While editing:
+
+- keep the change scoped to the requested outcome
+- add a regression test for every practical bug fix; prefer behavior-level
+  assertions over implementation details
+- do not hand-edit generated output (`dist/`, `examples/dist/`, coverage
+  reports, or `examples/no-bundler/static-dropin/vendor/`); use the documented
+  build and sync scripts
+- update dependencies through npm so `package.json` and `package-lock.json`
+  stay synchronized; never hand-edit lockfile resolutions
+
+Before handoff, decide independently whether the change needs tests, public
+documentation, runnable examples, and a changelog entry. Report the checks that
+actually ran and any validation that remains.
+
+Committing, pushing, changing the package version, creating tags or GitHub
+releases, and publishing to npm are separate actions. Do not perform any of
+them unless the user explicitly requests that exact action. A request to
+prepare a release does not by itself authorize publishing it.
+
+### Changelog Policy
+
+`CHANGELOG.md` is maintained manually. Add a concise entry under
+`[Unreleased]` for user-visible additions, behavior changes, deprecations,
+removals, fixes, and security changes. Use the standard `Added`, `Changed`,
+`Deprecated`, `Removed`, `Fixed`, and `Security` headings, creating only
+the headings needed.
+
+Do not add changelog noise for tests, internal refactors, wording-only
+documentation, or development dependency/tooling updates unless they change
+the supported package, contributor workflow, or user-visible behavior. During
+ordinary development, edit only `[Unreleased]`; never rewrite a released
+section.
+
+Cutting a release requires an explicit request. Move the accumulated entries
+into `## [x.y.z] - YYYY-MM-DD`, leave a fresh `## [Unreleased]` above it, and
+keep the versions in `package.json` and `package-lock.json` synchronized.
+
 ## Docs and Examples Rules
 
 When a change affects observable behavior, the public API, scripts, or
@@ -193,7 +242,8 @@ sweep all of them:
 
 Grep for stale phrases across all `.md` files rather than fixing only the one you
 happened to open. Routine bug fixes, internal renames, and wording-only edits do
-not require a docs sweep.
+not require a docs sweep. A user-visible bug fix may still require a changelog
+entry under the separate policy above.
 
 When writing docs, examples, or explanations:
 
@@ -205,7 +255,7 @@ When writing docs, examples, or explanations:
 
 ## Testing Expectations
 
-If you change a relevant area, prefer running the matching checks:
+Run the matching checks while iterating:
 
 - `npm run test:unit` for focused core/public-surface changes
 - `npm run test:browser` for DOM or islands behavior
@@ -227,11 +277,16 @@ If you change a relevant area, prefer running the matching checks:
   published entry
 - `npm run lint` for repo-wide formatting/lint validation
 
-If a change affects package shape or exports, also consider:
+If a change affects package shape or exports, also run:
 
 - `npm run lint:package`
 - `npm run lint:types`
 - `npm run check:pack`
+
+Before calling a modified worktree merge-ready or release-ready, run
+`npm run check`. If the environment prevents the complete gate from running,
+report exactly which commands passed, which did not run, and why. Never weaken
+tests, package checks, sink rules, or size budgets merely to make the gate pass.
 
 ### Pre-commit hook
 

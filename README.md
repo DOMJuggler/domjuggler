@@ -154,7 +154,7 @@ npm run check         # full gate: builds + example smoke + lint + types + full 
 npm run check:examples # Chromium-smoke prepared Vite builds + the copied standalone demo
 npm run check:sinks   # ban HTML-string sinks (innerHTML & co) from source and teaching material (gates in check)
 npm run check:size    # gzipped size budgets per entry (gates in check)
-npm run check:links   # validate local Markdown links and heading anchors (gates in check)
+npm run check:links   # validate local and same-repo GitHub Markdown links/anchors (gates in check)
 npm run check:inline  # type-check the no-bundler examples' inline scripts (gates in check)
 npm run check:snippets # type-check docs snippets opted in with ```ts/js verify (gates in check)
 npm run examples:dev  # run the Vite examples/ apps with live reload
