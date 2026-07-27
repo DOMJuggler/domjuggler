@@ -60,10 +60,12 @@ export interface IslandRuntimeOptions<Props = unknown> {
   getStrategy?: (element: Element) => IslandActivationStrategy;
   /**
    * Reports background hydration failures from scheduled `start()` / `scan()`
-   * paths: rejected `resolve`, thrown or rejected `init`, throwing `getName` /
-   * `getProps` / `getStrategy` / `getMediaQuery`, and cleanup that throws
-   * while disposing a stale async init result. Receives the thrown value,
-   * host element, and resolved island name when it could be determined.
+   * paths: a missing or empty island name, rejected `resolve`, a resolved
+   * module without a supported `init`, thrown or rejected `init`, throwing
+   * `getName` / `getProps` / `getStrategy` / `getMediaQuery`, and cleanup
+   * that throws while disposing a stale async init result. Receives the
+   * thrown value, host element, and resolved island name when it could be
+   * determined.
    * Direct `hydrate(element)` calls are caller-owned and reject instead of
    * invoking this. Defaults to `console.error`. The handler itself must not
    * throw: depending on the failure it may run synchronously during

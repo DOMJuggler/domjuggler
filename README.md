@@ -22,7 +22,7 @@ npm install domjuggler
 
 ESM-only and ships minified. Use it with a bundler, straight from a CDN, or by
 copying a single file into a static site — see
-[Browser without a bundler](./docs/browser-without-bundler.md).
+[Browser without a bundler](https://github.com/domjuggler/domjuggler/blob/main/docs/browser-without-bundler.md).
 
 ```html
 <!-- No install, no bundler — load it from a CDN (after publish): -->
@@ -58,7 +58,7 @@ enhance(document.querySelector("main"), (root) => {
 
 `signal()` holds reactive state, `enhance()` attaches behavior to existing DOM
 inside a disposable scope, and `text()`/`on()` bind to it. The
-[Getting started](./docs/getting-started.md) guide covers the `mount`, islands,
+[Getting started](https://github.com/domjuggler/domjuggler/blob/main/docs/getting-started.md) guide covers the `mount`, islands,
 conditional/list, and shared-state patterns.
 
 ## What you get
@@ -83,24 +83,25 @@ Loading without a bundler? The browser cannot resolve the bare `"domjuggler"`
 specifier on its own. Use a CDN (`https://esm.sh/domjuggler@0.1.0`), copy the
 single-file build (`dist/standalone/domjuggler.js`) into your site, or set up an
 import map — all three are covered in
-[Browser without a bundler](./docs/browser-without-bundler.md).
+[Browser without a bundler](https://github.com/domjuggler/domjuggler/blob/main/docs/browser-without-bundler.md).
 
 ## Docs
 
-- [Docs home](./docs/README.md)
-- [Getting started](./docs/getting-started.md)
-- [Browser without a bundler](./docs/browser-without-bundler.md)
-- [DOM guide](./docs/dom.md)
-- [Core reactivity](./docs/core.md)
-- [Recipes](./docs/recipes.md)
-- [TypeScript](./docs/typescript.md)
-- [API reference](./docs/api.md)
-- [Architecture](./docs/architecture.md)
-- [Lifecycle and cleanup](./docs/lifecycle-and-cleanup.md)
-- [Islands](./docs/islands.md)
-- [Technical reading path](./docs/technical-tutorial.md)
-- [Technical deep dive](./docs/technical-deep-dive.md)
-- [Code tour](./docs/code-tour.md) — a hands-on, foundation-first curriculum for reading the source
+- [Docs home](https://github.com/domjuggler/domjuggler/blob/main/docs/README.md)
+- [Changelog](https://github.com/domjuggler/domjuggler/blob/main/CHANGELOG.md)
+- [Getting started](https://github.com/domjuggler/domjuggler/blob/main/docs/getting-started.md)
+- [Browser without a bundler](https://github.com/domjuggler/domjuggler/blob/main/docs/browser-without-bundler.md)
+- [DOM guide](https://github.com/domjuggler/domjuggler/blob/main/docs/dom.md)
+- [Core reactivity](https://github.com/domjuggler/domjuggler/blob/main/docs/core.md)
+- [Recipes](https://github.com/domjuggler/domjuggler/blob/main/docs/recipes.md)
+- [TypeScript](https://github.com/domjuggler/domjuggler/blob/main/docs/typescript.md)
+- [API reference](https://github.com/domjuggler/domjuggler/blob/main/docs/api.md)
+- [Architecture](https://github.com/domjuggler/domjuggler/blob/main/docs/architecture.md)
+- [Lifecycle and cleanup](https://github.com/domjuggler/domjuggler/blob/main/docs/lifecycle-and-cleanup.md)
+- [Islands](https://github.com/domjuggler/domjuggler/blob/main/docs/islands.md)
+- [Technical reading path](https://github.com/domjuggler/domjuggler/blob/main/docs/technical-tutorial.md)
+- [Technical deep dive](https://github.com/domjuggler/domjuggler/blob/main/docs/technical-deep-dive.md)
+- [Code tour](https://github.com/domjuggler/domjuggler/blob/main/docs/code-tour.md) — a hands-on, foundation-first curriculum for reading the source
 
 ## Running the examples
 
@@ -127,9 +128,9 @@ ES modules.
 domjuggler builds with `tsdown`, lints and formats with `biome`, type-checks with
 strict `typescript`, and tests with `vitest` (unit) plus Vitest Browser Mode on
 Playwright (Chromium, Firefox, WebKit). `publint` and `attw` validate the
-published package. See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup,
-[AGENTS.md](./AGENTS.md) for contributor conventions and package boundaries,
-and [SECURITY.md](./SECURITY.md) for the security policy.
+published package. See [CONTRIBUTING.md](https://github.com/domjuggler/domjuggler/blob/main/CONTRIBUTING.md) for setup,
+[AGENTS.md](https://github.com/domjuggler/domjuggler/blob/main/AGENTS.md) for contributor conventions and package boundaries,
+and [SECURITY.md](https://github.com/domjuggler/domjuggler/blob/main/SECURITY.md) for the security policy.
 
 Development requires Node `>=24.11`. First-time setup installs the Playwright
 browsers once (no `sudo`):
@@ -188,7 +189,7 @@ and tests on all three browser engines — install them first with
 
 - The package is ESM-only by design and ships minified. Consumers use it with a
   bundler, from a CDN, or by copying one self-contained file — see
-  [Browser without a bundler](./docs/browser-without-bundler.md).
+  [Browser without a bundler](https://github.com/domjuggler/domjuggler/blob/main/docs/browser-without-bundler.md).
 - Generator-specific and framework-specific helpers are intentionally out of
   scope; the runtime stays host-agnostic.
 

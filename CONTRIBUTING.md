@@ -75,16 +75,22 @@ Three documentation gates run inside `npm run check`:
 ## Releasing
 
 `prepublishOnly` runs the full gate, so every publish is built fresh and
-verified. Beyond that, these release-process items are still open decisions or
-post-publish steps:
+verified. Releases use a standard, manually maintained [CHANGELOG.md](./CHANGELOG.md):
+keep upcoming user-visible changes under `[Unreleased]`, then replace that
+heading with the version and release date before publishing.
 
-- decide the CHANGELOG or Changesets workflow before the first release cadence
-  settles;
-- decide whether publishing uses npm `--provenance`;
-- decide whether to enable a dependency-update bot;
-- after `0.1.0` is published: run `npm run examples:static` and open the
-  `cdn-esm-sh` demo to confirm the `https://esm.sh/domjuggler@0.1.0` path
-  resolves and the counter reacts (it cannot work pre-publish).
+Publishing does not use npm `--provenance` for now. The release owner should:
+
+1. set and verify the intended version in `package.json`;
+2. finalize the matching changelog section and date;
+3. run `npm run check` (also enforced by `prepublishOnly`);
+4. publish normally with `npm publish`;
+5. create the matching Git tag and GitHub release from the changelog notes.
+
+After `0.1.0` is published, run `npm run examples:static` and open the
+`cdn-esm-sh` demo to confirm the `https://esm.sh/domjuggler@0.1.0` path
+resolves and the counter reacts (it cannot work pre-publish). A dependency-update
+bot remains an optional follow-up, not a release blocker.
 
 ## Pre-commit Hook
 

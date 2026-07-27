@@ -6,7 +6,6 @@ import { collectIslands } from './scan.js';
 import { isActivationStrategy, scheduleHydration } from './strategies.js';
 import type {
   IslandInit,
-  IslandModuleLike,
   IslandRuntime,
   IslandRuntimeOptions,
 } from './types.js';
@@ -15,26 +14,35 @@ import type {
 // Supports: { init }, { default: init }, and { default: { init } }.
 // Returns null if no valid init function is found.
 function normalizeIslandInit<Props>(
-  moduleValue: IslandModuleLike<Props>,
+  moduleValue: unknown,
 ): IslandInit<Props> | null {
-  if ('init' in moduleValue && typeof moduleValue.init === 'function') {
-    return moduleValue.init;
+  if (
+    !moduleValue ||
+    (typeof moduleValue !== 'object' && typeof moduleValue !== 'function')
+  ) {
+    return null;
   }
 
-  if ('default' in moduleValue) {
-    const defaultValue = moduleValue.default;
+  const moduleRecord = moduleValue as {
+    default?: unknown;
+    init?: unknown;
+  };
 
-    if (typeof defaultValue === 'function') {
-      return defaultValue;
-    }
+  if (typeof moduleRecord.init === 'function') {
+    return moduleRecord.init as IslandInit<Props>;
+  }
 
-    if (
-      defaultValue &&
-      typeof defaultValue === 'object' &&
-      'init' in defaultValue &&
-      typeof defaultValue.init === 'function'
-    ) {
-      return defaultValue.init;
+  const defaultValue = moduleRecord.default;
+
+  if (typeof defaultValue === 'function') {
+    return defaultValue as IslandInit<Props>;
+  }
+
+  if (defaultValue && typeof defaultValue === 'object') {
+    const defaultRecord = defaultValue as { init?: unknown };
+
+    if (typeof defaultRecord.init === 'function') {
+      return defaultRecord.init as IslandInit<Props>;
     }
   }
 
@@ -154,7 +162,7 @@ export function createIslandRuntime<Props = unknown>(
     let name: string | null = null;
 
     try {
-      name = getName(element);
+      name = getName(element) || null;
     } catch {
       name = null;
     }
@@ -223,7 +231,7 @@ export function createIslandRuntime<Props = unknown>(
       const name = getName(element);
 
       if (!name) {
-        return;
+        throw new Error('Island element is missing a non-empty name.');
       }
 
       const moduleValue = await options.resolve(name, element);
@@ -235,7 +243,9 @@ export function createIslandRuntime<Props = unknown>(
       const init = normalizeIslandInit(moduleValue);
 
       if (!init) {
-        return;
+        throw new TypeError(
+          `Island module ${JSON.stringify(name)} does not export a supported init function.`,
+        );
       }
 
       const maybeCleanup = await init(element, getProps(element));

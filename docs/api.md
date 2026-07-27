@@ -273,6 +273,8 @@ Behavior:
 - unrelated inline styles are preserved
 - missing controlled properties are cleared on later updates
 - custom properties and kebab-case names use `setProperty`
+- numeric values are stringified as-is; units are not inferred, so length
+  properties need strings such as `"14px"`
 - camelCase names are assigned directly
 - string declarations keep their `!important` priority when reapplied
 - `null` and `undefined` clear a property
@@ -395,6 +397,9 @@ Behavior:
   settle; a never-settling init therefore delays the replacement
 - a missing `data-client` defaults to `load`; an empty or unrecognized value is
   reported through `onError` and leaves the island inactive (fail closed)
+- a missing or empty island name is a hydration failure; scheduled paths report
+  it through `onError`, while direct `hydrate(element)` calls reject
+- a resolved module without a supported `init` export fails in the same way
 
 ### Runtime Options
 
@@ -405,9 +410,10 @@ Behavior:
 - `getStrategy(element)`
 - `getMediaQuery(element)`
 - `onError(error, element, name)` — reports scheduled background hydration
-  failures; defaults to `console.error`. Direct `hydrate()` failures reject to
-  the caller instead. The handler must not throw — depending on the failure it
-  may run synchronously during scheduling or from a promise continuation, and an
+  failures, including missing names and unsupported resolved module shapes;
+  defaults to `console.error`. Direct `hydrate()` failures reject to the
+  caller instead. The handler must not throw — depending on the failure it may
+  run synchronously during scheduling or from a promise continuation, and an
   exception from it is not caught.
 
 ### Island Module Shapes
@@ -425,6 +431,9 @@ export default function init(element, props) {}
 ```js
 export default { init(element, props) {} };
 ```
+
+Any other resolved value is an unsupported module shape and causes hydration to
+fail visibly rather than leaving the island silently inactive.
 
 ### Islands Types
 

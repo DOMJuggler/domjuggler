@@ -104,6 +104,69 @@ afterEach(() => {
 });
 
 describe('islands onError (scheduled paths)', () => {
+  test('reports a missing island name without calling resolve', async () => {
+    setBody('<div data-island></div>');
+
+    const errors: Array<{ error: unknown; name: string | null }> = [];
+    let resolveCalls = 0;
+
+    const runtime = createIslandRuntime({
+      onError: (error, _element, name) => {
+        errors.push({ error, name });
+      },
+      resolve: async () => {
+        resolveCalls += 1;
+
+        return {
+          init() {
+            return undefined;
+          },
+        };
+      },
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => errors.length > 0);
+
+    const [first] = errors;
+
+    if (!first) {
+      throw new Error('Expected a reported error.');
+    }
+
+    expect((first.error as Error).message).toBe(
+      'Island element is missing a non-empty name.',
+    );
+    expect(first.name).toBeNull();
+    expect(resolveCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
+  test('reports a resolved module without a supported init function', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const errors: unknown[] = [];
+
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({}) as never,
+    });
+
+    runtime.start(document);
+
+    await waitFor(() => errors.length > 0);
+
+    expect(firstError(errors).message).toBe(
+      'Island module "demo" does not export a supported init function.',
+    );
+
+    runtime.destroy();
+  });
+
   test('routes a rejected resolve to onError with element and name', async () => {
     setBody('<div data-island="demo"></div>');
 
@@ -268,6 +331,45 @@ describe('islands onError (scheduled paths)', () => {
     runtime.destroy();
   });
 
+  test('direct hydrate rejects for a missing name without invoking onError or resolve', async () => {
+    setBody('<div data-island></div>');
+
+    const element = document.querySelector('[data-island]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let onErrorCalls = 0;
+    let resolveCalls = 0;
+
+    const runtime = createIslandRuntime({
+      onError: () => {
+        onErrorCalls += 1;
+      },
+      resolve: async () => {
+        resolveCalls += 1;
+
+        return {
+          init() {
+            return undefined;
+          },
+        };
+      },
+    });
+
+    await expect(runtime.hydrate(element)).rejects.toThrow(
+      'Island element is missing a non-empty name.',
+    );
+
+    await settle();
+
+    expect(onErrorCalls).toBe(0);
+    expect(resolveCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
   test('direct hydrate rejects to the caller without invoking onError', async () => {
     setBody('<div data-island="demo"></div>');
 
@@ -291,6 +393,35 @@ describe('islands onError (scheduled paths)', () => {
     await expect(runtime.hydrate(element)).rejects.toThrow('resolve failed');
 
     // Give any stray asynchronous reporting a chance to fire.
+    await settle();
+
+    expect(onErrorCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
+  test('direct hydrate rejects for a module without init and does not invoke onError', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let onErrorCalls = 0;
+
+    const runtime = createIslandRuntime({
+      onError: () => {
+        onErrorCalls += 1;
+      },
+      resolve: async () => ({}) as never,
+    });
+
+    await expect(runtime.hydrate(element)).rejects.toThrow(
+      'Island module "demo" does not export a supported init function.',
+    );
+
     await settle();
 
     expect(onErrorCalls).toBe(0);

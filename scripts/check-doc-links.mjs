@@ -1,9 +1,9 @@
-// Validates local Markdown links and heading anchors across the repository's
-// documentation: every relative link target must exist, and every fragment
-// must match a heading anchor (GitHub slug rules) in the target file. Inline
-// links, angle-bracket destinations, reference definitions, and full or
-// collapsed reference uses are all covered; external URLs (http/https/mailto)
-// are not fetched.
+// Validates repository Markdown links and heading anchors: every relative link
+// and every canonical GitHub blob/tree link back to this repository must resolve
+// locally, and every Markdown fragment must match a heading anchor (GitHub slug
+// rules). Inline links, angle-bracket destinations, reference definitions, and
+// full or collapsed reference uses are all covered; unrelated external URLs are
+// not fetched.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -13,6 +13,10 @@ const scriptDir = resolve(fileURLToPath(import.meta.url), '..');
 const rootDir = resolve(scriptDir, '..');
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.github']);
+const REPOSITORY_ORIGIN = 'https://github.com';
+const REPOSITORY_BLOB_PATH = /^\/domjuggler\/domjuggler\/blob\/main\/(.+)$/;
+const REPOSITORY_TREE_PATH =
+  /^\/domjuggler\/domjuggler\/tree\/main(?:\/(.*))?$/;
 
 /** @param {string} dir @returns {string[]} */
 function collectMarkdown(dir) {
@@ -113,26 +117,102 @@ function anchorsOf(file) {
   return anchors;
 }
 
+// Maps a canonical GitHub view of this repository back to its local target so
+// links that work on npmjs.com are checked without network access.
+/**
+ * @param {string} target
+ * @returns {{ fragment: string | undefined; pathPart: string } | null}
+ */
+function repositoryTarget(target) {
+  if (!target.startsWith(REPOSITORY_ORIGIN)) {
+    return null;
+  }
+
+  let url;
+
+  try {
+    url = new URL(target);
+  } catch {
+    return null;
+  }
+
+  if (url.origin !== REPOSITORY_ORIGIN) {
+    return null;
+  }
+
+  const blobMatch = url.pathname.match(REPOSITORY_BLOB_PATH);
+  const treeMatch = url.pathname.match(REPOSITORY_TREE_PATH);
+
+  if (!blobMatch && !treeMatch) {
+    return null;
+  }
+
+  return {
+    fragment:
+      url.hash === '' ? undefined : decodeURIComponent(url.hash.slice(1)),
+    pathPart: decodeURIComponent(blobMatch?.[1] ?? treeMatch?.[1] ?? ''),
+  };
+}
+
 // Validates one link destination (shared by inline links and reference
 // definitions). Angle-bracket destinations are unwrapped, which is also the
 // CommonMark form for paths containing spaces.
 /** @param {string} file @param {string} rawTarget */
 function checkTarget(file, rawTarget) {
+  try {
+    checkDecodedTarget(file, rawTarget);
+  } catch (error) {
+    if (error instanceof URIError) {
+      problems.push(
+        `${file}: malformed URI encoding in link target ${rawTarget}`,
+      );
+      return;
+    }
+
+    throw error;
+  }
+}
+
+// Kept separate so every URI component decode is covered by one tidy,
+// aggregating error boundary rather than terminating the checker early.
+/** @param {string} file @param {string} rawTarget */
+function checkDecodedTarget(file, rawTarget) {
   let target = rawTarget;
 
   if (target.startsWith('<') && target.endsWith('>')) {
     target = target.slice(1, -1);
   }
 
-  if (target === '' || /^(https?:|mailto:|data:)/.test(target)) {
+  const repositoryLink = repositoryTarget(target);
+
+  if (
+    target === '' ||
+    (!repositoryLink && /^(https?:|mailto:|data:)/.test(target))
+  ) {
     return;
   }
 
-  const [pathPart = '', fragment] = target.split('#');
-  const targetFile =
-    pathPart === ''
+  const [relativePath = '', relativeFragment] = target.split('#');
+  const pathPart = repositoryLink?.pathPart ?? relativePath;
+  const fragment =
+    repositoryLink?.fragment ??
+    (relativeFragment === undefined
+      ? undefined
+      : decodeURIComponent(relativeFragment));
+  const targetFile = repositoryLink
+    ? resolve(rootDir, pathPart)
+    : pathPart === ''
       ? file
       : resolve(dirname(file), decodeURIComponent(pathPart));
+
+  if (
+    repositoryLink &&
+    targetFile !== rootDir &&
+    !targetFile.startsWith(`${rootDir}${sep}`)
+  ) {
+    problems.push(`${file}: repository link escapes the project ${rawTarget}`);
+    return;
+  }
 
   if (!existsSync(targetFile)) {
     problems.push(`${file}: broken link target ${rawTarget}`);
@@ -198,4 +278,6 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-console.log(`  ✓ all local links and anchors resolve (${files.length} files)`);
+console.log(
+  `  ✓ all local and repository links and anchors resolve (${files.length} files)`,
+);

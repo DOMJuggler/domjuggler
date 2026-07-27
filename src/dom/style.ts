@@ -4,7 +4,7 @@ import { bindValue } from './bind.js';
 /**
  * Accepted shapes for inline styles:
  * - `"color: red; font-size: 14px"` — a raw CSS string
- * - `{ color: 'red', fontSize: 14 }` — an object of CSS properties
+ * - `{ color: 'red', fontSize: '14px' }` — an object of CSS properties
  *   (CSS custom properties like `"--brand"` are also supported)
  */
 export type StyleValue =
@@ -18,6 +18,8 @@ export type StyleValue =
  * - Object values are applied property-by-property. CSS custom properties
  *   and kebab-case names use `setProperty()`; camelCase properties are
  *   assigned directly to the `CSSStyleDeclaration`.
+ * - Numeric values are stringified as-is; units are not inferred. Use strings
+ *   such as `'14px'` for length-valued properties.
  * Null/undefined property values are cleared (set to empty string). Accepts
  * both static values (one-shot write) and reactive accessors (kept in sync).
  *

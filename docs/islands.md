@@ -132,6 +132,10 @@ export default {
 };
 ```
 
+A resolved value without one of these `init` shapes is a hydration failure.
+Scheduled hydration reports it through `onError`; a direct `hydrate(element)`
+call rejects to its caller.
+
 ## Activation Strategies
 
 Supported values:
@@ -258,7 +262,9 @@ from a promise continuation, and an exception from it is not caught.
 
 It is invoked for every scheduled background failure:
 
+- a missing or empty island name
 - a rejected `resolve()`
+- a resolved module without a supported `init` export
 - a thrown or rejected `init()`
 - a throwing `getName`, `getProps`, `getStrategy`, or `getMediaQuery`
 - a cleanup that throws while disposing a stale async init result
@@ -353,10 +359,11 @@ const runtime = createIslandRuntime({
 });
 ```
 
-`resolve` must throw for unknown names rather than return `undefined` — its
-return type is a promise of a module shape, and the runtime reads `init` from
-the resolved value. With a bundler, `import.meta.glob("/islands/*.js")`
-generates the same allowlist automatically.
+`resolve` must throw for unknown names rather than return `undefined`.
+Returning `undefined` or any value without a supported `init` export is a
+hydration failure: scheduled paths report it through `onError`, while direct
+`hydrate(element)` calls reject. With a bundler,
+`import.meta.glob("/islands/*.js")` generates the same allowlist automatically.
 
 Two related rules:
 

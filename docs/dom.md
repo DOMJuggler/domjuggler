@@ -275,6 +275,9 @@ Notes:
 - custom properties and kebab-case names use `setProperty`
 - camelCase names are assigned directly
 - `null` and `undefined` clear a controlled property
+- numeric values are stringified as-is; units are not inferred, so use a string
+  such as `"14px"` for a length property (unitless properties such as
+  `opacity` may use numbers)
 - numeric `0` is set as `"0"`, not cleared
 - string values keep each declaration's priority: `color: red !important`
   stays important when reapplied (the object form has no priority syntax)
