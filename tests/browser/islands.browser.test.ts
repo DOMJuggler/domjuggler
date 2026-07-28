@@ -430,6 +430,127 @@ describe('islands onError (scheduled paths)', () => {
   });
 });
 
+describe('islands defaults and discovery', () => {
+  test('default props parsing accepts JSON and falls back for missing or invalid data', async () => {
+    setBody(
+      `<div id="valid" data-island="valid" data-props='{"count":2,"label":"ready"}'></div>` +
+        '<div id="invalid" data-island="invalid" data-props="not-json"></div>' +
+        '<div id="missing" data-island="missing"></div>',
+    );
+
+    const received = new Map<string, unknown>();
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init(element, props) {
+          received.set(element.id, props);
+        },
+      }),
+    });
+
+    const elements = [...document.querySelectorAll('[data-island]')];
+    await Promise.all(elements.map((element) => runtime.hydrate(element)));
+
+    expect(received.get('valid')).toEqual({ count: 2, label: 'ready' });
+    expect(received.get('invalid')).toEqual({});
+    expect(received.get('missing')).toEqual({});
+
+    runtime.destroy();
+  });
+
+  test('accepts default function and default object island modules', async () => {
+    setBody(
+      '<div data-island="default-function"></div>' +
+        '<div data-island="default-object"></div>',
+    );
+
+    const initialized: string[] = [];
+    const runtime = createIslandRuntime({
+      resolve: async (name) => {
+        if (name === 'default-function') {
+          return {
+            default: (element: Element) => {
+              initialized.push(element.getAttribute('data-island') ?? '');
+            },
+          };
+        }
+
+        return {
+          default: {
+            init(element: Element) {
+              initialized.push(element.getAttribute('data-island') ?? '');
+            },
+          },
+        };
+      },
+    });
+
+    const elements = [...document.querySelectorAll('[data-island]')];
+    await Promise.all(elements.map((element) => runtime.hydrate(element)));
+
+    expect(initialized.sort()).toEqual(['default-function', 'default-object']);
+
+    runtime.destroy();
+  });
+
+  test('scan includes a matching element passed as the root', async () => {
+    const root = document.createElement('section');
+    root.setAttribute('data-island', 'root');
+    document.body.append(root);
+
+    let initializedWith: Element | null = null;
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init(element) {
+          initializedWith = element;
+        },
+      }),
+    });
+
+    const cleanup = runtime.scan(root);
+    await waitFor(() => initializedWith !== null);
+
+    expect(initializedWith).toBe(root);
+
+    cleanup();
+    runtime.destroy();
+  });
+
+  test('scan includes a matching root element from another window realm', async () => {
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+
+    const foreignDocument = frame.contentDocument;
+
+    if (!foreignDocument?.body) {
+      throw new Error('Expected the iframe document to be available.');
+    }
+
+    const root = foreignDocument.createElement('section');
+    root.setAttribute('data-island', 'foreign-root');
+    foreignDocument.body.append(root);
+
+    // This is the condition that made `instanceof Element` realm-sensitive.
+    expect(root instanceof Element).toBe(false);
+
+    let initializedWith: Element | null = null;
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init(element) {
+          initializedWith = element;
+        },
+      }),
+    });
+
+    const cleanup = runtime.scan(root);
+    await waitFor(() => initializedWith !== null);
+
+    expect(initializedWith).toBe(root);
+
+    cleanup();
+    runtime.destroy();
+  });
+});
+
 describe('islands activation strategies', () => {
   test('visible: hydrates only once the element is scrolled into view', async () => {
     setBody(

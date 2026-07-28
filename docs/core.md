@@ -3,7 +3,7 @@
 The `core` entry point is DOM-agnostic. It provides the reactive graph and
 cleanup ownership model used by the DOM and islands layers.
 
-```js
+```js verify
 import {
   batch,
   effect,

@@ -583,8 +583,9 @@ leaking even if a cleanup throws?** And how does the same primitive express both
 **Trace (the enhancement call flow, end to end — this stitches four phases
 together):** `enhance(el, setup)` → `root()` creates an owner (P1) → `setup` runs
 under that owner → `on()`/`text()` register cleanups/effects on it (P4) →
-returned cleanup → `runAll([cleanup, dispose])` → `disposeOwner` cascades (P1) →
-each binding's effect leaves the graph (P2).
+setup cleanup is owner-registered through an exactly-once wrapper → explicit
+cleanup runs `runAll([cleanupOnce, dispose])` or enclosing disposal cascades
+through `disposeOwner` (P1) → each binding's effect leaves the graph (P2).
 
 **Verify:** [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts)
 for the happy path; the `binding lifecycle leaks` / `mount replacement leaks`
@@ -765,8 +766,8 @@ allowlisted. This is the one place island markup can reach a dangerous sink, and
 it ties directly into Phase 8.
 
 **Verify:** [tests/browser/islands.browser.test.ts](../tests/browser/islands.browser.test.ts)
-(1,042 lines — `onError`, all four strategies, retry/disposal robustness) and
-[tests/unit/islands-token-leak.test.ts](../tests/unit/islands-token-leak.test.ts)
+(covers `onError`, all four strategies, module and prop defaults, cross-realm
+discovery, and retry/disposal robustness) and [tests/unit/islands-token-leak.test.ts](../tests/unit/islands-token-leak.test.ts)
 (proves the token reclamation in that `finally` actually prevents retention).
 
 ---

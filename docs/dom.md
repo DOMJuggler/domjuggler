@@ -4,7 +4,7 @@ The `dom` entry point contains helpers for attaching behavior to real DOM
 nodes. It is enhancement-first: existing HTML stays in place unless you choose
 `mount()`.
 
-```js
+```js verify
 import {
   attr,
   classList,
@@ -64,10 +64,13 @@ Behavior:
 - accepts synchronous setup callbacks that return nothing or a cleanup function
 - rejects Promise-returning setup callbacks and disposes work created before the
   promise was returned
-- returns a cleanup function
+- the setup-returned cleanup belongs to the created scope, including when a
+  nested scope is disposed through an enclosing owner
+- returns an idempotent cleanup that runs setup cleanup before owner disposal
 
 Inside setup, `text`, `attr`, `prop`, `classList`, `style`, `on`, `effect`, and
-`onCleanup` are owned by the enhancement scope.
+`onCleanup` are owned by the enhancement scope. An `enhance()` or `mount()`
+created synchronously inside setup is owned as a child scope too.
 
 ## `mount(root, setup)`
 

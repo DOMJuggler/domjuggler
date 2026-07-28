@@ -25,7 +25,7 @@ export interface Owner {
   readonly children: (Owner | undefined)[];
   readonly cleanups: Cleanup[];
   readonly finalizers: Cleanup[];
-  readonly parent: Owner | null;
+  parent: Owner | null;
   childTombstones: number;
   disposed: boolean;
   // This owner's slot in parent.children, kept current by push and
@@ -128,11 +128,15 @@ function detachOwner(owner: Owner): void {
   const parent = owner.parent;
   const index = owner.parentIndex;
 
+  // A retained disposer may retain this owner after disposal. Sever the
+  // back-reference as part of detachment so it cannot pin the former ancestor
+  // tree in memory.
+  owner.parent = null;
+  owner.parentIndex = -1;
+
   if (!parent || index < 0) {
     return;
   }
-
-  owner.parentIndex = -1;
 
   if (parent.children[index] === owner) {
     parent.children[index] = undefined;

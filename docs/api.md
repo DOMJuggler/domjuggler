@@ -156,9 +156,11 @@ Behavior:
 - setup may return nothing or a cleanup function
 - setup must be synchronous; Promise-returning callbacks are rejected
 - returns an idempotent cleanup
-- owned bindings, effects, listeners, and cleanup registrations are disposed
-  when cleanup is called
-- setup cleanup runs before owner disposal
+- owned bindings, effects, listeners, nested scopes, and cleanup registrations
+  are disposed when cleanup is called or an enclosing owner disposes the scope
+- setup-returned cleanup is scope-owned and runs at most once across explicit
+  and enclosing-owner disposal
+- calling the returned cleanup runs setup cleanup before owner disposal
 - owner disposal still runs if setup cleanup throws
 
 ### `mount(root, setup)`

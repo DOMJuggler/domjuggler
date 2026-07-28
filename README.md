@@ -43,16 +43,29 @@ The server-rendered HTML stays in place; the script binds reactivity to it.
 <script type="module" src="/app.js"></script>
 ```
 
-```js
+```js verify
 // app.js
 import { signal } from "domjuggler/core";
 import { enhance, on, text } from "domjuggler/dom";
 
+const main = document.querySelector("main");
+
+if (!main) {
+  throw new Error("Expected the counter root.");
+}
+
 const [count, setCount] = signal(0);
 
-enhance(document.querySelector("main"), (root) => {
-  text(root.querySelector("#count"), count);
-  on(root.querySelector("#inc"), "click", () => setCount((n) => n + 1));
+enhance(main, (root) => {
+  const label = root.querySelector("#count");
+  const button = root.querySelector("#inc");
+
+  if (!label || !button) {
+    return;
+  }
+
+  text(label, count);
+  on(button, "click", () => setCount((n) => n + 1));
 });
 ```
 

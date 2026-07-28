@@ -7,11 +7,12 @@ import { defineConfig } from 'vitest/config';
 declare const process: { env: Record<string, string | undefined> };
 
 // Which browsers the browser-test project runs is selected via
-// DOMJUGGLER_BROWSERS (comma-separated). `npm test` sets all three
-// (chromium,firefox,webkit); everything else defaults to chromium, so `check`
-// and the focused `test:browser` stay green on any machine. The full matrix
-// needs the matching Playwright browsers and their system deps
-// (`npm run test:browser:install`, then `sudo npx playwright install-deps`).
+// DOMJUGGLER_BROWSERS (comma-separated). `npm test`, and therefore
+// `npm run check`, sets all three (chromium, firefox, webkit). Other direct
+// Vitest commands default to Chromium, so focused `test:browser` and coverage
+// runs only require that engine. The full matrix needs the matching Playwright
+// browsers and their system deps (`npm run test:browser:install`, then
+// `sudo npx playwright install-deps`).
 type BrowserName = 'chromium' | 'firefox' | 'webkit';
 const VALID_BROWSERS: readonly BrowserName[] = [
   'chromium',

@@ -6,6 +6,27 @@ import {
   disposeOwner,
 } from '../../src/internal/owner.js';
 
+const gc = (globalThis as { gc?: () => void }).gc;
+
+async function isCollected(ref: WeakRef<object>): Promise<boolean> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
+    gc?.();
+
+    if (ref.deref() === undefined) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function disposerFor(owner: ReturnType<typeof createOwner>): () => void {
+  return () => disposeOwner(owner);
+}
+
 // Structural regressions for O(1) sibling detachment (RUNTIME-05). These
 // assert data-structure invariants, never wall-clock time: timing evidence
 // lives in bench/, which does not gate.
@@ -28,6 +49,7 @@ describe('owner detachment', () => {
     expect(parent.children[500]).toBeUndefined();
     expect(parent.children[499]).toBe(siblings[499]);
     expect(parent.children[501]).toBe(siblings[501]);
+    expect(target.parent).toBeNull();
   });
 
   test('individually disposing every child keeps the array linearly bounded', () => {
@@ -118,4 +140,34 @@ describe('owner detachment', () => {
     disposeOwner(orphan);
     expect(cleaned).toBe(1);
   });
+
+  test.skipIf(typeof gc !== 'function')(
+    'a retained disposed-child handle does not pin its former ancestor',
+    async () => {
+      let disposeChild!: () => void;
+
+      const ancestorToken = await (async () => {
+        const parent = createOwner(null);
+        const child = createOwner(parent);
+        const token = { marker: true };
+
+        // Make the token reachable through the parent owner. Once the child is
+        // disposed, the retained handle below must not preserve this path.
+        addOwnerCleanup(parent, () => {
+          Reflect.has(token, 'marker');
+        });
+
+        disposeChild = disposerFor(child);
+        disposeChild();
+
+        return new WeakRef(token);
+      })();
+
+      expect(await isCollected(ancestorToken)).toBe(true);
+
+      // Keep the child disposer live through the assertion. If it retained the
+      // child's former parent, the token above would still be strongly held.
+      expect(typeof disposeChild).toBe('function');
+    },
+  );
 });

@@ -66,7 +66,7 @@ behavior.
 </main>
 ```
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { enhance, on, text } from "domjuggler/dom";
 

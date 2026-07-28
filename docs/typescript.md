@@ -15,7 +15,7 @@ entry point (`domjuggler`, `domjuggler/core`, `domjuggler/dom`,
 entry's declarations) has a matching `.d.ts` wired through the package's
 `exports` map, so imports resolve their types automatically:
 
-```ts
+```ts verify
 import { signal, enhance, on, text } from "domjuggler";
 import type { Accessor, Setter, IslandInit } from "domjuggler";
 ```

@@ -9,7 +9,7 @@ For island disposal and general lifecycle guidance, see
 
 ## Public Surface
 
-```js
+```js verify
 import { createIslandRuntime } from "domjuggler/islands";
 ```
 

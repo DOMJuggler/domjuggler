@@ -277,7 +277,9 @@ It:
 - creates a reactive root scope using `root()`
 - runs a synchronous setup function against an existing DOM subtree and rejects
   PromiseLike results
-- returns a combined cleanup that first runs the setup cleanup, then disposes the root scope
+- registers an exactly-once setup cleanup with that scope, so enclosing-owner
+  disposal cannot bypass it
+- returns a combined cleanup that first runs setup cleanup, then disposes the root scope
 
 This is the key progressive-enhancement primitive.
 
@@ -478,7 +480,9 @@ Here is a useful way to read the codebase from top to bottom.
 3. `root()` uses [src/internal/owner.ts](../src/internal/owner.ts) to create an owner boundary.
 4. The `setup()` callback attaches listeners or writes DOM.
 5. Any `onCleanup()` calls made inside the scope register teardown work.
-6. Calling the returned cleanup first runs the setup cleanup, then disposes the root owner and its cleanups.
+6. Setup-returned cleanup is registered with the root through an exactly-once
+   wrapper. The explicit handle runs it before root disposal; enclosing-owner
+   disposal reaches the same wrapper through the owner tree.
 
 This path is test-covered.
 

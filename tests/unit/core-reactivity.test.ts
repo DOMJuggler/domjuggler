@@ -74,6 +74,28 @@ describe('core reactivity', () => {
     expect(values).toEqual([0, 2]);
   });
 
+  test('nested batches defer flushing until the outermost batch exits', () => {
+    const [count, setCount] = signal(0);
+    const values: number[] = [];
+
+    effect(() => {
+      values.push(count());
+    });
+
+    batch(() => {
+      setCount(1);
+
+      batch(() => {
+        setCount(2);
+      });
+
+      expect(values).toEqual([0]);
+      setCount(3);
+    });
+
+    expect(values).toEqual([0, 3]);
+  });
+
   test('memos are lazy, cached, and recompute on demand', () => {
     const [count, setCount] = signal(1);
     let runs = 0;
@@ -158,6 +180,49 @@ describe('core reactivity', () => {
 
     expect(guarded()).toBe(3);
     expect(runs).toBe(4);
+  });
+
+  test('a disposed memo keeps serving its last cached value', () => {
+    const [count, setCount] = signal(1);
+    let disposeRoot!: () => void;
+    let readMemo!: () => number;
+    let runs = 0;
+
+    root((dispose) => {
+      disposeRoot = dispose;
+      readMemo = memo(() => {
+        runs += 1;
+        return count() * 2;
+      });
+    });
+
+    expect(readMemo()).toBe(2);
+    disposeRoot();
+    setCount(2);
+
+    expect(readMemo()).toBe(2);
+    expect(runs).toBe(1);
+  });
+
+  test('reading a disposed memo without a cached value throws', () => {
+    let disposeRoot!: () => void;
+    let readMemo!: () => number;
+    let runs = 0;
+
+    root((dispose) => {
+      disposeRoot = dispose;
+      readMemo = memo(() => {
+        runs += 1;
+        return 1;
+      });
+    });
+
+    disposeRoot();
+
+    expect(() => {
+      readMemo();
+    }).toThrow('Cannot read a disposed memo.');
+    expect(runs).toBe(0);
   });
 
   test('onCleanup outside any owner is a silent no-op by contract', () => {
@@ -251,6 +316,25 @@ describe('core reactivity', () => {
       onCleanup(() => {
         calls.push(`cleanup ${value}`);
       });
+    });
+
+    setCount(1);
+    dispose();
+
+    expect(calls).toEqual(['run 0', 'cleanup 0', 'run 1', 'cleanup 1']);
+  });
+
+  test('effect-returned cleanups run before reruns and on disposal', () => {
+    const [count, setCount] = signal(0);
+    const calls: string[] = [];
+
+    const dispose = effect(() => {
+      const value = count();
+      calls.push(`run ${value}`);
+
+      return () => {
+        calls.push(`cleanup ${value}`);
+      };
     });
 
     setCount(1);

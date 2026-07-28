@@ -1,6 +1,7 @@
 import { root as createRoot } from '../core/root.js';
 import type { Cleanup } from '../core/types.js';
 import { runAll } from '../internal/error-sink.js';
+import { addCleanupToCurrentOwner } from '../internal/owner.js';
 import { assertSynchronousResult, noop } from '../internal/utils.js';
 
 /**
@@ -25,8 +26,11 @@ type SynchronousDomSetup<T extends ParentNode, Result> = ((root: T) => Result) &
  * receives the DOM node; register teardown with `onCleanup()` (bindings like
  * `text`/`attr`/`on` do this automatically). Calling the returned cleanup
  * disposes the reactive root, releasing all effects and cleanups registered
- * inside it. Setup is synchronous: Promise-returning callbacks are rejected
- * because owner context cannot cross an `await`.
+ * inside it. A cleanup returned directly by setup belongs to the same root, so
+ * it also runs if an enclosing owner disposes a nested `enhance()` or
+ * `mount()` scope; every disposal path invokes it at most once. Setup is
+ * synchronous: Promise-returning callbacks are rejected because owner context
+ * cannot cross an `await`.
  *
  * @param root - The existing element (or other parent node) to enhance.
  * @param setup - Runs once with `root`.
@@ -51,7 +55,25 @@ export function enhance<T extends ParentNode, Result>(
     assertSynchronousResult(maybeCleanup, 'enhance()/mount() setup');
     const cleanup: Cleanup =
       typeof maybeCleanup === 'function' ? (maybeCleanup as Cleanup) : noop;
+    let cleaned = false;
     let disposed = false;
+
+    // The setup cleanup belongs to this scope just like onCleanup()
+    // registrations do. Register an exactly-once wrapper so disposal through
+    // an enclosing owner cannot bypass it, while the explicit handle can still
+    // preserve the public setup-cleanup-before-root-disposal order.
+    const cleanupOnce = (): void => {
+      if (cleaned) {
+        return;
+      }
+
+      cleaned = true;
+      cleanup();
+    };
+
+    if (typeof maybeCleanup === 'function') {
+      addCleanupToCurrentOwner(cleanupOnce);
+    }
 
     // Return a combined teardown: user cleanup first, then root disposal.
     // Root disposal still runs if user cleanup fails, so owned effects and
@@ -63,7 +85,7 @@ export function enhance<T extends ParentNode, Result>(
       }
 
       disposed = true;
-      runAll([cleanup, dispose]);
+      runAll([cleanupOnce, dispose]);
     };
   });
 }

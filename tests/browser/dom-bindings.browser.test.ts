@@ -34,6 +34,30 @@ describe('DOM bindings', () => {
     expect(label.textContent).toBe('Count: 1');
   });
 
+  test('text normalises static and reactive nullish values to empty text', () => {
+    const staticLabel = document.createElement('span');
+    const reactiveLabel = document.createElement('span');
+    const [value, setValue] = signal<unknown>('Ready');
+
+    text(staticLabel, null);
+    const cleanup = text(reactiveLabel, value);
+
+    expect(staticLabel.textContent).toBe('');
+    expect(staticLabel.childNodes).toHaveLength(0);
+    expect(reactiveLabel.textContent).toBe('Ready');
+
+    setValue(null);
+    expect(reactiveLabel.textContent).toBe('');
+    expect(reactiveLabel.childNodes).toHaveLength(0);
+
+    setValue('Again');
+    setValue(undefined);
+    expect(reactiveLabel.textContent).toBe('');
+    expect(reactiveLabel.childNodes).toHaveLength(0);
+
+    cleanup();
+  });
+
   test('attribute bindings set and remove attributes from accessors', () => {
     const root = document.createElement('main');
     const button = document.createElement('button');
@@ -346,6 +370,75 @@ describe('DOM bindings', () => {
     cleanup();
 
     expect(calls).toEqual(['setup cleanup', 'manual cleanup']);
+  });
+
+  test('parent disposal owns a nested enhance setup cleanup exactly once', () => {
+    const outer = document.createElement('main');
+    const inner = document.createElement('section');
+    const calls: string[] = [];
+    let disposeInner!: () => void;
+
+    outer.append(inner);
+
+    const disposeOuter = enhance(outer, () => {
+      disposeInner = enhance(inner, () => {
+        onCleanup(() => {
+          calls.push('inner owner cleanup');
+        });
+
+        return () => {
+          calls.push('inner setup cleanup');
+        };
+      });
+
+      onCleanup(() => {
+        calls.push('outer cleanup');
+      });
+    });
+
+    disposeOuter();
+    disposeInner();
+
+    expect(calls).toEqual([
+      'inner setup cleanup',
+      'inner owner cleanup',
+      'outer cleanup',
+    ]);
+  });
+
+  test('an explicitly disposed nested mount stays cleaned when its parent disposes', () => {
+    const outer = document.createElement('main');
+    const inner = document.createElement('section');
+    const calls: string[] = [];
+    let disposeInner!: () => void;
+
+    outer.append(inner);
+
+    const disposeOuter = enhance(outer, () => {
+      disposeInner = mount(inner, () => {
+        onCleanup(() => {
+          calls.push('inner owner cleanup');
+        });
+
+        return () => {
+          calls.push('inner setup cleanup');
+        };
+      });
+
+      onCleanup(() => {
+        calls.push('outer cleanup');
+      });
+    });
+
+    disposeInner();
+    disposeOuter();
+    disposeInner();
+
+    expect(calls).toEqual([
+      'inner setup cleanup',
+      'inner owner cleanup',
+      'outer cleanup',
+    ]);
   });
 
   test('enhance cleanup still disposes owner when setup cleanup throws', () => {

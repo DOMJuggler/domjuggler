@@ -2,12 +2,19 @@
 // Also checks the root node itself, so if the root is an island it will
 // be included. A Set is used to deduplicate in case the root matches
 // and also appears in the querySelectorAll results.
+const ELEMENT_NODE = 1;
+
 export function collectIslands(root: ParentNode, selector: string): Element[] {
   const islands = new Set<Element>();
 
-  // Check whether the root element itself is an island.
-  if (root instanceof Element && root.matches(selector)) {
-    islands.add(root);
+  // nodeType is realm-independent; instanceof Element would miss an element
+  // created by another Window (for example, an iframe document).
+  if (root.nodeType === ELEMENT_NODE) {
+    const element = root as Element;
+
+    if (element.matches(selector)) {
+      islands.add(element);
+    }
   }
 
   // Collect all matching descendants.
