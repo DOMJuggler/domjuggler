@@ -152,15 +152,12 @@ These types are foundational because both the reactive layer and the DOM layer u
 
 [src/core/cleanup.ts](../src/core/cleanup.ts) registers cleanup callbacks with the current owner.
 
-It provides:
-
-- `onCleanup(cleanup)`
-- `runCleanups(cleanups)`
+It provides `onCleanup(cleanup)`.
 
 How it works:
 
 - `onCleanup()` appends into the active owner cleanup list
-- `runCleanups()` drains an explicit cleanup array in reverse order
+- owner teardown drains cleanup arrays in reverse order
 - effect reruns reset owned children and per-run cleanups before executing again
 
 This gives the project owner-linked LIFO cleanup behavior.
@@ -175,6 +172,7 @@ It:
 - it lets nested code register cleanups via `onCleanup()`
 - it owns nested effects and memos created inside the root
 - calling the returned dispose function tears down child owners and cleanups
+- creating or registering owned work after disposal throws rather than detaching it
 
 #### `signal()`
 
@@ -397,8 +395,9 @@ Key internal functions:
 - `normalizeIslandInit()`: accepts multiple module shapes
 - `disposeElement()`: generation-checks cleanup handles, cancels scheduling, runs
   active cleanup, and invalidates pending work
-- `hydrate()`: loads a module, runs `init()`, stores cleanup, and serializes a
-  replacement behind stale async init cleanup
+- `hydrate()`: loads a module, runs `init()`, accepts cleanup or a nullish
+  no-cleanup result, rejects other return values, and serializes a replacement
+  behind stale async init cleanup
 - `schedule()`: chooses the right activation strategy
 - `scan()`: finds island elements and schedules each one
 - `start()`: alias for `scan()`
@@ -443,7 +442,7 @@ This file is a good example of the package style:
 The runtime provides:
 
 - `signal()`, `memo()`, `effect()`, `batch()`, and `untrack()` backed by the core graph
-- `onCleanup()` and `runCleanups()`
+- `onCleanup()` backed by owner-managed LIFO cleanup
 - `root()` as an owner-linked disposable cleanup boundary
 - `enhance()` as a disposable setup scope and `mount()` as an owned-root scope
 - `on()` returning listener cleanup and registering it with the current owner scope when present
@@ -507,8 +506,9 @@ These are the most important limitations to keep in mind when building against
 the runtime:
 
 - islands background error handling reports through `onError` (defaulting to `console.error`); direct `hydrate()` calls reject to the caller instead
-- `each()` keys must be unique, and a row's `render` runs once per key; drive
-  per-row content with signals rather than expecting render to re-run on data
+- `each()` keys must be unique; duplicates throw before reconciliation. A row's
+  `render` runs once per key, so drive per-row content with signals rather than
+  expecting render to re-run on data
   changes for the same key
 - update timing is synchronous: outside `batch()` every signal write flushes
   its dependent effects before the next statement runs, while writes made

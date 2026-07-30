@@ -35,12 +35,28 @@ export interface Owner {
 
 let currentOwner: Owner | null = null;
 
+const disposedOwnerError =
+  'Cannot create or register owned work after its owner has been disposed.';
+
+function assertOwnerActive(owner: Owner): void {
+  if (owner.disposed) {
+    throw new Error(disposedOwnerError);
+  }
+}
+
 export function getOwner(): Owner | null {
   return currentOwner;
 }
 
-export function createOwner(parent: Owner | null = currentOwner): Owner {
-  const activeParent = parent && !parent.disposed ? parent : null;
+export function createOwner(parent?: Owner | null): Owner {
+  const usesCurrentOwner = parent === undefined;
+  const candidateParent = usesCurrentOwner ? currentOwner : parent;
+
+  if (candidateParent) {
+    assertOwnerActive(candidateParent);
+  }
+
+  const activeParent = candidateParent;
   const owner: Owner = {
     childTombstones: 0,
     children: [],
@@ -57,8 +73,12 @@ export function createOwner(parent: Owner | null = currentOwner): Owner {
 }
 
 export function runWithOwner<T>(owner: Owner | null, fn: () => T): T {
+  if (owner) {
+    assertOwnerActive(owner);
+  }
+
   const previousOwner = currentOwner;
-  currentOwner = owner && !owner.disposed ? owner : null;
+  currentOwner = owner;
 
   try {
     return fn();
@@ -68,21 +88,23 @@ export function runWithOwner<T>(owner: Owner | null, fn: () => T): T {
 }
 
 export function addOwnerCleanup(owner: Owner, cleanup: Cleanup): void {
-  if (!owner.disposed) {
-    owner.cleanups.push(cleanup);
-  }
+  assertOwnerActive(owner);
+
+  owner.cleanups.push(cleanup);
 }
 
 export function addCleanupToCurrentOwner(cleanup: Cleanup): void {
-  if (currentOwner && !currentOwner.disposed) {
-    currentOwner.cleanups.push(cleanup);
+  if (!currentOwner) {
+    return;
   }
+
+  assertOwnerActive(currentOwner);
+  currentOwner.cleanups.push(cleanup);
 }
 
 export function addOwnerFinalizer(owner: Owner, finalizer: Cleanup): void {
-  if (!owner.disposed) {
-    owner.finalizers.push(finalizer);
-  }
+  assertOwnerActive(owner);
+  owner.finalizers.push(finalizer);
 }
 
 export function clearOwner(owner: Owner): void {
@@ -115,10 +137,6 @@ export function disposeOwner(owner: Owner): void {
   firstError = runCleanupList(owner.cleanups, firstError);
 
   rethrowFirstError(firstError);
-}
-
-export function runCleanups(cleanups: Cleanup[]): void {
-  rethrowFirstError(runCleanupList(cleanups, NO_ERROR));
 }
 
 // O(1) sibling detachment: tombstone the owner's known slot instead of

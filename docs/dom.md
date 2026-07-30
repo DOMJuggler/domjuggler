@@ -392,7 +392,7 @@ Behavior:
 
 - `list` may be a static array or a reactive accessor
 - `key(item, index)` gives each item a stable identity; keys must be unique
-  within the list, as duplicate keys produce undefined reconciliation
+  within the list, and a duplicate throws before reconciliation changes the DOM
 - `render(item, index, key)` returns a `Node`, a `DocumentFragment`, a readonly
   array of nodes, or nothing, and runs once per key in list order
 - identity comes from `key`, so a row survives reorders rather than being

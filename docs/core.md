@@ -191,7 +191,9 @@ cleanup();
 
 Use `root()` when you need owner-managed cleanup without `enhance()` or
 `mount()`. The setup callback is synchronous; Promise-returning callbacks are
-rejected because owner context cannot cross an `await`.
+rejected because owner context cannot cross an `await`. Calling `dispose` closes
+the owner immediately; creating a nested root, effect, memo, or cleanup afterward
+throws rather than leaving detached work behind.
 
 ## `onCleanup(cleanup)`
 

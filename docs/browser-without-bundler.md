@@ -190,8 +190,9 @@ export function init(element, props) {
 
 ## Requirements and caveats
 
-- **Modern browsers only.** The build targets ES2022; it does not support legacy
-  engines and ships no polyfills.
+- **Modern browsers only.** The supported matrix is the current stable Chromium,
+  Firefox, and WebKit releases exercised by CI. The build targets ES2022, ships
+  no polyfills, and does not support legacy engines.
 - **ESM only.** Load it from `<script type="module">`. Module scripts are
   deferred by default, so the DOM is parsed before your code runs.
 - **Serve over HTTP(S), not `file://`.** ES modules are subject to CORS, so open

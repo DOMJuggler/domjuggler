@@ -1,7 +1,4 @@
-import {
-  addCleanupToCurrentOwner,
-  runCleanups as runOwnerCleanups,
-} from '../internal/owner.js';
+import { addCleanupToCurrentOwner } from '../internal/owner.js';
 import type { Cleanup } from './types.js';
 
 /**
@@ -22,10 +19,4 @@ import type { Cleanup } from './types.js';
  */
 export function onCleanup(cleanup: Cleanup): void {
   addCleanupToCurrentOwner(cleanup);
-}
-
-// Runs every cleanup in the array in reverse order (LIFO) and empties the
-// array, ensuring resources are released from innermost to outermost.
-export function runCleanups(cleanups: Cleanup[]): void {
-  runOwnerCleanups(cleanups);
 }

@@ -112,6 +112,7 @@ const cleanup = root((dispose) => {
 ```
 
 The callback must be synchronous; Promise-returning callbacks are rejected.
+Calling `dispose` closes the owner immediately; later owned work throws.
 
 ### `onCleanup(cleanup)`
 
@@ -332,8 +333,8 @@ Behavior:
 - inserts paired comment anchors into `parent`
 - renders one scope per item; `render(item, index, key)` returns a node,
   fragment, readonly node array, or nothing
-- `key` must be unique within the list; duplicate keys produce undefined
-  reconciliation
+- `key` must be unique within the list; a duplicate key throws before
+  reconciliation changes the committed rows
 - reconciles by `key`: persistent keys keep their DOM (moved as needed), new
   keys mount in list order, removed keys dispose their owner scope
 - `options.before` inserts the list before an existing child of `parent`
@@ -393,7 +394,8 @@ Behavior:
 - `start()` and `scan()` return cleanup for discovered islands
 - `destroy()` disposes everything tracked by that runtime
 - failed direct `hydrate()` calls can be retried
-- cleanup returned from island `init()` is owned by the runtime
+- `init()` must return a cleanup function, `null`, or `undefined`; nullish
+  values mean no cleanup, while other values fail hydration
 - scan/start cleanup handles cannot dispose a newer island generation
 - replacement init waits for a disposed async init and its stale cleanup to
   settle; a never-settling init therefore delays the replacement
@@ -412,7 +414,8 @@ Behavior:
 - `getStrategy(element)`
 - `getMediaQuery(element)`
 - `onError(error, element, name)` — reports scheduled background hydration
-  failures, including missing names and unsupported resolved module shapes;
+  failures, including missing names, unsupported module shapes, and invalid
+  `init()` cleanup returns;
   defaults to `console.error`. Direct `hydrate()` failures reject to the
   caller instead. The handler must not throw — depending on the failure it may
   run synchronously during scheduling or from a promise continuation, and an

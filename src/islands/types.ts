@@ -13,12 +13,13 @@ export type IslandActivationStrategy = 'load' | 'idle' | 'visible' | 'media';
 /**
  * The initialisation function that an island module must export.
  * Receives the host element and parsed props, and optionally returns a
- * cleanup function (sync or async) to tear down the island.
+ * cleanup function (sync or async) to tear down the island. `null` and
+ * `undefined` both mean that no cleanup is needed.
  */
 export type IslandInit<Props = unknown> = (
   element: Element,
   props: Props,
-) => Cleanup | Promise<Cleanup | undefined> | undefined;
+) => Cleanup | Promise<Cleanup | null | undefined> | null | undefined;
 
 /** A module that exposes an `init` function directly. */
 export interface IslandModule<Props = unknown> {
@@ -61,11 +62,11 @@ export interface IslandRuntimeOptions<Props = unknown> {
   /**
    * Reports background hydration failures from scheduled `start()` / `scan()`
    * paths: a missing or empty island name, rejected `resolve`, a resolved
-   * module without a supported `init`, thrown or rejected `init`, throwing
-   * `getName` / `getProps` / `getStrategy` / `getMediaQuery`, and cleanup
-   * that throws while disposing a stale async init result. Receives the
-   * thrown value, host element, and resolved island name when it could be
-   * determined.
+   * module without a supported `init`, thrown or rejected `init`, an invalid
+   * init cleanup return, throwing `getName` / `getProps` / `getStrategy` /
+   * `getMediaQuery`, and cleanup that throws while disposing a stale async
+   * init result. Receives the thrown value, host element, and resolved island
+   * name when it could be determined.
    * Direct `hydrate(element)` calls are caller-owned and reject instead of
    * invoking this. Defaults to `console.error`. The handler itself must not
    * throw: depending on the failure it may run synchronously during

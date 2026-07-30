@@ -249,6 +249,13 @@ export function createIslandRuntime<Props = unknown>(
       }
 
       const maybeCleanup = await init(element, getProps(element));
+
+      if (maybeCleanup != null && typeof maybeCleanup !== 'function') {
+        throw new TypeError(
+          `Island ${JSON.stringify(name)} init() must return a cleanup function, null, or undefined.`,
+        );
+      }
+
       const cleanup = maybeCleanup ?? noop;
 
       if (tokens.get(element) !== currentToken) {

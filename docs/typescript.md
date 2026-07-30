@@ -231,8 +231,10 @@ Islands are where types earn their keep, because the props come from a
 `data-props` attribute as JSON. The runtime types them as `unknown` on purpose —
 you should **validate** that untrusted input, not cast it.
 
-`IslandInit<Props>` is the signature an island module's `init` must satisfy.
-Leaving `Props` as its default means `props` is `unknown`:
+`IslandInit<Props>` is the signature an island module's `init` must satisfy. It
+may return a cleanup function synchronously or asynchronously; `null` and
+`undefined` both mean no cleanup. Leaving `Props` as its default means `props` is
+`unknown`:
 
 ```ts
 import { enhance, signal, text, on } from "domjuggler";

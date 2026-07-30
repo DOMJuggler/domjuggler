@@ -5,14 +5,49 @@ import * as domjuggler from '../../src/index.js';
 import * as islands from '../../src/islands/index.js';
 
 describe('public entry points', () => {
-  test('export the planned surface', () => {
-    expect(typeof core.signal).toBe('function');
-    expect(typeof core.effect).toBe('function');
-    expect(typeof dom.enhance).toBe('function');
-    expect(typeof dom.text).toBe('function');
-    expect(typeof islands.createIslandRuntime).toBe('function');
-    expect(typeof domjuggler.signal).toBe('function');
-    expect(typeof domjuggler.createIslandRuntime).toBe('function');
+  test('exports the exact planned runtime surface', () => {
+    expect(Object.keys(core).sort()).toEqual([
+      'batch',
+      'effect',
+      'memo',
+      'onCleanup',
+      'root',
+      'signal',
+      'untrack',
+    ]);
+    expect(Object.keys(dom).sort()).toEqual([
+      'attr',
+      'classList',
+      'each',
+      'enhance',
+      'mount',
+      'on',
+      'prop',
+      'style',
+      'text',
+      'when',
+    ]);
+    expect(Object.keys(islands).sort()).toEqual(['createIslandRuntime']);
+    expect(Object.keys(domjuggler).sort()).toEqual([
+      'attr',
+      'batch',
+      'classList',
+      'createIslandRuntime',
+      'each',
+      'effect',
+      'enhance',
+      'memo',
+      'mount',
+      'on',
+      'onCleanup',
+      'prop',
+      'root',
+      'signal',
+      'style',
+      'text',
+      'untrack',
+      'when',
+    ]);
   });
 
   test('keep islands internals out of the public entry points', () => {

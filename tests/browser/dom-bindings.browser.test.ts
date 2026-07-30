@@ -615,6 +615,27 @@ describe('DOM bindings', () => {
     expect(clicks).toBe(1);
   });
 
+  test('event cleanup snapshots capture when options are mutable', () => {
+    const button = document.createElement('button');
+    const options: AddEventListenerOptions = { capture: false };
+    let clicks = 0;
+
+    const cleanup = on(
+      button,
+      'click',
+      () => {
+        clicks += 1;
+      },
+      options,
+    );
+
+    options.capture = true;
+    cleanup();
+    button.click();
+
+    expect(clicks).toBe(0);
+  });
+
   test('mount clears existing children before setup while enhance preserves them', () => {
     const enhanced = document.createElement('main');
     const mounted = document.createElement('main');

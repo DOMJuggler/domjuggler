@@ -4,6 +4,7 @@ import {
   addOwnerFinalizer,
   createOwner,
   disposeOwner,
+  runWithOwner,
 } from '../../src/internal/owner.js';
 
 const gc = (globalThis as { gc?: () => void }).gc;
@@ -120,25 +121,21 @@ describe('owner detachment', () => {
     expect(order).toEqual(['b', 'd', 'e', 'c', 'a']);
   });
 
-  test('a rebuilt child list after bulk disposal detaches correctly again', () => {
+  test('disposed owners reject explicit adoption and registration', () => {
     const parent = createOwner(null);
     Array.from({ length: 10 }, () => createOwner(parent));
 
-    // Bulk disposal empties the child list wholesale.
     disposeOwner(parent);
-    expect(parent.children.length).toBe(0);
+    expect(parent.children).toHaveLength(0);
 
-    // A disposed parent no longer adopts; new owners become detached roots
-    // and disposing them must not corrupt the old parent's bookkeeping.
-    const orphan = createOwner(parent);
-    expect(parent.children.length).toBe(0);
+    const expected =
+      'Cannot create or register owned work after its owner has been disposed.';
 
-    let cleaned = 0;
-    addOwnerCleanup(orphan, () => {
-      cleaned += 1;
-    });
-    disposeOwner(orphan);
-    expect(cleaned).toBe(1);
+    expect(() => createOwner(parent)).toThrow(expected);
+    expect(() => runWithOwner(parent, () => {})).toThrow(expected);
+    expect(() => addOwnerCleanup(parent, () => {})).toThrow(expected);
+    expect(() => addOwnerFinalizer(parent, () => {})).toThrow(expected);
+    expect(parent.children).toHaveLength(0);
   });
 
   test.skipIf(typeof gc !== 'function')(

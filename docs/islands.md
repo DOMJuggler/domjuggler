@@ -105,8 +105,11 @@ export function init(element, props) {
 }
 ```
 
-The cleanup returned from `init()` is owned by the island runtime. Returning the
-cleanup from `mount()` or `enhance()` is the usual pattern.
+`init()` must return a cleanup function, `null`, or `undefined`. Both nullish
+values mean that no cleanup is needed. Any other return value is a hydration
+failure, reported through `onError` for scheduled hydration or rejected to a
+direct `hydrate()` caller. A valid cleanup is owned by the island runtime;
+returning the cleanup from `mount()` or `enhance()` is the usual pattern.
 
 Whether an island uses `mount()` or `enhance()` is the same SSR-boundary choice
 covered in the DOM guide: a marker that already contains server-rendered content
@@ -266,6 +269,8 @@ It is invoked for every scheduled background failure:
 - a rejected `resolve()`
 - a resolved module without a supported `init` export
 - a thrown or rejected `init()`
+- an `init()` return value other than a cleanup function, `null`, or
+  `undefined`
 - a throwing `getName`, `getProps`, `getStrategy`, or `getMediaQuery`
 - a cleanup that throws while disposing a stale async init result
 
@@ -436,6 +441,8 @@ Every island that imports the same module URL shares the same signal closure.
 - canceling scheduled `load` hydration prevents queued work from running
 - explicit disposal cleans up active island teardown functions
 - `destroy()` is idempotent
+- `null` and `undefined` init cleanups are accepted; other non-functions fail
+  during hydration
 - a failed direct `hydrate()` attempt can be retried later
 - cleanup handles cannot dispose a newer generation of the same element
 - replacement generations wait for stale async init and cleanup to settle

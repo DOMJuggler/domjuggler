@@ -167,6 +167,37 @@ describe('islands onError (scheduled paths)', () => {
     runtime.destroy();
   });
 
+  test('routes an invalid init cleanup to onError and permits retry', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const errors: unknown[] = [];
+    let initCalls = 0;
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return {} as never;
+        },
+      }),
+    });
+
+    runtime.start(document);
+    await waitFor(() => errors.length === 1);
+
+    expect(firstError(errors).message).toBe(
+      'Island "demo" init() must return a cleanup function, null, or undefined.',
+    );
+
+    runtime.start(document);
+    await waitFor(() => errors.length === 2);
+
+    expect(initCalls).toBe(2);
+    expect(() => runtime.destroy()).not.toThrow();
+  });
+
   test('routes a rejected resolve to onError with element and name', async () => {
     setBody('<div data-island="demo"></div>');
 
@@ -427,6 +458,69 @@ describe('islands onError (scheduled paths)', () => {
     expect(onErrorCalls).toBe(0);
 
     runtime.destroy();
+  });
+
+  test('direct hydrate accepts null cleanup and can hydrate again after destroy', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let initCalls = 0;
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return null;
+        },
+      }),
+    });
+
+    await runtime.hydrate(element);
+    expect(initCalls).toBe(1);
+    expect(() => runtime.destroy()).not.toThrow();
+
+    await runtime.hydrate(element);
+    expect(initCalls).toBe(2);
+    expect(() => runtime.destroy()).not.toThrow();
+  });
+
+  test('direct hydrate rejects invalid init cleanup without invoking onError', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let initCalls = 0;
+    let onErrorCalls = 0;
+    const runtime = createIslandRuntime({
+      onError: () => {
+        onErrorCalls += 1;
+      },
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return {} as never;
+        },
+      }),
+    });
+
+    const expected =
+      'Island "demo" init() must return a cleanup function, null, or undefined.';
+
+    await expect(runtime.hydrate(element)).rejects.toThrow(expected);
+    await expect(runtime.hydrate(element)).rejects.toThrow(expected);
+    await settle();
+
+    expect(initCalls).toBe(2);
+    expect(onErrorCalls).toBe(0);
+    expect(() => runtime.destroy()).not.toThrow();
   });
 });
 

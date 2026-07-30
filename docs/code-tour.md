@@ -267,8 +267,9 @@ can trigger more reactive work — no resurrection mid-teardown.
   cleanup doing `throw undefined` still rethrows instead of being read as "no
   error." **Remember this pattern**; Phase 8 shows it reused in five places.
 
-**Trace:** `createOwner(parent)` → skips a disposed parent, pushes itself into
-`parent.children`. Then `disposeOwner(parent)` → `disposeChildren` → recursive
+**Trace:** `createOwner(parent)` → rejects a disposed non-null parent; otherwise
+it pushes itself into `parent.children` (`createOwner(null)` deliberately creates
+a detached root). Then `disposeOwner(parent)` → `disposeChildren` → recursive
 `disposeOwner(child)`. Follow how one dispose at the top cascades through the
 whole subtree.
 
@@ -755,7 +756,9 @@ The flows worth tracing:
   not a scan-wide crash (handled in `schedule`).
 - **`normalizeIslandInit`** ([runtime.ts](../src/islands/runtime.ts))
   accepts `{ init }`, `{ default: fn }`, and `{ default: { init } }` — flexible
-  module shapes, so the runtime doesn't care how an island was authored.
+  module shapes, so the runtime doesn't care how an island was authored. The
+  resulting `init` may return cleanup, `null`, or `undefined`; other values fail
+  hydration through the direct/scheduled error policy above.
 - **`destroy`** ([runtime.ts](../src/islands/runtime.ts)) disposes the
   *union* of every tracked element, best-effort (Phase 1 again).
 

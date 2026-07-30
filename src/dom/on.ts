@@ -27,9 +27,11 @@ export function on(
   options?: AddEventListenerOptions | boolean,
 ): Cleanup {
   target.addEventListener(type, handler, options);
+  const capture =
+    typeof options === 'boolean' ? options : (options?.capture ?? false);
 
   const cleanup = () => {
-    target.removeEventListener(type, handler, options);
+    target.removeEventListener(type, handler, capture);
   };
 
   onCleanup(cleanup);

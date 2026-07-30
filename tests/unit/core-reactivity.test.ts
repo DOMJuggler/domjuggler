@@ -365,6 +365,60 @@ describe('core reactivity', () => {
     expect(runs).toBe(2);
   });
 
+  test('owned effects cannot detach after their root is disposed during setup', () => {
+    const [count, setCount] = signal(0);
+    let runs = 0;
+
+    expect(() => {
+      root((dispose) => {
+        dispose();
+        effect(() => {
+          count();
+          runs += 1;
+        });
+      });
+    }).toThrow(
+      'Cannot create or register owned work after its owner has been disposed.',
+    );
+
+    setCount(1);
+    expect(runs).toBe(0);
+  });
+
+  test('cleanup registration fails after a root closes during setup', () => {
+    let cleanups = 0;
+
+    expect(() => {
+      root((dispose) => {
+        dispose();
+        onCleanup(() => {
+          cleanups += 1;
+        });
+      });
+    }).toThrow(
+      'Cannot create or register owned work after its owner has been disposed.',
+    );
+
+    expect(cleanups).toBe(0);
+  });
+
+  test('child roots cannot detach after their parent closes during setup', () => {
+    let childRuns = 0;
+
+    expect(() => {
+      root((dispose) => {
+        dispose();
+        root(() => {
+          childRuns += 1;
+        });
+      });
+    }).toThrow(
+      'Cannot create or register owned work after its owner has been disposed.',
+    );
+
+    expect(childRuns).toBe(0);
+  });
+
   test('parent root disposal tears down nested child roots', () => {
     const calls: string[] = [];
     let disposeParent!: () => void;

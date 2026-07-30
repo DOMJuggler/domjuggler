@@ -231,19 +231,28 @@ keep the versions in `package.json` and `package-lock.json` synchronized.
 
 When a change affects observable behavior, the public API, scripts, or
 workflows, update the docs in the same change before considering the task done.
-The relevant documentation lives in several places that drift independently, so
-sweep all of them:
+For library logic changes that alter behavior, lifecycle semantics, constraints,
+failure modes, or recommended usage, treat synchronization as part of the
+implementation rather than a separate follow-up.
 
+The relevant explanatory surfaces live in several places that drift
+independently, so audit all of them:
+
+- implementation comments and public JSDoc next to the affected code
 - `README.md` (intro, quick start, commands)
 - `docs/` (especially `README.md`, `architecture.md`, `dom.md`,
   `technical-tutorial.md`, `technical-deep-dive.md`, and any per-API guide whose
   behavior changed)
-- `examples/` (keep the runnable examples and their READMEs accurate)
+- `examples/`, including runnable Vite examples, their READMEs, and no-bundler
+  demos
 
 Grep for stale phrases across all `.md` files rather than fixing only the one you
-happened to open. Routine bug fixes, internal renames, and wording-only edits do
-not require a docs sweep. A user-visible bug fix may still require a changelog
-entry under the separate policy above.
+happened to open. This is a synchronization-audit requirement, not a demand for
+mechanical edits: update only the surfaces that the change made inaccurate, and
+leave already-correct surfaces untouched. Routine internal bug fixes, internal
+renames, and wording-only edits may require no surface changes after that audit.
+A user-visible bug fix may still require a changelog entry under the separate
+policy above.
 
 When writing docs, examples, or explanations:
 

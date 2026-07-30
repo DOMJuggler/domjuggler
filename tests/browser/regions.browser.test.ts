@@ -493,6 +493,47 @@ describe('each', () => {
     expect(list.root.childNodes.length).toBe(0);
   });
 
+  test('rejects duplicate keys before initial rendering', () => {
+    const root = el('ul');
+    let renders = 0;
+
+    expect(() => {
+      each(
+        root,
+        ['a', 'a'],
+        (item) => item,
+        (item) => {
+          renders += 1;
+          return el('li', item);
+        },
+      );
+    }).toThrow('each() keys must be unique; duplicate key at index 1.');
+
+    expect(renders).toBe(0);
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  test('rejects duplicate-key updates without orphaning committed rows', () => {
+    const list = setupList(['a', 'b']);
+
+    expect(() => list.setItems(['a', 'a'])).toThrow(
+      'each() keys must be unique; duplicate key at index 1.',
+    );
+
+    expect(list.order()).toEqual(['a', 'b']);
+    expect(list.created).toEqual(['a', 'b']);
+    expect(list.disposed).toEqual([]);
+
+    // A failed reactive update disposes its controlling effect, but the
+    // returned cleanup must still own every previously committed row.
+    list.setItems(['b', 'a']);
+    expect(list.order()).toEqual(['a', 'b']);
+
+    list.dispose();
+    expect([...list.disposed].sort()).toEqual(['a', 'b']);
+    expect(list.root.childNodes).toHaveLength(0);
+  });
+
   test('renders once per key — same-key replacement does not re-render', () => {
     const root = el('ul');
     const [items, setItems] = signal<readonly { id: number; label: string }[]>([

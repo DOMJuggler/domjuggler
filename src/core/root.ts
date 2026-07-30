@@ -15,7 +15,9 @@ type SynchronousRoot<Result> = ((dispose: Cleanup) => Result) &
  * this root (via `onCleanup` or effect return values). This is the top-level
  * boundary that prevents cleanup leaks — every long-lived reactive tree
  * should be wrapped in a root. The setup callback must be synchronous because
- * owner context is restored as soon as it returns.
+ * owner context is restored as soon as it returns. Calling `dispose` closes
+ * the boundary immediately; creating or registering owned work afterward
+ * throws instead of detaching that work from the disposed root.
  *
  * @param fn - Receives the root's `dispose` callback.
  * @returns Whatever `fn` returns.

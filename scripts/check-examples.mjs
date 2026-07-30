@@ -153,6 +153,124 @@ try {
       );
     }
 
+    if (path === '/enhance-basic/') {
+      const increment = page.getByRole('button', { name: '+1' });
+      await increment.focus();
+      await page.keyboard.press('Enter');
+
+      if ((await page.locator('[data-count]').textContent()) !== '1') {
+        throw new Error(
+          'enhance-basic did not update from keyboard activation.',
+        );
+      }
+    }
+
+    if (path === '/mount-basic/') {
+      const increment = page.getByRole('button', { name: '+1' });
+      await increment.click();
+
+      const greeting = await page.locator('#app').textContent();
+      const count = await page.getByRole('status').textContent();
+
+      if (!greeting?.includes('Hello Ada') || count?.trim() !== 'Count: 6') {
+        throw new Error(
+          `mount-basic did not render and update its seeded counter: ${JSON.stringify({ greeting, count })}`,
+        );
+      }
+    }
+
+    if (path === '/dynamic-list/') {
+      const input = page.getByRole('textbox', { name: 'New todo' });
+      await input.fill('Keep state while moving');
+      await input.press('Enter');
+
+      const row = page
+        .getByRole('listitem')
+        .filter({ hasText: 'Keep state while moving' });
+      const checkbox = row.getByRole('checkbox');
+      await checkbox.check();
+      await page.getByRole('button', { name: 'Reverse' }).click();
+
+      const firstRow = await page.locator('#list > li').first().textContent();
+
+      if (
+        !firstRow?.includes('Keep state while moving') ||
+        !(await checkbox.isChecked())
+      ) {
+        throw new Error(
+          'dynamic-list did not move the keyed row while preserving checkbox state.',
+        );
+      }
+    }
+
+    if (path === '/reactive-bindings/') {
+      const input = page.getByRole('textbox', { name: 'Username' });
+      const submit = page.getByRole('button', { name: 'Create account' });
+      await input.fill('Ada');
+
+      const hint = await page.getByRole('status').textContent();
+      const ariaInvalid = await input.getAttribute('aria-invalid');
+
+      if (
+        hint?.trim() !== 'Looks good!' ||
+        ariaInvalid !== 'false' ||
+        (await submit.isDisabled())
+      ) {
+        throw new Error(
+          `reactive-bindings did not update its validation state: ${JSON.stringify({ hint, ariaInvalid })}`,
+        );
+      }
+    }
+
+    if (path === '/async-data/') {
+      const load = page.getByRole('button', { name: 'Load profile' });
+      const output = page.getByRole('status');
+      await load.click();
+
+      if (
+        !(await load.isDisabled()) ||
+        (await output.getAttribute('aria-busy')) !== 'true'
+      ) {
+        throw new Error(
+          'async-data did not expose its loading and busy states.',
+        );
+      }
+
+      await output.getByText('Ada Lovelace').waitFor();
+
+      if (
+        !(await output.getByText('ada@example.com').isVisible()) ||
+        (await output.getAttribute('aria-busy')) !== 'false'
+      ) {
+        throw new Error('async-data did not render the loaded profile.');
+      }
+    }
+
+    if (path === '/islands-basic/') {
+      const eagerIsland = page.locator('[data-island="counter"]').first();
+      await eagerIsland.getByRole('button', { name: '+1' }).click();
+
+      if (
+        (await eagerIsland.locator('[data-count]').textContent())?.trim() !==
+        '4'
+      ) {
+        throw new Error('islands-basic did not hydrate its eager counter.');
+      }
+    }
+
+    if (path === '/multi-entry-shared-state/') {
+      await page.getByRole('button', { name: '+1' }).click();
+
+      const local = await page.locator('[data-count]').textContent();
+      const shared = await page.locator('[data-total]').textContent();
+
+      if (local?.trim() !== '1' || shared?.trim() !== 'Total is 1') {
+        throw new Error(
+          `multi-entry-shared-state did not update both entry points: ${JSON.stringify({ local, shared })}`,
+        );
+      }
+    }
+
     if (path === '/hybrid-navigation/') {
       await page.getByRole('link', { name: 'Async profile' }).click();
       await page.getByRole('heading', { name: 'Async profile' }).waitFor();

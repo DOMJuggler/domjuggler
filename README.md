@@ -81,7 +81,7 @@ conditional/list, and shared-state patterns.
 - `enhance()` for existing HTML and `mount()` for client-owned containers
 - anchored `when()` conditionals and keyed `each()` lists — they update a slice of the DOM, never re-rendering the parent
 - a small islands runtime with `load`, `idle`, `visible`, and `media` activation strategies
-- automatic cleanup through an owner tree: disposing a scope tears down its effects, listeners, and DOM
+- automatic cleanup through an owner tree: disposing a scope tears down its effects, listeners, and owner-managed region DOM
 
 ## Public entry points
 

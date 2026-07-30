@@ -35,7 +35,8 @@ type CreateRow<Item, Key> = (
  * rows whose key persists keep their DOM (moved if needed), new keys mount,
  * and removed keys dispose. Identity comes from `key`, so each row is
  * rendered once and survives reorders; per-item reactivity should come from
- * signals the render closes over rather than re-running render.
+ * signals the render closes over rather than re-running render. Keys must be
+ * unique within the current list; duplicates throw before reconciliation.
  *
  * Rendering is transactional: an initial failure removes all rows and anchors,
  * while a later row-render failure disposes only rows created by that attempt
@@ -202,6 +203,20 @@ function reconcile<Item, Key>(
 ): Row<Item, Key>[] {
   const newLength = items.length;
   const newKeys = items.map((item, index) => keyFn(item, index));
+  const uniqueKeys = new Set<Key>();
+
+  for (let index = 0; index < newKeys.length; index += 1) {
+    const rowKey = newKeys[index] as Key;
+
+    if (uniqueKeys.has(rowKey)) {
+      throw new Error(
+        `each() keys must be unique; duplicate key at index ${index}.`,
+      );
+    }
+
+    uniqueKeys.add(rowKey);
+  }
+
   const result: (Row<Item, Key> | undefined)[] = Array.from(
     { length: newLength },
     () => undefined,
