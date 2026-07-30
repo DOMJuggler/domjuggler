@@ -188,6 +188,59 @@ export function init(element, props) {
 }
 ```
 
+## ES modules, classic scripts, and globals
+
+The standalone file is a self-contained ES module, not a classic global build.
+Importing it does not attach the domjuggler API to `window`. Keep page code in
+module files and import the names each file uses:
+
+```html
+<button type="button" data-increment>+1</button>
+
+<script type="module">
+  import { on } from "./vendor/domjuggler.js";
+
+  const button = document.querySelector("[data-increment]");
+  const increment = () => {
+    // Update page state.
+  };
+
+  if (button) {
+    on(button, "click", increment);
+  }
+</script>
+```
+
+Module bindings are lexical. A classic script, or an inline attribute such as
+`onclick="increment()"`, cannot see `increment` above. Another module script
+also cannot read that local directly: move shared code into a module and import
+it where needed. Classic scripts can use dynamic `import()`, but receiving the
+module is asynchronous.
+
+The browser fetches and evaluates a module once per resolved URL. Separate
+module scripts that import the same store or the same domjuggler file share that
+module instance. Different URLs or copied builds can create separate reactive
+graphs, so keep to the [one-instance-per-page
+rule](./architecture.md#one-instance-per-page). See [Shared State Across Entry
+Files Or Islands](./recipes.md#shared-state-across-entry-files-or-islands) for
+the shared-module pattern.
+
+Code that expects a global—including a classic-script plugin or an expression
+typed into DevTools—cannot discover module imports automatically. When an
+integration genuinely needs one, page code can expose a narrow bridge:
+
+```html
+<script type="module">
+  import { batch, signal } from "./vendor/domjuggler.js";
+
+  window.domjugglerTools = { batch, signal };
+</script>
+```
+
+That bridge is an application choice, not an additional domjuggler API. Prefer
+module imports for ordinary page code, and expose only the names the integration
+needs.
+
 ## Requirements and caveats
 
 - **Modern browsers only.** The supported matrix is the current stable Chromium,
@@ -198,6 +251,9 @@ export function init(element, props) {
 - **Serve over HTTP(S), not `file://`.** ES modules are subject to CORS, so open
   the page through a static server (`npx serve`, `python3 -m http.server`, or any
   host), not by double-clicking the file.
+- **Serve JavaScript with a JavaScript MIME type.** Browsers reject module
+  scripts served as generic text or binary data. Static hosts and CDNs usually
+  configure `.js` correctly, but custom servers must do so explicitly.
 - **Bare `"domjuggler"` needs a CDN or an import map.** A copied file is
   referenced by path; the browser cannot resolve the bare specifier on its own.
 - **Pin versions on CDNs** so a remote change cannot alter your page.

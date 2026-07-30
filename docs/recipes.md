@@ -358,7 +358,8 @@ call the returned cleanup and recreate the region before retrying.
 
 `each()` renders one owner scope per item and reconciles by `key`. Persistent
 keys keep their DOM (moved when needed), new keys mount in list order, and
-removed keys dispose.
+removed keys dispose. Keys must be unique; a duplicate throws before
+reconciliation changes the committed DOM.
 
 ```html
 <ul data-todos></ul>
