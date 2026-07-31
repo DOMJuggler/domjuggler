@@ -965,6 +965,110 @@ describe('islands onError (additional cases)', () => {
 });
 
 describe('islands retry and disposal robustness', () => {
+  test('concurrent direct hydration shares one resolve and init attempt', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let resolveCalls = 0;
+    let initCalls = 0;
+    let releaseModule!: (moduleValue: { init: () => undefined }) => void;
+    const modulePromise = new Promise<{ init: () => undefined }>((resolve) => {
+      releaseModule = resolve;
+    });
+    const runtime = createIslandRuntime({
+      resolve: () => {
+        resolveCalls += 1;
+        return modulePromise;
+      },
+    });
+
+    const first = runtime.hydrate(element);
+    const second = runtime.hydrate(element);
+
+    await waitFor(() => resolveCalls === 1);
+    expect(resolveCalls).toBe(1);
+
+    releaseModule({
+      init() {
+        initCalls += 1;
+      },
+    });
+
+    await Promise.all([first, second]);
+    expect(resolveCalls).toBe(1);
+    expect(initCalls).toBe(1);
+
+    runtime.destroy();
+  });
+
+  test('disposing while resolve is pending prevents stale init from running', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    let resolveCalls = 0;
+    let initCalls = 0;
+    let releaseModule!: (moduleValue: { init: () => undefined }) => void;
+    const modulePromise = new Promise<{ init: () => undefined }>((resolve) => {
+      releaseModule = resolve;
+    });
+    const runtime = createIslandRuntime({
+      resolve: () => {
+        resolveCalls += 1;
+        return modulePromise;
+      },
+    });
+
+    const dispose = runtime.start(document);
+    await waitFor(() => resolveCalls === 1);
+
+    dispose();
+    releaseModule({
+      init() {
+        initCalls += 1;
+      },
+    });
+
+    await settle();
+    expect(initCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
+  test('rescanning a hydrated island neither reinitializes nor double-cleans it', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    let initCalls = 0;
+    let cleanupCalls = 0;
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+
+          return () => {
+            cleanupCalls += 1;
+          };
+        },
+      }),
+    });
+
+    const firstDispose = runtime.start(document);
+    await waitFor(() => initCalls === 1);
+
+    const secondDispose = runtime.scan(document);
+    await settle();
+    expect(initCalls).toBe(1);
+
+    secondDispose();
+    expect(cleanupCalls).toBe(1);
+
+    firstDispose();
+    expect(cleanupCalls).toBe(1);
+  });
+
   test('stale scan cleanup does not dispose a newer generation', async () => {
     setBody('<div data-island="demo"></div>');
 
@@ -1262,6 +1366,25 @@ function suppressGlobal(name: string): () => void {
   };
 }
 
+function replaceGlobal(name: string, value: unknown): () => void {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+
+  Object.defineProperty(globalThis, name, {
+    configurable: true,
+    value,
+    writable: true,
+  });
+
+  return () => {
+    if (descriptor) {
+      Object.defineProperty(globalThis, name, descriptor);
+      return;
+    }
+
+    Reflect.deleteProperty(globalThis, name);
+  };
+}
+
 describe('islands strategy validation and fallbacks', () => {
   test('a missing data-client keeps the load default', async () => {
     setBody('<div data-island="demo"></div>');
@@ -1317,6 +1440,137 @@ describe('islands strategy validation and fallbacks', () => {
     await waitFor(() => initCalls === 2);
     expect(errors).toHaveLength(2);
     dispose();
+  });
+
+  test('an invalid custom strategy reports through onError and stays inactive', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const errors: unknown[] = [];
+    let resolveCalls = 0;
+    const runtime = createIslandRuntime({
+      getStrategy: (() => 'visble') as never,
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => {
+        resolveCalls += 1;
+        return {
+          init() {},
+        };
+      },
+    });
+
+    runtime.start(document);
+    await settle();
+
+    expect(errors).toHaveLength(1);
+    expect(firstError(errors).message).toContain(
+      'Unknown island activation strategy "visble"',
+    );
+    expect(resolveCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
+  test('idle forwards idleTimeout and cancels the idle callback', () => {
+    setBody('<div data-island="demo" data-client="idle"></div>');
+
+    let requestOptions: IdleRequestOptions | undefined;
+    let canceledId: number | null = null;
+    const restoreRequest = replaceGlobal('requestIdleCallback', ((
+      _callback: IdleRequestCallback,
+      options?: IdleRequestOptions,
+    ): number => {
+      requestOptions = options;
+      return 17;
+    }) as typeof globalThis.requestIdleCallback);
+    const restoreCancel = replaceGlobal('cancelIdleCallback', ((
+      id: number,
+    ): void => {
+      canceledId = id;
+    }) as typeof globalThis.cancelIdleCallback);
+
+    try {
+      const runtime = createIslandRuntime({
+        idleTimeout: 2500,
+        resolve: async () => ({
+          init() {},
+        }),
+      });
+
+      const dispose = runtime.start(document);
+
+      expect(requestOptions).toEqual({ timeout: 2500 });
+      expect(canceledId).toBeNull();
+
+      dispose();
+      expect(canceledId).toBe(17);
+
+      runtime.destroy();
+    } finally {
+      restoreCancel();
+      restoreRequest();
+    }
+  });
+
+  test('visible forwards visibleRootMargin and deduplicates pending scans', () => {
+    setBody('<div data-island="demo" data-client="visible"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let observerOptions: IntersectionObserverInit | undefined;
+    let observed: Element | null = null;
+    let disconnectCalls = 0;
+    const FakeIntersectionObserver = class {
+      constructor(
+        _callback: IntersectionObserverCallback,
+        options?: IntersectionObserverInit,
+      ) {
+        observerOptions = options;
+      }
+
+      disconnect(): void {
+        disconnectCalls += 1;
+      }
+
+      observe(target: Element): void {
+        observed = target;
+      }
+    };
+    const restoreObserver = replaceGlobal(
+      'IntersectionObserver',
+      FakeIntersectionObserver as unknown as typeof IntersectionObserver,
+    );
+
+    try {
+      const runtime = createIslandRuntime({
+        resolve: async () => ({
+          init() {},
+        }),
+        visibleRootMargin: '250px 0px',
+      });
+
+      const firstDispose = runtime.start(document);
+      const secondDispose = runtime.scan(document);
+
+      expect(observerOptions).toEqual({ rootMargin: '250px 0px' });
+      expect(observed).toBe(element);
+      expect(disconnectCalls).toBe(0);
+
+      secondDispose();
+      expect(disconnectCalls).toBe(1);
+
+      firstDispose();
+      expect(disconnectCalls).toBe(1);
+
+      runtime.destroy();
+    } finally {
+      restoreObserver();
+    }
   });
 
   test('idle falls back to a short timer without requestIdleCallback', async () => {

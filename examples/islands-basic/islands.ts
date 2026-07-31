@@ -33,6 +33,10 @@ const runtime = createIslandRuntime({
   // Islands marked data-manual opt out of scanning; the flaky island below is
   // hydrated explicitly so its designed first failure only happens on demand.
   selector: '[data-island]:not([data-manual])',
+  // Bound idle waiting and begin visible hydration shortly before the element
+  // reaches the viewport.
+  idleTimeout: 2000,
+  visibleRootMargin: '200px 0px',
   resolve: (name) => {
     const load = modules[name];
     if (!load) {

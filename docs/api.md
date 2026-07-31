@@ -294,6 +294,8 @@ Behavior:
 
 - returns listener cleanup
 - registers cleanup with current owner when one exists
+- native event names infer their DOM event type and listener `this` target in
+  TypeScript; custom names fall back to `Event`
 - cleanup is safe to call more than once
 
 ### `when(parent, condition, render, fallback?, options?)`
@@ -401,6 +403,8 @@ Behavior:
   settle; a never-settling init therefore delays the replacement
 - a missing `data-client` defaults to `load`; an empty or unrecognized value is
   reported through `onError` and leaves the island inactive (fail closed)
+- an invalid value returned by a custom `getStrategy` follows the same
+  fail-closed path
 - a missing or empty island name is a hydration failure; scheduled paths report
   it through `onError`, while direct `hydrate(element)` calls reject
 - a resolved module without a supported `init` export fails in the same way
@@ -413,6 +417,10 @@ Behavior:
 - `getProps(element)`
 - `getStrategy(element)`
 - `getMediaQuery(element)`
+- `idleTimeout` — maximum wait passed to `requestIdleCallback` for `idle`
+  islands
+- `visibleRootMargin` — `IntersectionObserver` root margin for `visible`
+  islands, useful for starting shortly before they enter the viewport
 - `onError(error, element, name)` — reports scheduled background hydration
   failures, including missing names, unsupported module shapes, and invalid
   `init()` cleanup returns;

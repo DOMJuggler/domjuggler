@@ -5,6 +5,7 @@ import { parseJsonAttribute } from './props.js';
 import { collectIslands } from './scan.js';
 import { isActivationStrategy, scheduleHydration } from './strategies.js';
 import type {
+  IslandActivationStrategy,
   IslandInit,
   IslandRuntime,
   IslandRuntimeOptions,
@@ -49,14 +50,25 @@ function normalizeIslandInit<Props>(
   return null;
 }
 
+function requireActivationStrategy(value: unknown): IslandActivationStrategy {
+  if (isActivationStrategy(value)) {
+    return value;
+  }
+
+  throw new Error(
+    `Unknown island activation strategy ${JSON.stringify(value)} — ` +
+      'expected "load", "idle", "visible", or "media".',
+  );
+}
+
 /**
  * Creates an island runtime that discovers, schedules, and hydrates island
  * components in the DOM. The runtime manages the full lifecycle:
  * 1. `scan()` / `start()` — find island elements via a CSS selector
  * 2. schedule — defer hydration according to each island's activation
  *    strategy
- * 3. hydrate — dynamically import the island module, call `init()`, store
- *    the cleanup
+ * 3. hydrate — ask the configured `resolve` function for the island module,
+ *    call `init()`, and store the cleanup
  * 4. `destroy()` — tear down active islands, cancel schedules, and invalidate
  *    pending hydrations
  *
@@ -129,14 +141,7 @@ export function createIslandRuntime<Props = unknown>(
         return 'load';
       }
 
-      if (isActivationStrategy(strategy)) {
-        return strategy;
-      }
-
-      throw new Error(
-        `Unknown island activation strategy ${JSON.stringify(strategy)} — ` +
-          `expected "load", "idle", "visible", or "media".`,
-      );
+      return requireActivationStrategy(strategy);
     });
 
   // Read the media query string (for strategy='media') from data-media.
@@ -333,11 +338,12 @@ export function createIslandRuntime<Props = unknown>(
       // for this island, not a configuration error of the scan. The media
       // query is only read for 'media' islands, so a throwing getMediaQuery
       // never affects islands that do not use it.
-      const strategy = getStrategy(element);
+      const strategy = requireActivationStrategy(getStrategy(element));
       const mediaQuery = strategy === 'media' ? getMediaQuery(element) : null;
 
       cleanup = scheduleHydration({
         element,
+        idleTimeout: options.idleTimeout,
         load: () => {
           // Scheduled background hydration: route any failure to onError
           // instead of leaving an unhandled rejection.
@@ -347,6 +353,7 @@ export function createIslandRuntime<Props = unknown>(
         },
         mediaQuery,
         strategy,
+        visibleRootMargin: options.visibleRootMargin,
       });
     } catch (error) {
       tokens.delete(element);

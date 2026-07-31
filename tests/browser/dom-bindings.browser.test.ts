@@ -636,6 +636,31 @@ describe('DOM bindings', () => {
     expect(clicks).toBe(0);
   });
 
+  test('event cleanup accepts the boolean capture shorthand', () => {
+    const parent = document.createElement('div');
+    const button = document.createElement('button');
+    let capturedClicks = 0;
+
+    parent.append(button);
+
+    const cleanup = on(
+      parent,
+      'click',
+      () => {
+        capturedClicks += 1;
+      },
+      true,
+    );
+
+    button.click();
+    expect(capturedClicks).toBe(1);
+
+    cleanup();
+    button.click();
+
+    expect(capturedClicks).toBe(1);
+  });
+
   test('mount clears existing children before setup while enhance preserves them', () => {
     const enhanced = document.createElement('main');
     const mounted = document.createElement('main');

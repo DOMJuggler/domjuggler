@@ -419,6 +419,17 @@ describe('core reactivity', () => {
     expect(childRuns).toBe(0);
   });
 
+  test('memos cannot detach after their owner closes during setup', () => {
+    expect(() => {
+      root((dispose) => {
+        dispose();
+        memo(() => 1);
+      });
+    }).toThrow(
+      'Cannot create or register owned work after its owner has been disposed.',
+    );
+  });
+
   test('parent root disposal tears down nested child roots', () => {
     const calls: string[] = [];
     let disposeParent!: () => void;
@@ -467,6 +478,39 @@ describe('core reactivity', () => {
     disposeParent();
 
     expect(calls).toEqual(['child cleanup', 'parent cleanup']);
+  });
+
+  test('owner disposal remains best-effort after a child cleanup throws', () => {
+    const calls: string[] = [];
+    let disposeParent!: () => void;
+
+    root((dispose) => {
+      disposeParent = dispose;
+
+      onCleanup(() => {
+        calls.push('parent cleanup');
+      });
+
+      root(() => {
+        onCleanup(() => {
+          calls.push('healthy child cleanup');
+        });
+      });
+
+      root(() => {
+        onCleanup(() => {
+          calls.push('failing child cleanup');
+          throw new Error('child cleanup failed');
+        });
+      });
+    });
+
+    expect(disposeParent).toThrow('child cleanup failed');
+    expect(calls).toEqual([
+      'failing child cleanup',
+      'healthy child cleanup',
+      'parent cleanup',
+    ]);
   });
 
   test('effects that throw on initial run are disposed before propagating', () => {
@@ -614,6 +658,28 @@ describe('core reactivity', () => {
     expect(values).toEqual([0, 1]);
   });
 
+  test('batch preserves its callback error when the final flush also fails', () => {
+    const [count, setCount] = signal(0);
+    let effectRuns = 0;
+
+    effect(() => {
+      effectRuns += 1;
+
+      if (count() > 0) {
+        throw new Error('effect failed');
+      }
+    });
+
+    expect(() => {
+      batch(() => {
+        setCount(1);
+        throw new Error('batch failed');
+      });
+    }).toThrow('batch failed');
+
+    expect(effectRuns).toBe(2);
+  });
+
   test('subscriber snapshots tolerate mid-flush subscription changes', () => {
     const [source, setSource] = signal(0);
     const [enabled, setEnabled] = signal(true);
@@ -687,6 +753,30 @@ describe('core reactivity', () => {
     // The full subscriber set remains live after the first wide flush.
     expect(() => setSource(2)).not.toThrow();
     expect(runs.every((count) => count === 3)).toBe(true);
+
+    for (const dispose of disposers) {
+      dispose();
+    }
+  });
+
+  test('wide flushes do not remove queue entries from the front', () => {
+    const [source, setSource] = signal(0);
+    const disposers = Array.from({ length: 32 }, () =>
+      effect(() => {
+        source();
+      }),
+    );
+    const originalShift = Array.prototype.shift;
+
+    Array.prototype.shift = (): never => {
+      throw new Error('front-removal makes a wide queue superlinear');
+    };
+
+    try {
+      expect(() => setSource(1)).not.toThrow();
+    } finally {
+      Array.prototype.shift = originalShift;
+    }
 
     for (const dispose of disposers) {
       dispose();

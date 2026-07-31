@@ -57,6 +57,8 @@ Only `data-island` is required. If `data-client` is missing, the runtime uses
 import { createIslandRuntime } from "domjuggler/islands";
 
 const runtime = createIslandRuntime({
+  idleTimeout: 2000,
+  visibleRootMargin: "200px 0px",
   resolve: (name) => {
     // data-island is markup input — validate it before it becomes an import.
     if (!/^[a-z0-9-]+$/.test(name)) {
@@ -73,6 +75,13 @@ const cleanup = runtime.start(document);
 strategy your host supports — but constrain the name first, or resolve through
 an allowlist, because it comes from page markup (see
 [Treat island names and props as untrusted](#treat-island-names-and-props-as-untrusted)).
+
+`idleTimeout` is forwarded as the maximum wait for `requestIdleCallback`.
+`visibleRootMargin` is forwarded to `IntersectionObserver`, so a positive
+margin can start loading shortly before the element reaches the viewport.
+These are runtime-wide defaults for their respective strategies; they do not
+change `load` or `media` islands. On platforms without the relevant API, the
+fallback behavior below still applies.
 
 ## Island Module
 
@@ -145,8 +154,10 @@ Supported values:
 
 - `load`: activate after a queued task once `start()` or `scan()` has seen the
   island — near-immediate, not literally "on page load"
-- `idle`: activate through `requestIdleCallback`
-- `visible`: activate when `IntersectionObserver` reports visibility
+- `idle`: activate through `requestIdleCallback`; `idleTimeout` can bound
+  the wait
+- `visible`: activate when `IntersectionObserver` reports visibility;
+  `visibleRootMargin` can begin work before the element enters the viewport
 - `media`: activate when the `data-media` query matches
 
 A missing `data-client` attribute uses the `load` default. A present value is
@@ -161,8 +172,8 @@ Deferred strategies degrade deliberately when a platform capability is missing.
 The degraded behavior is a scheduled load — activation still happens, just
 without the deferral:
 
-- `idle` without `requestIdleCallback` (for example Safari) becomes a
-  one-millisecond timer: near-eager rather than meaningfully idle
+- `idle` without `requestIdleCallback` becomes a one-millisecond timer:
+  near-eager rather than meaningfully idle
 - `visible` without `IntersectionObserver` becomes a scheduled load
 - `media` with no `data-media` query becomes a scheduled load
 
@@ -272,6 +283,7 @@ It is invoked for every scheduled background failure:
 - an `init()` return value other than a cleanup function, `null`, or
   `undefined`
 - a throwing `getName`, `getProps`, `getStrategy`, or `getMediaQuery`
+- an invalid value returned by a custom `getStrategy`
 - a cleanup that throws while disposing a stale async init result
 
 A direct `hydrate(element)` call is caller-owned: it rejects (or throws) to you

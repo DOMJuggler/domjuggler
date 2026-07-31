@@ -47,6 +47,8 @@ function collectMarkdown(dir) {
 
 /** @type {{ body: string, extension: 'ts' | 'js', source: string }[]} */
 const snippets = [];
+/** @type {{ line: number, source: string }[]} */
+const unclosedFences = [];
 
 for (const file of collectMarkdown(rootDir)) {
   const lines = readFileSync(file, 'utf8').split('\n');
@@ -54,13 +56,15 @@ for (const file of collectMarkdown(rootDir)) {
   let capture = null;
   /** @type {string[]} */
   let buffer = [];
+  let openingLine = 0;
 
-  for (const line of lines) {
+  for (const [lineIndex, line] of lines.entries()) {
     const open = line.match(/^\s*```(ts|js) verify\s*$/);
 
     if (capture === null && open) {
       capture = open[1] === 'ts' ? 'ts' : 'js';
       buffer = [];
+      openingLine = lineIndex + 1;
       continue;
     }
 
@@ -71,6 +75,7 @@ for (const file of collectMarkdown(rootDir)) {
         source: file,
       });
       capture = null;
+      openingLine = 0;
       continue;
     }
 
@@ -78,9 +83,23 @@ for (const file of collectMarkdown(rootDir)) {
       buffer.push(line);
     }
   }
+
+  if (capture !== null) {
+    unclosedFences.push({ line: openingLine, source: file });
+  }
 }
 
 console.log('\ndoc snippet check');
+
+if (unclosedFences.length > 0) {
+  console.error('doc snippet check failed: unclosed verified fence(s)');
+
+  for (const fence of unclosedFences) {
+    console.error(`  ${fence.source.slice(rootDir.length + 1)}:${fence.line}`);
+  }
+
+  process.exit(1);
+}
 
 if (snippets.length === 0) {
   console.log('  ✓ no verified fences found (opt in with ```ts verify)');

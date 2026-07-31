@@ -25,7 +25,8 @@ JavaScript-owned single-page app when you want one.
   and rescanning inserted HTML.
 - [TypeScript](./typescript.md) covers typing signals, bindings, and island
   props — the types ship with the package, so no `@types` install is needed.
-- [API Reference](./api.md) lists every public function and type.
+- [API Reference](./api.md) is the canonical public-surface reference and lists
+  every public function and type.
 - [Architecture](./architecture.md) explains package boundaries and internal
   design choices.
 - [Technical Reading Path](./technical-tutorial.md) points maintainers through
@@ -47,7 +48,8 @@ JavaScript-owned single-page app when you want one.
 - anchored keyed `each()` list regions
 - host-agnostic islands scanning, scheduling, hydration, cleanup, and retry
 - islands `onError` reporting for scheduled background failures, and `load` /
-  `idle` / `visible` / `media` activation strategies
+  `idle` / `visible` / `media` activation strategies with configurable idle
+  timeout and visibility root margin
 
 Runnable examples live under `examples/`. The eight Vite examples run with
 `npm run examples:dev`; the static no-bundler demos run with

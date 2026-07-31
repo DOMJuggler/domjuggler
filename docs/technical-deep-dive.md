@@ -86,7 +86,7 @@ Validation is spread across a few places:
 - [tests/unit/core-reactivity.test.ts](../tests/unit/core-reactivity.test.ts) validates initial core graph behavior
 - [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts) validates browser DOM access and parts of the islands lifecycle
 - [tests/browser/islands.browser.test.ts](../tests/browser/islands.browser.test.ts) validates the islands `onError` policy, all four activation strategies, and retry/disposal robustness
-- [scripts/check-examples.mjs](../scripts/check-examples.mjs) browser-smokes built examples, including a path-prefix deployment pass
+- [scripts/check-examples.mjs](../scripts/check-examples.mjs) browser-smokes built examples under the Trusted Types CSP, including a path-prefix deployment pass
 - [scripts/check-size.mjs](../scripts/check-size.mjs) gates per-entry gzip budgets
 - [scripts/check-doc-links.mjs](../scripts/check-doc-links.mjs) validates Markdown links and anchors
 - [scripts/check-doc-snippets.mjs](../scripts/check-doc-snippets.mjs) type-checks opted-in doc snippets
@@ -220,7 +220,8 @@ It behaves as follows:
   owned cleanup; throwing memos remain directly retryable
 - the effect reruns when tracked signals or memos change
 - the runtime unsubscribes and resubscribes on each rerun
-- queued reruns are deduplicated and flushed synchronously outside batches
+- queued reruns are deduplicated and flushed synchronously outside batches;
+  the FIFO queue uses a forward cursor so wide fan-out drains in linear time
 - the returned dispose function unsubscribes the effect and runs owned cleanups
 
 #### `batch()` and `untrack()`
@@ -243,7 +244,7 @@ These hold the runtime foundation:
 
 - `SignalNode`, `MemoNode`, and `EffectNode`
 - `clean`, `check`, `dirty`, `running`, and `disposed` states
-- synchronous flush queue with effect deduplication
+- synchronous cursor-drained flush queue with effect deduplication
 - nested owner tree disposal
 
 This core is intentionally small.
@@ -315,6 +316,8 @@ Accessor values are bound through effects. Inside `enhance()` or `root()` those 
 - adds an event listener
 - returns a cleanup function that removes it
 - registers that cleanup with the current owner scope when called inside `enhance()` or `root()`
+- infers native event types and the listener `this` target in TypeScript,
+  while arbitrary event names fall back to `Event`
 
 This pairs naturally with `enhance()` and the cleanup scope behavior.
 
@@ -427,8 +430,10 @@ That makes the runtime forgiving around malformed or missing `data-props`.
 [src/islands/strategies.ts](../src/islands/strategies.ts) contains the deferred hydration policy:
 
 - `load`: microtask scheduling through [src/internal/scheduler.ts](../src/internal/scheduler.ts)
-- `idle`: `requestIdleCallback` with a `setTimeout()` fallback
-- `visible`: `IntersectionObserver`
+- `idle`: `requestIdleCallback`, optionally bounded by `idleTimeout`, with
+  a `setTimeout()` fallback
+- `visible`: `IntersectionObserver`, optionally configured by
+  `visibleRootMargin`
 - `media`: `matchMedia`
 
 This file is a good example of the package style:

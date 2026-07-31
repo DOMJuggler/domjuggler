@@ -41,6 +41,7 @@ const pages = [
 // The Vite build is also served below this prefix to verify that example
 // navigation and assets stay functional when not deployed at the site root.
 const PREFIX = '/nested/site';
+const TRUSTED_TYPES_CSP = "require-trusted-types-for 'script'";
 
 /**
  * @param {string | undefined} rawUrl
@@ -92,9 +93,17 @@ const server = createServer((request, response) => {
     return;
   }
 
-  response.writeHead(200, {
-    'Content-Type': MIME[extname(target)] ?? 'application/octet-stream',
-  });
+  const extension = extname(target);
+  /** @type {Record<string, string>} */
+  const headers = {
+    'Content-Type': MIME[extension] ?? 'application/octet-stream',
+  };
+
+  if (extension === '.html') {
+    headers['Content-Security-Policy'] = TRUSTED_TYPES_CSP;
+  }
+
+  response.writeHead(200, headers);
   createReadStream(target).pipe(response);
 });
 
@@ -145,6 +154,11 @@ try {
       );
     }
 
+    if (response.headers()['content-security-policy'] !== TRUSTED_TYPES_CSP) {
+      throw new Error(
+        `${path} was not served with the Trusted Types CSP smoke policy.`,
+      );
+    }
     const heading = await page.locator('h1').textContent();
 
     if (heading?.trim() !== expectedHeading) {

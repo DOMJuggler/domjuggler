@@ -24,8 +24,8 @@ Work the phases in order. They go **foundation-first (inside-out)**: the engine
 at the bottom, the public API at the top. Budget ~30–60 min per phase; the graph
 (Phase 2) and regions (Phase 6) are the dense ones — give them more.
 
-The `src/` tree is about 2,900 lines including JSDoc and types (roughly 1,750 of
-actual logic) — small enough that you can genuinely read all of it.
+The `src/` tree is about 3,100 lines including JSDoc and types — small enough
+that you can genuinely read all of it.
 
 ---
 
@@ -192,11 +192,10 @@ bundlers) vs [tsdown.standalone.config.ts](../tsdown.standalone.config.ts) (one
 self-contained file, `dts: false` so it reuses the main `dist/index.d.ts`).
 
 **Verify:** [tests/unit/exports.test.ts](../tests/unit/exports.test.ts)
-smoke-checks the *planned* surface — it asserts a few representative exports are
-present and that island internals stay out, rather than pinning the complete
-export list. Treat it as a sketch of "what counts as public," and read the
-barrels themselves for the full picture. Run `npm run test:unit`; the `exports`
-test passes. You now know the shape of everything the rest of the tour explains.
+pins the exact runtime export lists for every public layer and confirms island
+internals stay private. Read the barrels alongside it for type-only exports.
+Run `npm run test:unit`; the test passes. You now know the shape of everything
+the rest of the tour explains.
 
 ---
 
@@ -215,8 +214,8 @@ regions, `enhance`, islands) hangs its teardown here.
 > The single most important file in the codebase. Understand it first and
 > everything else clicks.
 
-**Read:** [src/internal/owner.ts](../src/internal/owner.ts) (204 lines — read
-the whole thing).
+**Read:** [src/internal/owner.ts](../src/internal/owner.ts) — it is short enough
+to read in one sitting.
 
 **The data structure.** An `Owner` is just
 `{ children, cleanups, finalizers, parent, disposed, parentIndex, childTombstones }`
@@ -394,6 +393,9 @@ This sub-section is *why your updates appear when they do.*
 - Effects don't run inline when marked dirty — they're pushed onto `effectQueue`
   with a `queued` dedup flag (`enqueueEffect`, [graph.ts](../src/internal/graph.ts)),
   so an effect can be marked ten times but runs once per flush.
+- The FIFO queue drains with a forward cursor rather than removing its first
+  item repeatedly, so a write that fans out to thousands of independent
+  effects remains linear in queue width.
 - `flushIfNeeded` ([graph.ts](../src/internal/graph.ts)) flushes **only when
   `batchDepth === 0 && executionDepth === 0 && !flushing`.** Read that condition
   slowly — it is the entire update-timing model in one line:
@@ -442,8 +444,8 @@ This sub-section is *why your updates appear when they do.*
    "Reactive update depth exceeded." fire.
 
 **Verify:** [tests/unit/core-reactivity.test.ts](../tests/unit/core-reactivity.test.ts)
-(~600 lines) is the executable spec for this phase — read it. Then `npm run bench`
-and connect each benchmark (fan-out, diamonds, batching,
+is the executable spec for this phase — read it. Then `npm run bench` and
+connect each benchmark (wide fan-out, diamonds, batching,
 [bench/core.bench.ts](../bench/core.bench.ts)) to the code path you just learned.
 
 ---
@@ -463,12 +465,13 @@ layers above will rely on.
 [untrack.ts](../src/core/untrack.ts) · [types.ts](../src/core/types.ts).
 
 Each file is a documented one-liner over Phase 1/2 internals. The value here is
-the *mapping* and the JSDoc (the canonical contract). Four spots reward a pause:
+the *mapping* and the local JSDoc contracts; the
+[API Reference](./api.md) is the canonical public-surface reference. Four spots
+reward a pause:
 
-- `effect()` ([effect.ts](../src/core/effect.ts)) has **two overloads**: return a
-  `Cleanup`, or rely on `onCleanup()`. A returned function is registered via
-  `addOwnerCleanup` ([graph.ts](../src/internal/graph.ts)) — the convenience
-  path layered on top of the primary `onCleanup` hook.
+- `effect()` ([effect.ts](../src/core/effect.ts)) has one generic signature
+  that rejects Promise-like results. Its synchronous body can return a
+  `Cleanup` or rely on `onCleanup()`; both paths belong to that effect run.
 - `root()` ([root.ts](../src/core/root.ts)) disposes itself if setup throws — the
   only error path in the core wrappers, and the safety net `enhance` builds on
   in Phase 5.
@@ -722,8 +725,8 @@ a small but careful state machine layered on the cancellation primitive from
   | `data-client` | Mechanism | Fallback |
   |---|---|---|
   | `load` (default) | `queueMicrotask` | — |
-  | `idle` | `requestIdleCallback` | `setTimeout(…, 1)` |
-  | `visible` | `IntersectionObserver` | scheduled load |
+  | `idle` | `requestIdleCallback` + optional `idleTimeout` | `setTimeout(…, 1)` |
+  | `visible` | `IntersectionObserver` + optional `visibleRootMargin` | scheduled load |
   | `media` | `matchMedia` + `change` | scheduled load if no query / already matching |
 
 **Then the state machine — `createIslandRuntime`
@@ -800,8 +803,9 @@ section of Architecture and [SECURITY.md](../SECURITY.md), then the enforcement:
 [scripts/check-no-html-sinks.mjs](../scripts/check-no-html-sinks.mjs) and its test
 [tests/unit/check-no-html-sinks.test.ts](../tests/unit/check-no-html-sinks.test.ts).
 You can now confirm the claim yourself from what you read: `text` writes
-`textContent` (P4), regions insert real nodes between comments (P6), islands use
-plain `import()` (P7) — there is no banned sink usage
+`textContent` (P4), regions insert real nodes between comments (P6), and
+islands delegate loading to the caller's `resolve` function (which may use
+`import()`) (P7) — there is no banned sink usage
 (`innerHTML`/`eval`/`<script>` & co.) in the **library source or the teaching
 surfaces** (README, docs, examples, JSDoc). Run `npm run check:sinks`. (The guard
 carries a small `DENYLIST` — `AGENTS.md`, the guard script and its own fixtures,
@@ -816,9 +820,10 @@ multi-entry build) vs [tsdown.standalone.config.ts](../tsdown.standalone.config.
 (separate `unit` + `browser` projects). Then read the `check` script in
 [package.json](../package.json): build fresh → lint → sink guard → typecheck
 (lib + examples + scripts) → full Chromium/Firefox/WebKit matrix → `publint` +
-`attw`. That one command is the contract every change must satisfy. (It does not
-check this document's line anchors, though — those were verified by hand, so
-expect a little drift as the source evolves.)
+`attw`. The built-example Chromium smoke also serves every HTML page with the
+Trusted Types CSP. That one command is the contract every change must satisfy;
+`check:links` validates this document's links and heading anchors in the same
+gate.
 
 ---
 

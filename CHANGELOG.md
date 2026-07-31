@@ -8,15 +8,3 @@ publishing, move those entries into a dated version section and leave a fresh
 `Unreleased` section above it.
 
 ## [Unreleased]
-
-### Added
-
-- Fine-grained reactive primitives: signals, memos, effects, batching, owner
-  scopes, cleanup registration, and untracked reads.
-- DOM-first enhancement, mounting, reactive bindings, anchored conditionals,
-  and keyed lists.
-- Host-agnostic island discovery and hydration with load, idle, visible, and
-  media activation strategies.
-- A self-contained standalone build for browsers that do not use a bundler.
-- Runnable bundled and no-bundler examples, API guides, and release-readiness
-  checks.

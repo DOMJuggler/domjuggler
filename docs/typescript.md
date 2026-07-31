@@ -167,33 +167,43 @@ classList(panel, () => ({ "is-open": open(), "is-busy": saving() }));
 style(panel, () => ({ opacity: open() ? 1 : 0, "--gap": "8px" }));
 ```
 
-## Events Give You A Base Event
+## Events Infer Native Event Types
 
-`on(target, type, handler)` is not typed by event name: `type` is a `string` and
-the handler receives a plain `Event`, not a narrowed `MouseEvent` or
-`InputEvent`. This keeps `on()` a thin wrapper over `addEventListener`, but it
-means you narrow the parts you need yourself.
+`on(target, type, handler)` maps native event names through the target's DOM
+event map. A button `click` receives `MouseEvent`, an input `keydown`
+receives `KeyboardEvent`, and `window` / `document` use their own maps.
+Function listeners also infer `this` as the target:
 
-The cleanest approach is to read typed state from the element you already have in
-scope, rather than from `event.target` (which is `EventTarget | null`):
+```ts verify
+import { on } from "domjuggler/dom";
 
-```ts
-const field = document.querySelector<HTMLInputElement>("#name")!;
+const button = document.createElement("button");
+const input = document.createElement("input");
 
-on(field, "input", () => setName(field.value)); // field is HTMLInputElement
+on(button, "click", function (event) {
+  const mouse: MouseEvent = event;
+  const target: HTMLButtonElement = this;
+  console.log(mouse.type, target.disabled);
+});
 
-on(button, "click", (event) => {
-  event.preventDefault();       // Event members are available
-  setCount((n) => n + 1);
+on(input, "keydown", (event) => {
+  const keyboard: KeyboardEvent = event;
+  console.log(keyboard.key);
 });
 ```
 
-When you do need something off the event, narrow explicitly with
-`currentTarget` (the element the listener is attached to):
+Arbitrary event names and targets known only as `EventTarget` intentionally
+fall back to the base `Event`. Narrow or type your custom event explicitly
+when you need its payload. As with the platform API, `event.target` and
+`event.currentTarget` retain their standard broad DOM types, so reading the
+already-typed element in scope is often simplest:
 
-```ts
-on(field, "input", (event) => {
-  setName((event.currentTarget as HTMLInputElement).value);
+```ts verify
+import { on } from "domjuggler/dom";
+
+const field = document.createElement("input");
+on(field, "input", () => {
+  console.log(field.value);
 });
 ```
 

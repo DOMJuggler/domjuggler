@@ -80,7 +80,8 @@ conditional/list, and shared-state patterns.
 - DOM bindings that update in place: `text`, `attr`, `prop`, `classList`, `style`, `on`
 - `enhance()` for existing HTML and `mount()` for client-owned containers
 - anchored `when()` conditionals and keyed `each()` lists — they update a slice of the DOM, never re-rendering the parent
-- a small islands runtime with `load`, `idle`, `visible`, and `media` activation strategies
+- a small islands runtime with `load`, `idle`, `visible`, and `media`
+  strategies plus idle-timeout and visibility-margin options
 - automatic cleanup through an owner tree: disposing a scope tears down its effects, listeners, and owner-managed region DOM
 
 ## Public entry points
@@ -139,9 +140,9 @@ ES modules.
 ## Development
 
 domjuggler builds with `tsdown`, lints and formats with `biome`, type-checks with
-strict `typescript`, and tests with `vitest` (unit) plus Vitest Browser Mode on
-Playwright (Chromium, Firefox, WebKit). `publint` and `attw` validate the
-published package. See [CONTRIBUTING.md](https://github.com/domjuggler/domjuggler/blob/main/CONTRIBUTING.md) for setup,
+strict `typescript`, and tests with `vitest` (unit) plus Vitest Browser Mode
+on Playwright-provided Chromium, Firefox, and WebKit engine builds. `publint`
+and `attw` validate the published package. See [CONTRIBUTING.md](https://github.com/domjuggler/domjuggler/blob/main/CONTRIBUTING.md) for setup,
 [AGENTS.md](https://github.com/domjuggler/domjuggler/blob/main/AGENTS.md) for contributor conventions and package boundaries,
 and [SECURITY.md](https://github.com/domjuggler/domjuggler/blob/main/SECURITY.md) for the security policy.
 
@@ -157,14 +158,14 @@ Common commands:
 
 ```bash
 npm run build         # build dist/
-npm test              # unit + browser on Chromium, Firefox, and WebKit
+npm test              # unit + browser on Playwright Chromium, Firefox, and WebKit engines
 npm run test:unit     # unit tests only (Node)
 npm run test:browser  # browser tests on Chromium only
 npm run test:coverage # whole-src coverage report: unit + browser on Chromium (never gates)
 npm run test:coverage:unit  # fast Node-only coverage — core graph only; DOM/islands read low by design (never gates)
 npm run precommit     # typecheck (lib + examples + scripts) + unit + full Chromium+Firefox+WebKit tests
 npm run check         # full gate: builds + example smoke + lint + types + full browser matrix + package checks
-npm run check:examples # Chromium-smoke prepared Vite builds + the copied standalone demo
+npm run check:examples # Chromium-smoke prepared examples under Trusted Types CSP
 npm run check:sinks   # ban HTML-string sinks (innerHTML & co) from source and teaching material (gates in check)
 npm run check:size    # gzipped size budgets per entry (gates in check)
 npm run check:links   # validate local and same-repo GitHub Markdown links/anchors (gates in check)

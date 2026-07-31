@@ -4,26 +4,30 @@ import type { IslandActivationStrategy } from './types.js';
 
 // Must list every member of IslandActivationStrategy; the satisfies clause
 // rejects entries outside the union.
-const activationStrategies = [
-  'load',
-  'idle',
-  'visible',
-  'media',
-] as const satisfies readonly IslandActivationStrategy[];
+const activationStrategies: Readonly<Record<IslandActivationStrategy, true>> = {
+  idle: true,
+  load: true,
+  media: true,
+  visible: true,
+};
 
 // Exact-match guard for markup-supplied strategy strings (no trimming or
 // case folding) — the boundary between attribute text and the typed union.
 export function isActivationStrategy(
-  value: string,
+  value: unknown,
 ): value is IslandActivationStrategy {
-  return (activationStrategies as readonly string[]).includes(value);
+  return (
+    typeof value === 'string' && Object.hasOwn(activationStrategies, value)
+  );
 }
 
 export interface ScheduleHydrationOptions {
   element: Element;
+  idleTimeout?: number | undefined;
   load: () => void;
   mediaQuery?: string | null;
   strategy: IslandActivationStrategy;
+  visibleRootMargin?: string | undefined;
 }
 
 // Defers island hydration based on the chosen activation strategy.
@@ -37,24 +41,29 @@ export interface ScheduleHydrationOptions {
 //   'load'    — (default) schedules on the microtask queue for near-immediate load
 export function scheduleHydration({
   element,
+  idleTimeout,
   load,
   mediaQuery,
   strategy,
+  visibleRootMargin,
 }: ScheduleHydrationOptions): Cleanup {
   switch (strategy) {
     // Hydrate when the browser is idle, minimising impact on input latency.
     case 'idle': {
       if ('requestIdleCallback' in globalThis) {
-        const id = globalThis.requestIdleCallback(() => {
-          load();
-        });
+        const id = globalThis.requestIdleCallback(
+          () => {
+            load();
+          },
+          idleTimeout === undefined ? undefined : { timeout: idleTimeout },
+        );
 
         return () => {
           globalThis.cancelIdleCallback(id);
         };
       }
 
-      // Fallback for environments without requestIdleCallback (e.g. Safari <16).
+      // Fallback for environments without requestIdleCallback.
       const timeoutId = globalThis.setTimeout(load, 1);
       return () => {
         globalThis.clearTimeout(timeoutId);
@@ -70,12 +79,17 @@ export function scheduleHydration({
         return scheduleTask(load);
       }
 
-      const observer = new IntersectionObserver((entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer.disconnect();
-          load();
-        }
-      });
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            observer.disconnect();
+            load();
+          }
+        },
+        visibleRootMargin === undefined
+          ? undefined
+          : { rootMargin: visibleRootMargin },
+      );
 
       observer.observe(element);
 
@@ -114,9 +128,12 @@ export function scheduleHydration({
       };
     }
 
-    // Default ('load') — schedule on the microtask queue for near-immediate
+    // 'load' schedules on the microtask queue for near-immediate
     // hydration while still allowing cancellation.
-    default:
+    case 'load':
       return scheduleTask(load);
+
+    default:
+      throw new TypeError('Unknown island activation strategy.');
   }
 }

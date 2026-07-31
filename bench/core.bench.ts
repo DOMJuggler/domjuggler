@@ -6,6 +6,7 @@ import { batch, effect, memo, signal } from '../src/core/index.js';
 // with `npm run bench`. These report only — they are never a pass/fail gate.
 
 const UPDATES = 1000;
+const WIDE_UPDATES = 100;
 
 // One signal feeding `width` effects; the returned setter wakes all of them.
 function makeFanout(width: number): (value: number) => void {
@@ -40,6 +41,23 @@ describe(`signal fan-out (${UPDATES} writes)`, () => {
   bench('1000 effects', () => {
     for (let index = 0; index < UPDATES; index += 1) {
       fan1000(index);
+    }
+  });
+});
+
+describe(`wide signal fan-out (${WIDE_UPDATES} writes)`, () => {
+  const fan1000 = makeFanout(1000);
+  const fan10000 = makeFanout(10_000);
+
+  bench('1000 effects', () => {
+    for (let index = 0; index < WIDE_UPDATES; index += 1) {
+      fan1000(index);
+    }
+  });
+
+  bench('10,000 effects', () => {
+    for (let index = 0; index < WIDE_UPDATES; index += 1) {
+      fan10000(index);
     }
   });
 });

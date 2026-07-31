@@ -64,8 +64,9 @@ The runtime is implemented across these areas:
   owner scope; anchored `when()` conditionals and keyed `each()` lists using
   paired comment anchors with one owner scope per branch or row
 - `islands`: scanning, scheduling, hydration guards, explicit disposal,
-  retry-after-failure, the `onError` background-failure reporting path, and the
-  `load`, `idle`, `visible`, and `media` activation strategies
+  retry-after-failure, the `onError` background-failure reporting path, the
+  `load`, `idle`, `visible`, and `media` activation strategies, and runtime
+  `idleTimeout` / `visibleRootMargin` scheduling options
 
 Supporting tooling:
 
@@ -80,7 +81,7 @@ Supporting tooling:
   artifact over a tiny static server (`npm run examples:static`), kept out of the
   Vite build because they must use the published file, not the `src`-aliased
   build; `npm run check:examples` browser-smokes every built Vite page and the
-  copied self-hosted standalone demo (gated in `check`)
+  copied standalone demo under the Trusted Types CSP (gated in `check`)
 - a second, self-contained build for no-bundler browser use
   (`dist/standalone/domjuggler.js`, built by `tsdown.standalone.config.ts`): the
   **same public surface** as the `domjuggler` root entry inlined into one
@@ -103,7 +104,7 @@ Supporting tooling:
   and opt-in doc-snippet type-checking
   (`npm run check:snippets`, gated in `check`, `scripts/check-doc-snippets.mjs`;
   only fences opened as ```` ```ts verify ````/```` ```js verify ```` are
-  checked and must be self-contained modules)
+  checked, must be self-contained modules, and fail the gate if left unclosed)
 - inline no-bundler script type-checking (`npm run check:inline`, gated in
   `check`, `scripts/check-inline-scripts.mjs`): extracts the
   `<script type="module">` blocks from `examples/no-bundler/**` and checks

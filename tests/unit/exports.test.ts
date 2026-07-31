@@ -142,4 +142,52 @@ describe('public entry points', () => {
 
     expect(assertTypes).toBeTypeOf('function');
   });
+
+  test('on infers native events and the listener this target', () => {
+    const expectButtonTarget = (target: HTMLButtonElement): HTMLButtonElement =>
+      target;
+
+    const assertTypes = (
+      button: HTMLButtonElement,
+      input: HTMLInputElement,
+      browserWindow: Window,
+      browserDocument: Document,
+      customTarget: EventTarget,
+    ): void => {
+      dom.on(button, 'click', function (event) {
+        const mouseEvent: MouseEvent = event;
+        console.log(expectButtonTarget(this), mouseEvent);
+      });
+
+      dom.on(input, 'keydown', (event) => {
+        const keyboardEvent: KeyboardEvent = event;
+        console.log(keyboardEvent);
+      });
+
+      dom.on(browserWindow, 'popstate', (event) => {
+        const popStateEvent: PopStateEvent = event;
+        console.log(popStateEvent);
+      });
+
+      dom.on(browserDocument, 'visibilitychange', (event) => {
+        const documentEvent: Event = event;
+        console.log(documentEvent);
+      });
+
+      dom.on(customTarget, 'ready', (event) => {
+        const customEvent: Event = event;
+        console.log(customEvent);
+      });
+
+      dom.on(button, 'app:ready', (event) => {
+        const customEvent: Event = event;
+        console.log(customEvent);
+      });
+
+      // @ts-expect-error click handlers receive MouseEvent, not KeyboardEvent.
+      dom.on(button, 'click', (_event: KeyboardEvent) => {});
+    };
+
+    expect(assertTypes).toBeTypeOf('function');
+  });
 });

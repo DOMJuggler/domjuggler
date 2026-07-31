@@ -446,10 +446,15 @@ function flushEffects(): void {
   let firstError: unknown;
   let hasError = false;
   const effectRuns = new Map<EffectNode, number>();
+  let readIndex = 0;
 
   try {
-    while (effectQueue.length > 0) {
-      const node = effectQueue.shift();
+    // Drain by cursor instead of removing the first array item. Effects may
+    // append more work while this loop is running; the growing length keeps
+    // that work in the same flush without making wide fan-out quadratic.
+    while (readIndex < effectQueue.length) {
+      const node = effectQueue[readIndex];
+      readIndex += 1;
 
       if (!node) {
         continue;
@@ -467,7 +472,7 @@ function flushEffects(): void {
           firstError = new Error('Reactive update depth exceeded.');
           hasError = true;
         }
-        clearEffectQueue();
+        clearEffectQueue(readIndex);
         break;
       }
 
@@ -481,6 +486,10 @@ function flushEffects(): void {
       }
     }
   } finally {
+    // Normal completion has consumed every entry. On an unexpected internal
+    // failure, also release queued flags on the unread tail so future writes
+    // are not suppressed by stale queue state.
+    clearEffectQueue(readIndex);
     flushing = false;
   }
 
@@ -491,14 +500,16 @@ function flushEffects(): void {
   }
 }
 
-function clearEffectQueue(): void {
-  while (effectQueue.length > 0) {
-    const node = effectQueue.shift();
+function clearEffectQueue(startIndex: number): void {
+  for (let index = startIndex; index < effectQueue.length; index += 1) {
+    const node = effectQueue[index];
 
     if (node) {
       node.queued = false;
     }
   }
+
+  effectQueue.length = 0;
 }
 
 function clearOwnerAfterError(owner: Owner): void {

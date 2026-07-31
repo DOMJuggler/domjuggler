@@ -17,12 +17,13 @@ Then open the printed URL and go to `/islands-basic/`.
 
 - **load** — the first counter activates as soon as the page is scanned.
 - **idle** — the second counter (same module) activates through
-  `requestIdleCallback`.
+  `requestIdleCallback`, with a two-second `idleTimeout`.
 - **media** — the third counter activates only once
   `(max-width: 700px)` matches; shrink the window to arm it.
-- **visible** — `lazy-panel` is a separate module fetched only when scrolled
-  into view. Open the **Network** tab and scroll to the bottom: you should see
-  `lazy-panel.ts` requested only at that moment. The two modules are different
+- **visible** — `lazy-panel` is a separate module fetched close to view, using
+  a `200px` `visibleRootMargin`. Open the **Network** tab and scroll to the
+  bottom: you should see `lazy-panel.ts` requested shortly before it enters the
+  viewport. The two modules are different
   on purpose; if they shared one, the second would hit the ES-module cache and
   you'd see no request.
 - **dispose / re-scan / errors / retry** — buttons in the lifecycle section
@@ -89,6 +90,8 @@ const modules = {
 const runtime = createIslandRuntime({
   // data-manual islands opt out of scanning and are hydrated explicitly.
   selector: "[data-island]:not([data-manual])",
+  idleTimeout: 2000,
+  visibleRootMargin: "200px 0px",
   resolve: (name) => {
     const load = modules[name];
     if (!load) {

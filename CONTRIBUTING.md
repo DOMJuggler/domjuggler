@@ -13,8 +13,8 @@ npm install                    # also installs the Husky pre-commit hook
 npm run test:browser:install   # fetch the Playwright browsers (once)
 ```
 
-`npm test` and the pre-commit hook run the full three-engine browser matrix
-(Chromium, Firefox, WebKit). On some Linux systems the browsers also need
+`npm test` and the pre-commit hook run Playwright's full three-engine matrix
+(Chromium, Firefox, WebKit engine builds). On some Linux systems they also need
 shared system libraries — if an engine fails to launch, run
 `sudo npx playwright install-deps` once. That is the only step that needs
 `sudo`.
@@ -30,7 +30,7 @@ are affected.
 
 ```bash
 npm run check          # full build, example smoke, lint, types, browser matrix, package checks
-npm run check:examples # smoke prepared example builds in Chromium
+npm run check:examples # smoke prepared examples in Chromium under Trusted Types CSP
 npm test               # unit + browser tests on all three engines
 npm run precommit      # what the pre-commit hook runs
 ```

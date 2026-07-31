@@ -64,17 +64,18 @@ virtual-DOM hydration-mismatch failure mode. See
 
 domjuggler's internals use no HTML sink and no script sink: `text()` writes
 `textContent`, `when()`/`each()` insert real nodes between comment anchors,
-and the islands runtime loads modules with a plain dynamic `import()` — no
-HTML-string assignment anywhere, no `eval` or `new Function`, no `<script>`
-injection. A repo-wide source guard (`npm run check:sinks`) enforces this.
+and the islands runtime delegates module loading to the caller-provided
+`resolve` function without injecting scripts. There is no HTML-string
+assignment anywhere, no `eval` or `new Function`, and no `<script>` injection.
+A repo-wide source guard (`npm run check:sinks`) enforces this.
 
 A site can therefore enable the Trusted Types CSP
 (`require-trusted-types-for 'script'`) and domjuggler keeps working: the
 library never assigns raw strings to a TT-covered DOM injection sink on its
 own. Two boundaries to keep in mind:
 
-- Dynamic `import()` (how islands load) is governed by CSP `script-src`, not
-  Trusted Types.
+- If an island resolver uses dynamic `import()`, that module load is governed
+  by CSP `script-src`, not Trusted Types.
 - The guarantee covers what the library does on its own. `attr()` and `prop()`
   are fully generic and write whatever you bind: bind a raw string to a
   TT-covered sink property and enforcement throws from inside the binding
@@ -92,8 +93,9 @@ The repo keeps separate unit and browser projects:
   ownership, mount/enhance behavior, and islands lifecycle smoke paths
 
 `npm run check` is the single gate: it builds the package and all Vite examples,
-syncs the standalone demo, browser-smokes the built examples in Chromium
-(including a path-prefix deployment pass), enforces per-entry gzip size budgets
+syncs the standalone demo, browser-smokes the built examples in Chromium under
+the Trusted Types CSP (including a path-prefix deployment pass), and enforces
+per-entry gzip size budgets
 (`check:size`), lints, runs the HTML-sink source guard (`check:sinks`),
 validates Markdown links/anchors (`check:links`), type-checks the no-bundler
 inline scripts (`check:inline`) and opted-in doc snippets (`check:snippets`),

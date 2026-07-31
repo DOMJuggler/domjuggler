@@ -19,8 +19,9 @@ within a few days.
 
 domjuggler's internals use no HTML sink and no script sink: `text()` writes
 `textContent`, the region operators (`when`/`each`) insert real nodes between
-comment anchors, and islands load through a plain dynamic `import()`. There is
-no HTML-string assignment, no `eval`, no `new Function`, and no `<script>`
+comment anchors, and the islands runtime delegates module loading to the
+caller-provided `resolve` function without injecting scripts. There is no
+HTML-string assignment, no `eval`, no `new Function`, and no `<script>`
 injection anywhere in the library. A repo-wide source guard
 (`npm run check:sinks`) enforces this, and the package stays functional under
 the Trusted Types CSP (`require-trusted-types-for 'script'`). Details:

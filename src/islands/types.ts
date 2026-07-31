@@ -60,13 +60,18 @@ export interface IslandRuntimeOptions<Props = unknown> {
    */
   getStrategy?: (element: Element) => IslandActivationStrategy;
   /**
+   * Maximum wait passed to `requestIdleCallback` for `'idle'` islands.
+   * Omit it to let the browser choose when idle work runs.
+   */
+  idleTimeout?: number;
+  /**
    * Reports background hydration failures from scheduled `start()` / `scan()`
    * paths: a missing or empty island name, rejected `resolve`, a resolved
    * module without a supported `init`, thrown or rejected `init`, an invalid
    * init cleanup return, throwing `getName` / `getProps` / `getStrategy` /
-   * `getMediaQuery`, and cleanup that throws while disposing a stale async
-   * init result. Receives the thrown value, host element, and resolved island
-   * name when it could be determined.
+   * `getMediaQuery`, an invalid value returned by `getStrategy`, and cleanup
+   * that throws while disposing a stale async init result. Receives the thrown
+   * value, host element, and resolved island name when it could be determined.
    * Direct `hydrate(element)` calls are caller-owned and reject instead of
    * invoking this. Defaults to `console.error`. The handler itself must not
    * throw: depending on the failure it may run synchronously during
@@ -83,6 +88,11 @@ export interface IslandRuntimeOptions<Props = unknown> {
   resolve: (name: string, element: Element) => Promise<IslandModuleLike<Props>>;
   /** CSS selector for island elements — defaults to `'[data-island]'`. */
   selector?: string;
+  /**
+   * `IntersectionObserver` root margin for `'visible'` islands, such as
+   * `'200px'` to begin hydration shortly before an island enters the viewport.
+   */
+  visibleRootMargin?: string;
 }
 
 /**

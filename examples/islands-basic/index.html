@@ -39,8 +39,9 @@
         <h2 id="idle-heading">idle</h2>
         <p>
           Same module, <code>data-client="idle"</code>: activates through
-          <code>requestIdleCallback</code> (near-eager fallback where the API
-          is missing):
+          <code>requestIdleCallback</code>, with a two-second
+          <code>idleTimeout</code> (near-eager fallback where the API is
+          missing):
         </p>
         <div data-island="counter" data-client="idle" data-props='{"start":40}'>
           <p role="status">Count: <span data-count>40</span></p>
@@ -95,9 +96,10 @@
       <section aria-labelledby="visible-heading">
         <h2 id="visible-heading">visible</h2>
         <p style="margin-top: 120vh">
-          This island uses a separate module that is only fetched once scrolled
-          into view (<code>data-client="visible"</code>). Open the Network tab
-          and watch for <code>lazy-panel.ts</code> to load as you scroll here:
+          This island uses a separate module fetched shortly before it scrolls
+          into view (<code>data-client="visible"</code> with a
+          <code>200px</code> root margin). Open the Network tab and watch for
+          <code>lazy-panel.ts</code> to load as you scroll here:
         </p>
         <!--
           The placeholder gives the island a real box so IntersectionObserver
