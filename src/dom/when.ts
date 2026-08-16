@@ -33,7 +33,8 @@ import {
  * @param render - Builds the truthy branch's content.
  * @param fallback - Optional; builds the falsy branch's content.
  * @param options - `before` inserts the region before an existing child.
- * @returns A cleanup that tears down the whole region.
+ * @returns An idempotent, owner-linked cleanup that tears down the whole
+ * region and releases its captured references.
  *
  * @example
  * ```ts
@@ -54,34 +55,92 @@ export function when(
   const regionOwner = captureRegionOwner();
   const { end, removeAnchors } = createAnchors(parent, 'when', options?.before);
 
-  // Owner-linked anchor removal: disposing the surrounding scope removes the
-  // anchors too. The branch scope (a child of the region owner) removes its own
-  // nodes. Standalone callers rely on the returned cleanup instead.
-  onCleanup(removeAnchors);
-
-  let current: RegionScope | null = null;
-  let rendered = false;
-  let shown = false;
+  // Keep every potentially large reference behind one mutable state object.
+  // The same teardown is both owner-linked and returned to standalone callers;
+  // once either path runs, a retained handle keeps only this cleared shell.
+  const state: {
+    condition: MaybeAccessor<unknown> | undefined;
+    current: RegionScope | null;
+    disposed: boolean;
+    end: Node | null;
+    fallback: (() => DomContent) | undefined;
+    parent: Node | null;
+    regionOwner: ReturnType<typeof captureRegionOwner>;
+    removeAnchors: Cleanup | undefined;
+    render: (() => DomContent) | undefined;
+    rendered: boolean;
+    shown: boolean;
+    stop: Cleanup | undefined;
+  } = {
+    condition,
+    current: null,
+    disposed: false,
+    end,
+    fallback,
+    parent,
+    regionOwner,
+    removeAnchors,
+    render,
+    rendered: false,
+    shown: false,
+    stop: undefined,
+  };
 
   // Null `current` before disposing so a throwing branch cleanup cannot leave a
   // disposed scope referenced (which would risk a later double-dispose).
   const clear = (): void => {
-    const scope = current;
-    current = null;
+    const scope = state.current;
+    state.current = null;
     scope?.dispose();
   };
 
-  let stop: Cleanup;
+  const disposeRegion = (): void => {
+    if (state.disposed) {
+      return;
+    }
+
+    state.disposed = true;
+
+    const stop = state.stop;
+    const anchors = state.removeAnchors;
+    state.stop = undefined;
+    state.removeAnchors = undefined;
+
+    const sink = createErrorSink();
+
+    if (stop) {
+      sink.run(stop);
+    }
+
+    sink.run(clear);
+
+    if (anchors) {
+      sink.run(anchors);
+    }
+
+    // Sever render/data/DOM references even when a cleanup above throws.
+    state.condition = undefined;
+    state.end = null;
+    state.fallback = undefined;
+    state.parent = null;
+    state.regionOwner = null;
+    state.render = undefined;
+    sink.rethrow();
+  };
+
+  // Owner disposal and the returned cleanup now use the exact same teardown.
+  // This also clears the state captured by a handle retained after its owner.
+  onCleanup(disposeRegion);
 
   try {
-    stop = effect(() => {
-      const visible = Boolean(resolveValue(condition));
+    state.stop = effect(() => {
+      const visible = Boolean(resolveValue(state.condition));
 
       untrack(() => {
         // Re-render only when the branch actually flips. This keeps the active
         // branch's DOM and inner state stable when an upstream signal changes but
         // the boolean result does not.
-        if (rendered && visible === shown) {
+        if (state.rendered && visible === state.shown) {
           return;
         }
 
@@ -90,28 +149,30 @@ export function when(
         // completes rather than aborting it.
         const sink = createErrorSink();
         sink.run(clear);
-        shown = visible;
-        rendered = true;
+        state.shown = visible;
+        state.rendered = true;
 
-        const branch = visible ? render : fallback;
-        current = branch ? renderScope(regionOwner, parent, end, branch) : null;
+        const branch = visible ? state.render : state.fallback;
+        const parentNode = state.parent;
+        const endNode = state.end;
+
+        state.current =
+          branch && parentNode && endNode
+            ? renderScope(state.regionOwner, parentNode, endNode, branch)
+            : null;
         sink.rethrow();
       });
     });
   } catch (error) {
     // No cleanup handle is returned after an initial failure, so remove any
     // branch scope and anchors before propagating the original error.
-    const rollback = createErrorSink();
-    rollback.run(clear);
-    rollback.run(removeAnchors);
+    try {
+      disposeRegion();
+    } catch {
+      // Preserve the initial render error over rollback failures.
+    }
     throw error;
   }
 
-  return () => {
-    const sink = createErrorSink();
-    sink.run(stop);
-    sink.run(clear);
-    sink.run(removeAnchors);
-    sink.rethrow();
-  };
+  return disposeRegion;
 }

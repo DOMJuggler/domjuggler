@@ -235,7 +235,9 @@ active branch or list row runs inside its own owner scope.
   only when the whole list is disposed
 - inside `enhance()`, `mount()`, or `root()`, the whole region — anchors,
   controlling effect, and any active branch or rows — is torn down when the
-  surrounding scope disposes, so you do not need to call the region cleanup
+  surrounding scope disposes, so you do not need to call the region cleanup;
+  that owner path runs the same idempotent teardown, leaving any retained region
+  handle inert without keeping its former branch or rows alive
 - outside a scope, keep the cleanup returned by `when()` / `each()` and call it
   before removing the parent
 - teardown is best-effort: if a branch or row cleanup throws, the remaining

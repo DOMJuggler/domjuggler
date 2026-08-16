@@ -53,7 +53,7 @@ Only `data-island` is required. If `data-client` is missing, the runtime uses
 
 ## Runtime Bootstrap
 
-```js
+```js verify
 import { createIslandRuntime } from "domjuggler/islands";
 
 const runtime = createIslandRuntime({
@@ -85,7 +85,7 @@ fallback behavior below still applies.
 
 ## Island Module
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { mount, on, text } from "domjuggler/dom";
 
@@ -130,15 +130,15 @@ can `enhance(element, …)` to keep that content; an empty marker uses
 
 The runtime accepts:
 
-```js
+```js verify
 export function init(element, props) {}
 ```
 
-```js
+```js verify
 export default function init(element, props) {}
 ```
 
-```js
+```js verify
 export default {
   init(element, props) {},
 };
@@ -438,7 +438,7 @@ immediately instead of waiting for initialization to finish.
 
 Use a normal ESM module.
 
-```js
+```js verify
 // counter-store.js
 import { signal } from "domjuggler/core";
 
@@ -452,6 +452,8 @@ Every island that imports the same module URL shares the same signal closure.
 - multiple islands hydrate independently
 - canceling scheduled `load` hydration prevents queued work from running
 - explicit disposal cleans up active island teardown functions
+- retained scan/start cleanup handles do not keep elements alive after explicit
+  cleanup or `destroy()` disposes their generation
 - `destroy()` is idempotent
 - `null` and `undefined` init cleanups are accepted; other non-functions fail
   during hydration

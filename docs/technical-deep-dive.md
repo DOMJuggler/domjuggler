@@ -342,6 +342,9 @@ pair of comment anchors, and return a region cleanup:
   torn down when the surrounding scope disposes. `region.ts` builds them with
   `getOwner()` + `runWithOwner()` + `root()`, registers node removal as an owner
   cleanup, and untracks the render so it never subscribes the controlling effect.
+- Both operators register their returned idempotent teardown with that captured
+  owner. Either explicit or owner disposal clears the handle's render, item,
+  scope, and DOM references after best-effort teardown.
 
 ### Islands layer
 
@@ -396,15 +399,19 @@ Internally it keeps several maps and sets:
 Key internal functions:
 
 - `normalizeIslandInit()`: accepts multiple module shapes
+- `generationCleanup()`: gives scan handles a weak element reference and severs
+  their runtime callback after the first call
 - `disposeElement()`: generation-checks cleanup handles, cancels scheduling, runs
   active cleanup, and invalidates pending work
 - `hydrate()`: loads a module, runs `init()`, accepts cleanup or a nullish
   no-cleanup result, rejects other return values, and serializes a replacement
   behind stale async init cleanup
 - `schedule()`: chooses the right activation strategy
-- `scan()`: finds island elements and schedules each one
+- `scan()`: finds island elements, schedules each one, and returns an idempotent
+  cleanup that clears its generation-cleanup array before disposal
 - `start()`: alias for `scan()`
-- `destroy()`: disposes all tracked islands
+- `destroy()`: disposes all tracked island generations; retained scan handles
+  keep only weak references to those elements
 
 #### Scanning and prop parsing
 

@@ -50,7 +50,8 @@ type CreateRow<Item, Key> = (
  * @param key - Returns a stable identity for an item.
  * @param render - Builds a row's content; runs once per key.
  * @param options - `before` inserts the region before an existing child.
- * @returns A cleanup that disposes every row and removes the anchors.
+ * @returns An idempotent, owner-linked cleanup that disposes every row,
+ * removes the anchors, and releases its captured references.
  *
  * @example
  * ```ts
@@ -73,26 +74,95 @@ export function each<Item, Key>(
   const regionOwner = captureRegionOwner();
   const { end, removeAnchors } = createAnchors(parent, 'each', options?.before);
 
-  // Owner-linked anchor removal: disposing the surrounding scope removes the
-  // anchors too. Each row scope (a child of the region owner) removes its own
-  // nodes. Standalone callers rely on the returned cleanup instead.
-  onCleanup(removeAnchors);
+  // Keep every potentially large reference behind one mutable state object.
+  // The same teardown is both owner-linked and returned to standalone callers;
+  // once either path runs, a retained handle keeps only this cleared shell.
+  const state: {
+    disposed: boolean;
+    end: Node | null;
+    key: ((item: Item, index: number) => Key) | undefined;
+    list: MaybeAccessor<readonly Item[]> | undefined;
+    parent: Node | null;
+    regionOwner: ReturnType<typeof captureRegionOwner>;
+    removeAnchors: Cleanup | undefined;
+    render: ((item: Item, index: number, key: Key) => DomContent) | undefined;
+    rows: Row<Item, Key>[];
+    stop: Cleanup | undefined;
+  } = {
+    disposed: false,
+    end,
+    key,
+    list,
+    parent,
+    regionOwner,
+    removeAnchors,
+    render,
+    rows: [],
+    stop: undefined,
+  };
 
   const createRow: CreateRow<Item, Key> = (item, index, rowKey, reference) => {
-    const scope = renderScope(regionOwner, parent, reference, () =>
-      render(item, index, rowKey),
+    const parentNode = state.parent as Node;
+    const renderRow = state.render as NonNullable<typeof state.render>;
+
+    const scope = renderScope(state.regionOwner, parentNode, reference, () =>
+      renderRow(item, index, rowKey),
     );
 
     return { item, key: rowKey, scope };
   };
 
-  let rows: Row<Item, Key>[] = [];
+  const disposeRegion = (): void => {
+    if (state.disposed) {
+      return;
+    }
 
-  let stop: Cleanup;
+    state.disposed = true;
+
+    const stop = state.stop;
+    const anchors = state.removeAnchors;
+    const rows = state.rows;
+    state.stop = undefined;
+    state.removeAnchors = undefined;
+    state.rows = [];
+
+    // Tear everything down best-effort, always removing the anchors, then
+    // rethrow the first error.
+    const sink = createErrorSink();
+
+    if (stop) {
+      sink.run(stop);
+    }
+
+    for (const row of rows) {
+      sink.run(row.scope.dispose);
+    }
+
+    if (anchors) {
+      sink.run(anchors);
+    }
+
+    // Sever render/data/DOM references even when a cleanup above throws.
+    state.end = null;
+    state.key = undefined;
+    state.list = undefined;
+    state.parent = null;
+    state.regionOwner = null;
+    state.render = undefined;
+    sink.rethrow();
+  };
+
+  // Owner disposal and the returned cleanup now use the exact same teardown.
+  // This also clears the state captured by a handle retained after its owner.
+  onCleanup(disposeRegion);
 
   try {
-    stop = effect(() => {
-      const items = resolveValue(list);
+    state.stop = effect(() => {
+      if (state.disposed) {
+        return;
+      }
+
+      const items = resolveValue(state.list as MaybeAccessor<readonly Item[]>);
 
       untrack(() => {
         // Track only rows created by this attempt. If render throws, disposing
@@ -109,12 +179,16 @@ export function each<Item, Key>(
         const sink = createErrorSink();
 
         try {
-          rows = reconcile(
-            parent,
-            end,
-            rows,
+          const parentNode = state.parent as Node;
+          const endNode = state.end as Node;
+          const keyFn = state.key as (item: Item, index: number) => Key;
+
+          state.rows = reconcile(
+            parentNode,
+            endNode,
+            state.rows,
             items,
-            key,
+            keyFn,
             createTrackedRow,
             sink,
           );
@@ -139,34 +213,15 @@ export function each<Item, Key>(
     // Initial effect failure occurs before each() can return its cleanup. Roll
     // back every committed scope and both anchors here so standalone use cannot
     // leak DOM or reactive work.
-    const rollback = createErrorSink();
-
-    for (let index = rows.length - 1; index >= 0; index -= 1) {
-      const row = rows[index];
-      if (row) {
-        rollback.run(row.scope.dispose);
-      }
+    try {
+      disposeRegion();
+    } catch {
+      // Preserve the initial render error over rollback failures.
     }
-
-    rows = [];
-    rollback.run(removeAnchors);
     throw error;
   }
 
-  return () => {
-    // Tear everything down best-effort, always removing the anchors, then
-    // rethrow the first error.
-    const sink = createErrorSink();
-    sink.run(stop);
-
-    for (const row of rows) {
-      sink.run(row.scope.dispose);
-    }
-
-    rows = [];
-    sink.run(removeAnchors);
-    sink.rethrow();
-  };
+  return disposeRegion;
 }
 
 // Returns the DOM node that should follow the row at `index` — the first node

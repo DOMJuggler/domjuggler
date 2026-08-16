@@ -754,6 +754,21 @@ describe('region render errors', () => {
     expect(reads).toBe(readsAfterRollback);
   });
 
+  test('an undefined list fails loudly and removes its anchors', () => {
+    const root = el('ul');
+
+    expect(() => {
+      each(
+        root,
+        undefined as unknown as readonly string[],
+        (item) => item,
+        () => null,
+      );
+    }).toThrow(TypeError);
+
+    expect(root.childNodes.length).toBe(0);
+  });
+
   test('failed append rolls back new rows and returned cleanup remains complete', () => {
     const root = el('ul');
     const [items, setItems] = signal<readonly string[]>(['a']);

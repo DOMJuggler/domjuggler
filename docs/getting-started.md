@@ -15,7 +15,7 @@ The main decision:
 
 After installation, import from the layer you need:
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { enhance, mount, on, text } from "domjuggler/dom";
 import { createIslandRuntime } from "domjuggler/islands";
@@ -23,7 +23,7 @@ import { createIslandRuntime } from "domjuggler/islands";
 
 The root entry also re-exports the public API:
 
-```js
+```js verify
 import { signal, enhance, on, text } from "domjuggler";
 ```
 
@@ -107,7 +107,7 @@ Use this when JavaScript should replace whatever is inside the container.
 <main id="app"></main>
 ```
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { mount, on, text } from "domjuggler/dom";
 

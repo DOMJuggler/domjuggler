@@ -13,7 +13,10 @@ Entry points:
 
 The root entry re-exports the public APIs from the three layer entries.
 
-In the focused snippets below, the **container** is the element you pass in as
+Every JavaScript snippet below is a self-contained module type-checked against
+the real public entry points by `npm run check:snippets`.
+
+In those snippets, the **container** is the element you pass in as
 the first argument to `enhance()` / `mount()` / `when()` / `each()` — named
 `root` or `parent`, or for its markup like `panel` / `list`. Inside `enhance()` /
 `mount()` callbacks that same element is named `scope`. **Child elements** such
@@ -29,7 +32,9 @@ Import from `domjuggler/core`.
 
 Creates a getter/setter pair.
 
-```js
+```js verify
+import { signal } from "domjuggler/core";
+
 const [count, setCount] = signal(0);
 ```
 
@@ -45,7 +50,10 @@ Behavior:
 
 Creates a lazy cached computation.
 
-```js
+```js verify
+import { memo, signal } from "domjuggler/core";
+
+const [count] = signal(0);
 const doubled = memo(() => count() * 2);
 ```
 
@@ -61,7 +69,11 @@ Behavior:
 
 Runs immediately and reruns when tracked values change.
 
-```js
+```js verify
+import { effect, signal } from "domjuggler/core";
+
+const [count] = signal(0);
+
 const cleanup = effect(() => {
   console.log(count());
 });
@@ -80,7 +92,12 @@ Behavior:
 
 Runs multiple writes and flushes after the outermost batch.
 
-```js
+```js verify
+import { batch, signal } from "domjuggler/core";
+
+const [, setA] = signal(0);
+const [, setB] = signal(0);
+
 batch(() => {
   setA(1);
   setB(2);
@@ -94,7 +111,10 @@ not batched.
 
 Runs a function without dependency collection.
 
-```js
+```js verify
+import { signal, untrack } from "domjuggler/core";
+
+const [count] = signal(0);
 const value = untrack(() => count());
 ```
 
@@ -104,7 +124,11 @@ The no-tracking window ends when the callback returns.
 
 Creates an owner cleanup boundary.
 
-```js
+```js verify
+import { effect, root, signal } from "domjuggler/core";
+
+const [count] = signal(0);
+
 const cleanup = root((dispose) => {
   effect(() => count());
   return dispose;
@@ -118,8 +142,15 @@ Calling `dispose` closes the owner immediately; later owned work throws.
 
 Registers cleanup with the current owner.
 
-```js
-onCleanup(() => unsubscribe());
+```js verify
+import { onCleanup, root } from "domjuggler/core";
+
+const unsubscribe = () => {};
+
+const cleanup = root((dispose) => {
+  onCleanup(unsubscribe);
+  return dispose;
+});
 ```
 
 If no owner exists, it does nothing.
@@ -143,7 +174,15 @@ For examples, read [DOM Guide](./dom.md) and [Recipes](./recipes.md).
 
 Creates a disposable scope for existing HTML.
 
-```js
+```js verify
+import { signal } from "domjuggler/core";
+import { enhance, text } from "domjuggler/dom";
+
+const root = document.createElement("main");
+const label = document.createElement("span");
+root.append(label);
+const [count] = signal(0);
+
 // root is the element you pass in; scope is that same element (see naming above).
 const cleanup = enhance(root, (scope) => {
   text(label, count); // label is a child node, count is a value
@@ -168,7 +207,11 @@ Behavior:
 
 Creates a disposable scope for DOM the script owns.
 
-```js
+```js verify
+import { mount } from "domjuggler/dom";
+
+const root = document.createElement("main");
+
 const cleanup = mount(root, (scope) => {
   const button = document.createElement("button");
   button.type = "button";
@@ -188,7 +231,13 @@ Behavior:
 
 Sets text content.
 
-```js
+```js verify
+import { signal } from "domjuggler/core";
+import { text } from "domjuggler/dom";
+
+const label = document.createElement("span");
+const [status] = signal("Ready");
+
 text(label, "Ready");
 text(label, () => status());
 ```
@@ -204,7 +253,12 @@ Behavior:
 
 Sets or removes an attribute.
 
-```js
+```js verify
+import { signal } from "domjuggler/core";
+import { attr } from "domjuggler/dom";
+
+const button = document.createElement("button");
+const [open] = signal(false);
 attr(button, "aria-expanded", () => (open() ? "true" : "false"));
 ```
 
@@ -223,7 +277,15 @@ String(open()))`.
 
 Writes a DOM property.
 
-```js
+```js verify
+import { signal } from "domjuggler/core";
+import { prop } from "domjuggler/dom";
+
+const input = document.createElement("input");
+const checkbox = document.createElement("input");
+const [name] = signal("Ada");
+const [checked] = signal(false);
+
 prop(input, "value", name);
 prop(checkbox, "checked", checked);
 ```
@@ -240,7 +302,12 @@ assignable.
 
 Patches controlled class names.
 
-```js
+```js verify
+import { signal } from "domjuggler/core";
+import { classList } from "domjuggler/dom";
+
+const panel = document.createElement("section");
+const [open] = signal(false);
 classList(panel, () => ({ "is-open": open() }));
 ```
 
@@ -262,7 +329,12 @@ Behavior:
 
 Patches controlled inline styles.
 
-```js
+```js verify
+import { signal } from "domjuggler/core";
+import { style } from "domjuggler/dom";
+
+const panel = document.createElement("section");
+const [height] = signal(200);
 style(panel, () => ({ "--height": `${height()}px`, opacity: 1 }));
 ```
 
@@ -286,8 +358,11 @@ Behavior:
 
 Adds an event listener.
 
-```js
-const cleanup = on(button, "click", handler);
+```js verify
+import { on } from "domjuggler/dom";
+
+const button = document.createElement("button");
+const cleanup = on(button, "click", () => {});
 ```
 
 Behavior:
@@ -302,7 +377,16 @@ Behavior:
 
 Anchored conditional region.
 
-```js
+```js verify
+import { signal } from "domjuggler/core";
+import { when } from "domjuggler/dom";
+
+const panel = document.createElement("section");
+const [isOpen] = signal(false);
+
+const renderOpen = () => document.createElement("p");
+const renderClosed = () => document.createElement("p");
+
 // panel = parent element the region is written into; isOpen = condition (signal).
 const cleanup = when(panel, isOpen, renderOpen, renderClosed);
 ```
@@ -319,15 +403,32 @@ Behavior:
   before rethrowing
 - a later branch-render failure leaves the region empty between its anchors and
   stops the controlling effect; dispose and recreate the region before retrying
-- returns a cleanup that disposes the active branch and removes the anchors
+- returns an idempotent cleanup that disposes the active branch and removes the
+  anchors; an enclosing owner invokes that same teardown, so a retained handle
+  becomes inert and releases its branch references
 
 ### `each(parent, list, key, render, options?)`
 
 Anchored keyed list region.
 
-```js
+```js verify
+import { signal } from "domjuggler/core";
+import { each } from "domjuggler/dom";
+
+const list = document.createElement("ul");
+const [users] = signal([{ id: 1, name: "Ada" }]);
+
 // list = parent element the rows are written into; users = the list (signal).
-const cleanup = each(list, users, (user) => user.id, renderUser);
+const cleanup = each(
+  list,
+  users,
+  (user) => user.id,
+  (user) => {
+    const item = document.createElement("li");
+    item.textContent = user.name;
+    return item;
+  },
+);
 ```
 
 Behavior:
@@ -344,7 +445,9 @@ Behavior:
   anchors, while update failure preserves the previously committed rows
 - a failed reactive update stops the controlling effect; dispose and recreate
   the region before retrying
-- returns a cleanup that disposes every row and removes the anchors
+- returns an idempotent cleanup that disposes every row and removes the anchors;
+  an enclosing owner invokes that same teardown, so a retained handle becomes
+  inert and releases its row and item references
 
 ### DOM Types
 
@@ -363,7 +466,9 @@ Import from `domjuggler/islands`.
 
 Creates a runtime for discovering, scheduling, hydrating, and disposing islands.
 
-```js
+```js verify
+import { createIslandRuntime } from "domjuggler/islands";
+
 const runtime = createIslandRuntime({
   resolve: (name) => {
     // data-island is markup input — validate it before it becomes an import.
@@ -393,7 +498,9 @@ Behavior:
 - default props come from parsed `data-props`
 - default strategy comes from `data-client`, falling back to `load`
 - supported strategies are `load`, `idle`, `visible`, and `media`
-- `start()` and `scan()` return cleanup for discovered islands
+- `start()` and `scan()` return idempotent cleanup for discovered islands;
+  a retained handle does not keep elements alive after it or `destroy()`
+  disposes their generation
 - `destroy()` disposes everything tracked by that runtime
 - failed direct `hydrate()` calls can be retried
 - `init()` must return a cleanup function, `null`, or `undefined`; nullish
@@ -433,15 +540,15 @@ Behavior:
 
 The runtime accepts:
 
-```js
+```js verify
 export function init(element, props) {}
 ```
 
-```js
+```js verify
 export default function init(element, props) {}
 ```
 
-```js
+```js verify
 export default { init(element, props) {} };
 ```
 

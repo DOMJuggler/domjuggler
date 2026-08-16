@@ -98,7 +98,8 @@ export interface IslandRuntimeOptions<Props = unknown> {
 /**
  * The public API returned by `createIslandRuntime`:
  * - `start(root)` / `scan(root)` — find and schedule all islands under root;
- *   their cleanup handles apply only to the generations they discovered
+ *   their cleanup handles apply only to the generations they discovered and
+ *   do not keep those elements alive after explicit or runtime disposal
  * - `hydrate(element)` — immediately hydrate a single element
  * - `destroy()` — tear down every current island generation
  */

@@ -197,6 +197,25 @@ export function createIslandRuntime<Props = unknown>(
     runAll([cancelScheduled, cleanup]);
   }
 
+  // A scan handle must be able to dispose a live generation without becoming
+  // the reason its element stays alive after that generation ends. Runtime
+  // maps keep live generations strong; the handle itself keeps only a WeakRef.
+  function generationCleanup(element: Element, token?: number): Cleanup {
+    const elementRef = new WeakRef(element);
+    let dispose: typeof disposeElement | undefined = disposeElement;
+
+    return () => {
+      const run = dispose;
+      dispose = undefined;
+
+      const current = elementRef.deref();
+
+      if (run && current) {
+        run(current, token);
+      }
+    };
+  }
+
   // Hydrates a single island element: resolves its module, extracts the init
   // function, calls it with the element and parsed props, and stores the
   // cleanup. Token guards discard stale loads, while the per-element task chain
@@ -311,9 +330,7 @@ export function createIslandRuntime<Props = unknown>(
     if (hydrated.has(element)) {
       const token = tokens.get(element);
 
-      return () => {
-        disposeElement(element, token);
-      };
+      return generationCleanup(element, token);
     }
 
     const existingToken = tokens.get(element);
@@ -323,9 +340,7 @@ export function createIslandRuntime<Props = unknown>(
       existingToken !== undefined &&
       (scheduled.has(element) || existingPending?.token === existingToken)
     ) {
-      return () => {
-        disposeElement(element, existingToken);
-      };
+      return generationCleanup(element, existingToken);
     }
 
     const token = nextToken++;
@@ -364,23 +379,36 @@ export function createIslandRuntime<Props = unknown>(
 
     scheduled.set(element, cleanup);
 
-    return () => {
-      disposeElement(element, token);
-    };
+    return generationCleanup(element, token);
   }
 
   // Scans a DOM subtree for island elements and schedules each one.
   // Returns a cleanup that disposes all discovered islands.
   function scan(root: ParentNode = document): Cleanup {
-    const cleanups = collectIslands(root, selector).map((element) =>
+    let cleanups = collectIslands(root, selector).map((element) =>
       schedule(element),
     );
+    let disposed = false;
 
-    return () => {
+    const disposeScan = (): void => {
+      if (disposed) {
+        return;
+      }
+
+      disposed = true;
+
+      // Clear captured element cleanups before running user teardown. A
+      // retained handle therefore cannot pin its discovered subtree, even if
+      // one island cleanup throws.
+      const pendingCleanups = cleanups;
+      cleanups = [];
+
       // Dispose every discovered island best-effort so one throwing island
       // cleanup does not strand the rest; the first error still bubbles.
-      runAll(cleanups);
+      runAll(pendingCleanups);
     };
+
+    return disposeScan;
   }
 
   // Convenience entry point — an alias for scan(). Finds and activates all
