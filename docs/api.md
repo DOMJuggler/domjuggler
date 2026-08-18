@@ -351,6 +351,7 @@ Behavior:
 - numeric values are stringified as-is; units are not inferred, so length
   properties need strings such as `"14px"`
 - camelCase names are assigned directly
+- non-style CSSOM members such as `cssText` are ignored
 - string declarations keep their `!important` priority when reapplied
 - `null` and `undefined` clear a property
 

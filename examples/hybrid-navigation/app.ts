@@ -4,6 +4,13 @@ import { createIslandRuntime } from 'domjuggler/islands';
 
 type Route = 'home' | 'profile' | 'gallery' | 'unstable';
 
+const ROUTE_TITLES: Record<Route, string> = {
+  gallery: 'Gallery',
+  home: 'Home',
+  profile: 'Async profile',
+  unstable: 'Unstable',
+};
+
 interface Profile {
   name: string;
   role: string;
@@ -278,6 +285,7 @@ if (shell) {
       disposeRoute();
 
       const route = currentRoute();
+      document.title = `${ROUTE_TITLES[route]} — hybrid-navigation — domjuggler`;
 
       for (const link of routeLinks) {
         attr(

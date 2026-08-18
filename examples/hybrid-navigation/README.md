@@ -23,6 +23,8 @@ Back and Forward exercise the same transition through `popstate`. Then try
 - A persistent, server-rendered shell enhanced once with `enhance()`.
 - Query-string navigation with `history.pushState()` and `popstate`, so the
   example does not require a server fallback for client-only pathnames.
+- A document title that follows the current route for browser history and
+  assistive technology users.
 - Explicit `disposeRoute()` before every `mount()`. Clearing route DOM alone
   would not dispose the previous route's effects, listeners, or cleanups.
 - Route-scoped `AbortController` cleanup registered synchronously with

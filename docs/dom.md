@@ -260,12 +260,12 @@ styles.
 
 ```js
 style(panel, "opacity: 1; --state: open;");
-style(panel, {
+style(panel, () => ({
   color: "green",
   "font-size": "14px",
   "--panel-height": `${height()}px`,
   opacity: open() ? 1 : 0,
-});
+}));
 ```
 
 Supported values:
@@ -277,6 +277,7 @@ Notes:
 
 - custom properties and kebab-case names use `setProperty`
 - camelCase names are assigned directly
+- non-style CSSOM members such as `cssText` are ignored
 - `null` and `undefined` clear a controlled property
 - numeric values are stringified as-is; units are not inferred, so use a string
   such as `"14px"` for a length property (unitless properties such as

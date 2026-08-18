@@ -17,7 +17,8 @@ export type StyleValue =
  *   name; declaration priority (`!important`) is preserved.
  * - Object values are applied property-by-property. CSS custom properties
  *   and kebab-case names use `setProperty()`; camelCase properties are
- *   assigned directly to the `CSSStyleDeclaration`.
+ *   assigned directly to the `CSSStyleDeclaration`. Non-style CSSOM members
+ *   such as `cssText` are ignored.
  * - Numeric values are stringified as-is; units are not inferred. Use strings
  *   such as `'14px'` for length-valued properties.
  * Null/undefined property values are cleared (set to empty string). Accepts
@@ -114,6 +115,21 @@ function applyStyleValue(
     return;
   }
 
-  // Standard properties (e.g. "fontSize") are set directly.
-  (node.style as unknown as Record<string, string>)[name] = value;
+  const declaration = node.style as unknown as Record<string, unknown>;
+
+  // Standard properties (e.g. "fontSize") expose string values on the
+  // CSSStyleDeclaration. Ignore control and non-style members: assigning
+  // cssText would replace every inline declaration, while names such as
+  // length or setProperty are not CSS properties at all.
+  // Indexed getters such as style[0] also return strings, but indexed setters
+  // are unsupported.
+  if (
+    name === 'cssText' ||
+    /^\d/.test(name) ||
+    typeof declaration[name] !== 'string'
+  ) {
+    return;
+  }
+
+  declaration[name] = value;
 }

@@ -211,6 +211,31 @@ describe('DOM bindings', () => {
     expect(panel.style.getPropertyValue('--state')).toBe('closed');
   });
 
+  test('style object bindings ignore CSSOM members', () => {
+    const root = document.createElement('main');
+    const panel = document.createElement('section');
+
+    panel.style.color = 'red';
+    panel.style.width = '10px';
+    root.append(panel);
+
+    enhance(root, () => {
+      style(panel, {
+        0: 'blue',
+        backgroundColor: 'blue',
+        cssText: 'opacity: 0.5',
+        length: 0,
+        setProperty: 'not a declaration',
+      });
+    });
+
+    expect(panel.style.color).toBe('red');
+    expect(panel.style.width).toBe('10px');
+    expect(panel.style.backgroundColor).toBe('blue');
+    expect(panel.style.opacity).toBe('');
+    expect(typeof panel.style.setProperty).toBe('function');
+  });
+
   test('style bindings patch raw strings and kebab-case properties', () => {
     const root = document.createElement('main');
     const panel = document.createElement('section');

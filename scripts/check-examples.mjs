@@ -288,6 +288,15 @@ try {
     if (path === '/hybrid-navigation/') {
       await page.getByRole('link', { name: 'Async profile' }).click();
       await page.getByRole('heading', { name: 'Async profile' }).waitFor();
+
+      const profileTitle = await page.title();
+
+      if (profileTitle !== 'Async profile — hybrid-navigation — domjuggler') {
+        throw new Error(
+          `hybrid-navigation did not update the profile title: ${JSON.stringify(profileTitle)}`,
+        );
+      }
+
       await page.getByRole('link', { name: 'Home' }).click();
       await page
         .locator('#lifecycle-log li')
@@ -295,6 +304,14 @@ try {
           hasText: 'Disposed profile route and aborted its request.',
         })
         .waitFor();
+
+      const homeTitle = await page.title();
+
+      if (homeTitle !== 'Home — hybrid-navigation — domjuggler') {
+        throw new Error(
+          `hybrid-navigation did not restore the home title: ${JSON.stringify(homeTitle)}`,
+        );
+      }
 
       const events = await page.locator('#lifecycle-log li').allTextContents();
 
