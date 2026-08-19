@@ -32,11 +32,21 @@ type SynchronousRoot<Result> = ((dispose: Cleanup) => Result) &
  * dispose(); // tears down everything created inside the root
  * ```
  */
-export function root<Result>(fn: SynchronousRoot<Result>): Result {
-  const owner = createOwner();
-  const dispose: Cleanup = () => {
+// Module-scope factory: the returned closure's scope chain contains only
+// `owner`, never the caller's `fn`. Built inline, `dispose` and `fn` can share
+// one retained lexical context (engines are free to allocate environments
+// differently, but V8 does share it here), so a retained dispose handle would
+// pin the whole setup callback — and everything it closed over — for as long
+// as that handle stays reachable.
+function disposerFor(owner: ReturnType<typeof createOwner>): Cleanup {
+  return () => {
     disposeOwner(owner);
   };
+}
+
+export function root<Result>(fn: SynchronousRoot<Result>): Result {
+  const owner = createOwner();
+  const dispose: Cleanup = disposerFor(owner);
 
   try {
     const result = runWithOwner(owner, () => fn(dispose));

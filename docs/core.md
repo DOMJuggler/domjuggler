@@ -195,6 +195,12 @@ rejected because owner context cannot cross an `await`. Calling `dispose` closes
 the owner immediately; creating a nested root, effect, memo, or cleanup afterward
 throws rather than leaving detached work behind.
 
+The one exception is a teardown returned by an effect run already in progress.
+If an effect returns a cleanup but its owner closes before that cleanup can be
+registered, it runs immediately — there is no live scope to attach it to, and
+dropping it would leak whatever the body set up. Registering work explicitly
+after disposal still throws.
+
 ## `onCleanup(cleanup)`
 
 Registers cleanup with the current owner.

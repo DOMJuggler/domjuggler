@@ -15,6 +15,13 @@ type SynchronousEffect<Result> = (() => Result) &
  * Promise-returning callbacks are rejected because reads and cleanup ownership
  * after an `await` cannot belong to the effect run.
  *
+ * If an effect returns a cleanup but its owner closes before that cleanup can
+ * be registered, the cleanup runs immediately rather than throwing or being
+ * dropped — there is no live scope left to attach it to. A rerun whose owner
+ * was closed by the previous run's cleanup is abandoned instead of running the
+ * body again. Registering work explicitly after disposal — `onCleanup()`, a
+ * nested scope, another effect or memo — still throws.
+ *
  * @param fn - The effect body; the cleanup it returns is tied to that run.
  * @returns A cleanup that disposes the effect: subscriptions, owned child
  * scopes, and the latest `onCleanup()` registrations.

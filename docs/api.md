@@ -64,6 +64,10 @@ Behavior:
 - tracks dependencies synchronously; reads after an `await` are not tracked
 - recomputes when needed
 - equal output avoids unnecessary downstream work
+- once disposed it still answers reads with its last cached value, so a
+  retained accessor keeps that value alive; it releases the computation
+  callback and every subscription (reading a memo disposed before its first
+  computation throws)
 
 ### `effect(fn)`
 
@@ -137,6 +141,18 @@ const cleanup = root((dispose) => {
 
 The callback must be synchronous; Promise-returning callbacks are rejected.
 Calling `dispose` closes the owner immediately; later owned work throws.
+
+One narrow exception: if an `effect()` returns a cleanup but its owner closes
+before that cleanup can be registered, the cleanup runs immediately instead of
+throwing or being dropped. Explicit registration after disposal —
+`onCleanup()`, a nested `root()`, a new effect or memo — still throws.
+
+Once a cleanup has run — directly or through its owner — keeping that cleanup
+function does not itself keep the disposed callback, listener, accessor, or DOM
+target reachable. This holds across `root()`, `enhance()`, `mount()`,
+`effect()`, the bindings, `on()`, the regions, and the island scan handles.
+`memo()` is the deliberate exception noted above: it releases its computation
+but keeps its cached value.
 
 ### `onCleanup(cleanup)`
 

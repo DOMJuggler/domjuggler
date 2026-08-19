@@ -94,8 +94,10 @@ The repo keeps separate unit and browser projects:
 
 `npm run check` is the single gate: it builds the package and all Vite examples,
 syncs the standalone demo, browser-smokes the built examples in Chromium under
-the Trusted Types CSP (including a path-prefix deployment pass), and enforces
-per-entry gzip size budgets
+the Trusted Types CSP (including a path-prefix deployment pass), verifies that
+already-run cleanup handles no longer retain what they tore down — against the
+built bundles, where a minifier could undo it (`check:retention`) — and
+enforces per-entry gzip size budgets
 (`check:size`), lints, runs the HTML-sink source guard (`check:sinks`),
 validates Markdown links/anchors (`check:links`), type-checks the no-bundler
 inline scripts (`check:inline`) and opted-in doc snippets (`check:snippets`),

@@ -87,7 +87,9 @@ Validation is spread across a few places:
 - [tests/browser/smoke.browser.test.ts](../tests/browser/smoke.browser.test.ts) validates browser DOM access and parts of the islands lifecycle
 - [tests/browser/islands.browser.test.ts](../tests/browser/islands.browser.test.ts) validates the islands `onError` policy, all four activation strategies, and retry/disposal robustness
 - [scripts/check-examples.mjs](../scripts/check-examples.mjs) browser-smokes built examples under the Trusted Types CSP, including a path-prefix deployment pass
+- [tests/unit/cleanup-handle-retention.test.ts](../tests/unit/cleanup-handle-retention.test.ts) validates that a cleanup which has already run stops retaining what it tore down
 - [scripts/check-size.mjs](../scripts/check-size.mjs) gates per-entry gzip budgets
+- [scripts/check-retention.mjs](../scripts/check-retention.mjs) re-checks that same reachability property against the built split and standalone bundles, where a minifier could otherwise undo it
 - [scripts/check-doc-links.mjs](../scripts/check-doc-links.mjs) validates Markdown links and anchors
 - [scripts/check-doc-snippets.mjs](../scripts/check-doc-snippets.mjs) type-checks opted-in doc snippets
 - [scripts/check-inline-scripts.mjs](../scripts/check-inline-scripts.mjs) type-checks the no-bundler inline scripts
@@ -218,6 +220,14 @@ It behaves as follows:
   synchronous
 - an error from the body or dependency checking disposes the effect and runs its
   owned cleanup; throwing memos remain directly retryable
+- if an effect returns a cleanup but its owner closes before that cleanup can be
+  registered, there is no live scope left to register it on, so the cleanup runs
+  immediately rather than throwing or being dropped. The owner can close either
+  inside the body or after it returns: the disposal check therefore has to
+  happen after the PromiseLike check, because a returned function can carry a
+  `then` getter that closes the owner while it is being inspected
+- a rerun is abandoned before the body runs if the previous run's cleanup, or an
+  upstream recompute during dependency checking, closed the effect's owner
 - the effect reruns when tracked signals or memos change
 - the runtime unsubscribes and resubscribes on each rerun
 - queued reruns are deduplicated and flushed synchronously outside batches;

@@ -225,6 +225,263 @@ describe('core reactivity', () => {
     expect(runs).toBe(0);
   });
 
+  // A computation may dispose its own owner mid-run. The finalizer moves the
+  // node to 'disposed' while recomputeMemo() is still on the stack, so the
+  // recompute must not write the state back and resurrect a dead memo.
+  test('a memo that disposes its owner and succeeds keeps its cached value', () => {
+    let read!: () => number;
+    let runs = 0;
+
+    root((dispose) => {
+      read = memo(() => {
+        runs += 1;
+        dispose();
+        return 7;
+      });
+      return dispose;
+    });
+
+    expect(read()).toBe(7);
+    expect(read()).toBe(7);
+    // Served from cache, not recomputed: the memo stayed disposed.
+    expect(runs).toBe(1);
+  });
+
+  test('a memo that disposes its owner and throws reports the disposed error', () => {
+    let read!: () => number;
+    let runs = 0;
+
+    root((dispose) => {
+      read = memo<number>(() => {
+        runs += 1;
+        dispose();
+        throw new Error('boom');
+      });
+      return dispose;
+    });
+
+    expect(() => {
+      read();
+    }).toThrow('boom');
+
+    // Nothing was ever cached, so the memo cannot serve a value — and it must
+    // not silently hand back `undefined` or retry against a disposed owner.
+    expect(() => {
+      read();
+    }).toThrow('Cannot read a disposed memo.');
+    expect(runs).toBe(1);
+  });
+
+  test('a memo error stays retryable while its owner is still active', () => {
+    let attempts = 0;
+    let read!: () => number;
+
+    const dispose = root((disposeRoot) => {
+      read = memo(() => {
+        attempts += 1;
+
+        if (attempts < 2) {
+          throw new Error('transient');
+        }
+
+        return 99;
+      });
+      return disposeRoot;
+    });
+
+    expect(() => {
+      read();
+    }).toThrow('transient');
+    expect(read()).toBe(99);
+    expect(attempts).toBe(2);
+
+    dispose();
+  });
+
+  // Dependency validation recomputes upstream memos, so a *different* node's
+  // computation can dispose the owner shared with the node being validated.
+  // The validating node must notice and stop, rather than writing its state
+  // back and carrying on as if it were still live.
+  test('a memo disposed by an upstream memo still serves its cached value', () => {
+    for (const upstreamChanges of [false, true]) {
+      const [tick, setTick] = signal(0);
+      let downstream!: () => number;
+
+      root((dispose) => {
+        const upstream = memo(() => {
+          const value = tick();
+
+          if (value > 0) {
+            dispose(); // disposes the root owning both memos
+          }
+
+          return upstreamChanges ? value : 5;
+        });
+
+        downstream = memo(() => upstream() + 100);
+        return dispose;
+      });
+
+      const cached = downstream();
+      setTick(1);
+
+      // Whether or not the upstream value changed, the downstream memo is now
+      // disposed and must answer from cache — not throw on its nulled `fn`.
+      expect(downstream()).toBe(cached);
+    }
+  });
+
+  test('an effect disposed by an upstream memo stops without throwing', () => {
+    for (const upstreamChanges of [false, true]) {
+      const [tick, setTick] = signal(0);
+      let runs = 0;
+
+      root((dispose) => {
+        const upstream = memo(() => {
+          const value = tick();
+
+          if (value > 0) {
+            dispose(); // disposes the root owning the memo and the effect
+          }
+
+          return upstreamChanges ? value : 5;
+        });
+
+        effect(() => {
+          upstream();
+          runs += 1;
+        });
+
+        return dispose;
+      });
+
+      expect(runs).toBe(1);
+
+      // The write must not surface the effect's own teardown as an error.
+      expect(() => {
+        setTick(1);
+      }).not.toThrow();
+      expect(runs).toBe(1);
+    }
+  });
+
+  // A rerun begins by running the previous run's cleanups, which are user code
+  // and may dispose the scope before the rerun ever starts.
+  test('a memo whose own cleanup disposes its owner serves its cached value', () => {
+    const [tick, setTick] = signal(0);
+    let read!: () => number;
+
+    root((dispose) => {
+      read = memo(() => {
+        const value = tick();
+        onCleanup(() => {
+          dispose(); // runs at the top of the next recompute
+        });
+        return value;
+      });
+      return dispose;
+    });
+
+    expect(read()).toBe(0);
+    setTick(1);
+
+    // The rerun is abandoned before it starts; the cached value stands.
+    expect(read()).toBe(0);
+  });
+
+  test('an effect whose own cleanup disposes its owner stops quietly', () => {
+    const [tick, setTick] = signal(0);
+    let runs = 0;
+
+    root((dispose) => {
+      effect(() => {
+        tick();
+        runs += 1;
+        onCleanup(() => {
+          dispose();
+        });
+      });
+      return dispose;
+    });
+
+    expect(runs).toBe(1);
+
+    // The write must not surface the effect's own teardown as an error.
+    expect(() => {
+      setTick(1);
+    }).not.toThrow();
+    expect(runs).toBe(1);
+  });
+
+  test('an effect that disposes its owner and returns a cleanup runs it once', () => {
+    let cleanups = 0;
+
+    expect(() => {
+      root((dispose) => {
+        effect(() => {
+          dispose();
+          return () => {
+            cleanups += 1;
+          };
+        });
+        return dispose;
+      });
+    }).not.toThrow();
+
+    // The scope was already gone, so the returned teardown cannot be
+    // registered on it — it runs immediately instead of being dropped.
+    expect(cleanups).toBe(1);
+  });
+
+  // A function can be thenable, so the PromiseLike check reads `.then` off the
+  // returned cleanup — and that read can be a user getter. This pins the
+  // ordering: disposal must be re-checked AFTER that check, not captured
+  // before it. Hoisting the check above assertSynchronousResult() would leave
+  // the plain self-disposal test passing while this case throws.
+  test('a cleanup whose .then getter disposes the owner still runs once', () => {
+    let getterReads = 0;
+    let cleanups = 0;
+
+    expect(() => {
+      root((dispose) => {
+        effect(() => {
+          const cleanup = () => {
+            cleanups += 1;
+          };
+
+          Object.defineProperty(cleanup, 'then', {
+            get() {
+              getterReads += 1;
+              dispose(); // the body did not dispose; this getter does
+              return undefined; // not a function, so not PromiseLike
+            },
+          });
+
+          return cleanup;
+        });
+        return dispose;
+      });
+    }).not.toThrow();
+
+    expect(getterReads).toBe(1);
+    expect(cleanups).toBe(1);
+  });
+
+  test('a returned cleanup with a real then() method is still rejected', () => {
+    expect(() => {
+      root((dispose) => {
+        effect(() => {
+          const cleanup = () => undefined;
+          Object.defineProperty(cleanup, 'then', {
+            value: () => undefined, // a real then method -> genuinely PromiseLike
+          });
+          return cleanup;
+        });
+        return dispose;
+      });
+    }).toThrow('must be synchronous');
+  });
+
   test('onCleanup outside any owner is a silent no-op by contract', () => {
     let calls = 0;
 

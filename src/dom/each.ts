@@ -14,10 +14,11 @@ import {
   renderScope,
 } from './region.js';
 
-// A rendered list item: its identity key, the source item it was built from,
-// and the owner scope (plus DOM nodes) it produced.
-interface Row<Item, Key> {
-  readonly item: Item;
+// A rendered list item: its identity key plus the owner scope (and DOM nodes)
+// it produced. The source item is deliberately not stored: a row outlives the
+// item it was first rendered from, so keeping it would pin every superseded
+// same-key item for the life of the row.
+interface Row<Key> {
   readonly key: Key;
   readonly scope: RegionScope;
 }
@@ -27,7 +28,7 @@ type CreateRow<Item, Key> = (
   index: number,
   rowKey: Key,
   reference: Node | null,
-) => Row<Item, Key>;
+) => Row<Key>;
 
 /**
  * Anchored keyed list region. Renders one scope per item of `list` (static or
@@ -86,7 +87,7 @@ export function each<Item, Key>(
     regionOwner: ReturnType<typeof captureRegionOwner>;
     removeAnchors: Cleanup | undefined;
     render: ((item: Item, index: number, key: Key) => DomContent) | undefined;
-    rows: Row<Item, Key>[];
+    rows: Row<Key>[];
     stop: Cleanup | undefined;
   } = {
     disposed: false,
@@ -109,7 +110,7 @@ export function each<Item, Key>(
       renderRow(item, index, rowKey),
     );
 
-    return { item, key: rowKey, scope };
+    return { key: rowKey, scope };
   };
 
   const disposeRegion = (): void => {
@@ -167,7 +168,7 @@ export function each<Item, Key>(
       untrack(() => {
         // Track only rows created by this attempt. If render throws, disposing
         // them restores the previously committed DOM and owner scopes.
-        const createdRows: Row<Item, Key>[] = [];
+        const createdRows: Row<Key>[] = [];
         const createTrackedRow: CreateRow<Item, Key> = (...args) => {
           const row = createRow(...args);
           createdRows.push(row);
@@ -227,8 +228,8 @@ export function each<Item, Key>(
 // Returns the DOM node that should follow the row at `index` — the first node
 // of the next non-empty row to its right, or the region's end anchor. Used as
 // the insertion reference when placing rows right-to-left.
-function refAfter<Item, Key>(
-  result: (Row<Item, Key> | undefined)[],
+function refAfter<Key>(
+  result: (Row<Key> | undefined)[],
   index: number,
   end: Node,
 ): Node {
@@ -250,12 +251,12 @@ function refAfter<Item, Key>(
 function reconcile<Item, Key>(
   parent: Node,
   end: Node,
-  oldRows: Row<Item, Key>[],
+  oldRows: Row<Key>[],
   items: readonly Item[],
   keyFn: (item: Item, index: number) => Key,
   createRow: CreateRow<Item, Key>,
   sink: ErrorSink,
-): Row<Item, Key>[] {
+): Row<Key>[] {
   const newLength = items.length;
   const newKeys = items.map((item, index) => keyFn(item, index));
   const uniqueKeys = new Set<Key>();
@@ -272,7 +273,7 @@ function reconcile<Item, Key>(
     uniqueKeys.add(rowKey);
   }
 
-  const result: (Row<Item, Key> | undefined)[] = Array.from(
+  const result: (Row<Key> | undefined)[] = Array.from(
     { length: newLength },
     () => undefined,
   );
@@ -333,7 +334,7 @@ function reconcile<Item, Key>(
     //    collected first and disposed only after every new row renders, so a
     //    render failure leaves the previously committed list intact.
     const keyToNewIndex = new Map<Key, number>();
-    const removedRows: Row<Item, Key>[] = [];
+    const removedRows: Row<Key>[] = [];
 
     for (let index = i; index <= newEnd; index += 1) {
       keyToNewIndex.set(newKeys[index] as Key, index);
@@ -401,5 +402,5 @@ function reconcile<Item, Key>(
     }
   }
 
-  return result as Row<Item, Key>[];
+  return result as Row<Key>[];
 }

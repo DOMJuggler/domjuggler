@@ -101,6 +101,19 @@ export function moveBefore(
   }
 }
 
+// Module-scope factory: the removal cleanup outlives the render call and is
+// held by the scope's owner for as long as the row/branch is mounted. Building
+// it inline would put it in the same context as `render`, so a live scope would
+// pin the render thunk and everything it closed over (the item, the caller's
+// locals) until disposal.
+function removerFor(nodes: readonly Node[]): Cleanup {
+  return () => {
+    for (const node of nodes) {
+      (node as ChildNode).remove();
+    }
+  };
+}
+
 // Renders content inside a fresh child owner of the region owner, inserts the
 // produced nodes before `reference`, and registers node removal as an owner
 // cleanup so disposing the scope (directly or via the region owner) detaches
@@ -119,11 +132,7 @@ export function renderScope(
       // Register removal before inserting so a mid-insertion failure still
       // detaches the already-inserted nodes when root() disposes the owner.
       // remove() is a no-op for nodes that were never inserted.
-      onCleanup(() => {
-        for (const node of nodes) {
-          (node as ChildNode).remove();
-        }
-      });
+      onCleanup(removerFor(nodes));
 
       for (const node of nodes) {
         parent.insertBefore(node, reference);

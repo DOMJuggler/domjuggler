@@ -80,6 +80,11 @@ keep upcoming user-visible changes under `[Unreleased]`. When cutting a
 release, move those entries into a dated version section and leave a fresh
 `[Unreleased]` section above it.
 
+Until 0.1.0 publishes, `[Unreleased]` deliberately stays empty: every change so
+far is part of the initial release, so there is nothing to itemize and nothing
+to move. The 0.1.0 section is written fresh at release cut; the "move the
+accumulated entries" step above applies from the second release onward.
+
 Publishing does not use npm `--provenance` for now. The release owner should:
 
 1. start from the intended release commit with a clean working tree;

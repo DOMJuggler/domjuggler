@@ -134,6 +134,49 @@ enhance(rowEl, () => {
 });
 ```
 
+### Retained Cleanup Handles
+
+Cleanups are ordinary values, and applications keep them: in a `Map` keyed by
+route, in a registry, in an array of disposers. Once a cleanup has run —
+whether you called it or its owner did — holding the function does not hold
+what it tore down:
+
+- a `root()` disposer releases its setup callback (it has no DOM node of its
+  own to release)
+- `enhance()` and `mount()` handles release both the setup callback and the
+  root element they were given
+- an `effect()` stop handle releases the effect body (a standalone effect has
+  no bound node)
+- binding cleanups (`text()`, `attr()`, `prop()`, `classList()`, `style()`)
+  release the accessor and the bound node
+- `on()` cleanups release the target and the listener
+- `when()` / `each()` handles release their branch, rows, and items
+- island `scan()` / `start()` handles release their discovered elements
+
+For `each()`, the runtime does not retain a superseded same-key item through
+its row bookkeeping or its temporary render thunk. Work the renderer created
+may still retain the item it first rendered, on purpose — a row renders once
+per key, so a listener that closes over the item keeps that original item for
+the row's lifetime:
+
+```js
+each(list, items, (item) => item.id, (item) => {
+  const button = document.createElement("button");
+  // Deliberately keeps this item — the row renders once, so `item` is the
+  // one this row was built from, not whichever object holds the key now.
+  on(button, "click", () => select(item));
+  return button;
+});
+```
+
+The deliberate exception is `memo()`. A disposed memo still answers reads with
+its last cached value, so a retained accessor keeps that value alive; it does
+not keep the computation callback or any subscription.
+
+This does not make retained handles free — an application that accumulates
+called cleanups without dropping them still grows. It means each one costs a
+small inert function or state shell, not the object graph it used to control.
+
 ## Enhance Existing HTML
 
 Use `enhance()` when the HTML already exists and should stay visible.

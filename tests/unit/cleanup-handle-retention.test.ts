@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { root } from '../../src/core/index.js';
-import type { Cleanup } from '../../src/core/types.js';
-import { each, when } from '../../src/dom/index.js';
+import { effect, memo, root, signal } from '../../src/core/index.js';
+import type { Accessor, Cleanup } from '../../src/core/types.js';
+import { each, enhance, mount, on, text, when } from '../../src/dom/index.js';
 import { createIslandRuntime } from '../../src/islands/index.js';
 
 const gc = (globalThis as { gc?: () => void }).gc;
@@ -110,6 +110,317 @@ function createFakeIsland(): Element & ParentNode {
     querySelectorAll: () => [],
   } as unknown as Element & ParentNode;
 }
+
+// Probe factories for the suite below. They live at module scope on purpose:
+// building the object graph inside a test body lets the test's own closure
+// context pin the token regardless of what the library holds, which reports a
+// leak that is not there. Each factory returns the handle to retain plus a
+// WeakRef to something only the library could still be holding.
+
+interface Payload {
+  kind: string;
+}
+
+// A cleanup/listener that genuinely captures `payload` without the capture
+// being optimized away.
+function capturing(kind: string): { fn: () => void; ref: WeakRef<object> } {
+  const payload: Payload = { kind };
+
+  return {
+    fn: () => {
+      if (payload.kind === '') {
+        throw new Error('unreachable');
+      }
+    },
+    ref: new WeakRef(payload),
+  };
+}
+
+function probeRootDisposer(): { handle: Cleanup; ref: WeakRef<object> } {
+  const { fn, ref } = capturing('root-setup');
+  const dispose = root((disposeRoot) => {
+    fn();
+    return disposeRoot;
+  });
+
+  dispose();
+
+  return { handle: dispose, ref };
+}
+
+function probeEffectStop(): { handle: Cleanup; ref: WeakRef<object> } {
+  const { fn, ref } = capturing('effect-body');
+  const [count] = signal(0);
+  const stop = effect(() => {
+    count();
+    fn();
+  });
+
+  stop();
+
+  return { handle: stop, ref };
+}
+
+function probeTextBinding(): { handle: Cleanup; ref: WeakRef<object> } {
+  const node = { textContent: '' } as unknown as Node;
+  const [value] = signal('bound');
+  const stop = text(node, value);
+
+  stop();
+
+  return { handle: stop, ref: new WeakRef(node as object) };
+}
+
+function probeEnhanceSetupCleanup(): { handle: Cleanup; ref: WeakRef<object> } {
+  const { fn, ref } = capturing('enhance-setup-cleanup');
+  const element = { nodeType: 1 } as unknown as ParentNode;
+  const cleanup = enhance(element, () => fn);
+
+  cleanup();
+
+  return { handle: cleanup, ref };
+}
+
+function probeEnhanceRootElement(): { handle: Cleanup; ref: WeakRef<object> } {
+  const element = { nodeType: 1 } as unknown as ParentNode;
+  // Setup registers nothing and returns nothing: the element must still be
+  // released, because the handle used to reach it through its own scope chain.
+  const cleanup = enhance(element, () => undefined);
+
+  cleanup();
+
+  return { handle: cleanup, ref: new WeakRef(element as object) };
+}
+
+function probeMountRootElement(): { handle: Cleanup; ref: WeakRef<object> } {
+  const element = {
+    nodeType: 1,
+    replaceChildren: () => undefined,
+  } as unknown as ParentNode & { replaceChildren(): void };
+  const cleanup = mount(element, () => undefined);
+
+  cleanup();
+
+  return { handle: cleanup, ref: new WeakRef(element as object) };
+}
+
+function probeOnTarget(): { handle: Cleanup; ref: WeakRef<object> } {
+  const target = new EventTarget();
+  const cleanup = on(target, 'ping', () => undefined);
+
+  cleanup();
+
+  return { handle: cleanup, ref: new WeakRef(target) };
+}
+
+function probeOnListener(): { handle: Cleanup; ref: WeakRef<object> } {
+  const { fn, ref } = capturing('listener');
+  const target = new EventTarget();
+  const cleanup = on(target, 'ping', fn);
+
+  cleanup();
+
+  return { handle: cleanup, ref };
+}
+
+function probeDisposedMemo(): {
+  handle: Accessor<number>;
+  ref: WeakRef<object>;
+} {
+  const { fn, ref } = capturing('memo-computation');
+  let read!: Accessor<number>;
+  const dispose = root((disposeRoot) => {
+    read = memo(() => {
+      fn();
+      return 42;
+    });
+    return disposeRoot;
+  });
+
+  read();
+  dispose();
+
+  return { handle: read, ref };
+}
+
+// A memo whose first computation disposes its own owner. Left unread on
+// purpose: the computation has to run inside the reader below, so the memo
+// disposes itself while that read is still in flight.
+function selfDisposingMemo(): Accessor<number> {
+  let read!: Accessor<number>;
+
+  root((dispose) => {
+    read = memo(() => {
+      dispose();
+      return 7;
+    });
+    return dispose;
+  });
+
+  return read;
+}
+
+// An ownerless effect reading only that memo, with its stop handle dropped.
+// Nothing but the memo's own subscriber set could keep the effect reachable —
+// so this, not the cached-value check, is what proves the memo really stayed
+// disposed instead of being written back to 'clean' by its own recompute.
+function probeSelfDisposedMemoSubscriber(): {
+  handle: Accessor<number>;
+  ref: WeakRef<object>;
+} {
+  const read = selfDisposingMemo();
+  const { fn, ref } = capturing('ownerless-subscriber');
+
+  effect(() => {
+    read();
+    fn();
+  });
+
+  return { handle: read, ref };
+}
+
+// Same hazard reached through dependency validation instead of a direct read:
+// an upstream memo disposes the owner it shares with the downstream one, while
+// the downstream memo is mid-validation. If that path writes 'clean' back, the
+// reader below gets subscribed to a dead memo and pinned by it.
+function probeUpstreamDisposedMemoSubscriber(): {
+  handle: Accessor<number>;
+  ref: WeakRef<object>;
+} {
+  const [tick, setTick] = signal(0);
+  let downstream!: Accessor<number>;
+
+  root((dispose) => {
+    const upstream = memo(() => {
+      const value = tick();
+
+      if (value > 0) {
+        dispose();
+      }
+
+      return 5; // unchanged, so validation reports "no change"
+    });
+
+    downstream = memo(() => upstream() + 100);
+    return dispose;
+  });
+
+  downstream();
+  setTick(1); // marks downstream 'check'; disposal happens on the next read
+
+  const { fn, ref } = capturing('upstream-disposed-subscriber');
+
+  effect(() => {
+    downstream();
+    fn();
+  });
+
+  return { handle: downstream, ref };
+}
+
+interface ListItem {
+  id: number;
+  label: string;
+}
+
+function initialList(): ListItem[] {
+  return [{ id: 1, label: 'first' }];
+}
+
+function replacementList(): ListItem[] {
+  return [{ id: 1, label: 'second' }];
+}
+
+function itemKey(item: ListItem): number {
+  return item.id;
+}
+
+function rendererFor(dom: FakeDom): () => Node {
+  return () => dom.node();
+}
+
+function firstItemRef(list: readonly ListItem[]): WeakRef<object> {
+  return new WeakRef(list[0] as object);
+}
+
+// The region stays LIVE: the runtime's own row bookkeeping and render thunk
+// must not keep the item a row was first rendered from once a replacement
+// takes that key. `rendererFor()` deliberately ignores the item — a renderer
+// that closes over it (a listener, say) legitimately keeps that first item for
+// the row's lifetime, since a row renders once per key.
+function probeEachSupersededItem(): {
+  handle: [Cleanup, Cleanup];
+  ref: WeakRef<object>;
+} {
+  const dom = createFakeDom();
+
+  return withFakeDocument(dom.document, () => {
+    const [items, setItems] = signal<ListItem[]>(initialList());
+    const ref = firstItemRef(items());
+    let cleanup!: Cleanup;
+    const disposeOwner = root((dispose) => {
+      cleanup = each(dom.parent, items, itemKey, rendererFor(dom));
+      return dispose;
+    });
+
+    setItems(replacementList());
+
+    return { handle: [cleanup, disposeOwner], ref };
+  });
+}
+
+// A cleanup that has already run — directly or through its owner — must not
+// keep the disposed callback, listener, accessor, or DOM target reachable.
+// Regressing is easy: writing one of these closures inline again lets it share
+// a retained lexical context with the very things disposal was meant to free.
+describe('lifecycle retention boundaries', () => {
+  const cases: [string, () => { handle: unknown; ref: WeakRef<object> }][] = [
+    ['a called root() disposer releases its setup callback', probeRootDisposer],
+    ['a stopped effect() releases its body', probeEffectStop],
+    ['a stopped text() binding releases its node', probeTextBinding],
+    [
+      'a called enhance() handle releases the setup cleanup',
+      probeEnhanceSetupCleanup,
+    ],
+    [
+      'a called enhance() handle releases the root element',
+      probeEnhanceRootElement,
+    ],
+    [
+      'a called mount() handle releases the root element',
+      probeMountRootElement,
+    ],
+    ['a called on() cleanup releases its target', probeOnTarget],
+    ['a called on() cleanup releases its listener', probeOnListener],
+    [
+      'a disposed memo() releases its computation through a retained accessor',
+      probeDisposedMemo,
+    ],
+    [
+      'a memo disposed mid-read does not subscribe the reader that triggered it',
+      probeSelfDisposedMemoSubscriber,
+    ],
+    [
+      'a memo disposed by an upstream memo does not subscribe its reader',
+      probeUpstreamDisposedMemoSubscriber,
+    ],
+    [
+      'a live each() row releases a superseded same-key item from its own bookkeeping',
+      probeEachSupersededItem,
+    ],
+  ];
+
+  for (const [name, probe] of cases) {
+    test.skipIf(typeof gc !== 'function')(name, async () => {
+      const { handle, ref } = probe();
+
+      expect(await isCollected(ref)).toBe(true);
+      // Keep the handle observably reachable past the assertion, so the probe
+      // cannot pass merely because the handle itself was collected.
+      expect(handle).toBeDefined();
+    });
+  }
+});
 
 describe('retained cleanup handles', () => {
   test.skipIf(typeof gc !== 'function')(

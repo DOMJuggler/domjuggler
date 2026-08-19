@@ -118,6 +118,17 @@ Supporting tooling:
   padding tests to satisfy a number
 - publish-contents verification (`npm run check:pack`, gated in `check`,
   `scripts/check-pack.mjs`)
+- a cleanup-handle reachability gate (`npm run check:retention`, gated in
+  `check`, `scripts/check-retention.mjs`, needs `--expose-gc`): a cleanup that
+  has already run must not still retain the callback, listener, accessor, or
+  DOM target it tore down. The library achieves this by building long-lived
+  closures in module-scope factories, so the handle's scope chain holds a small
+  state shell instead of the setup scope. It runs against built output — both
+  the split entries and the standalone bundle — because a minifier that inlined
+  those factories would restore the retention while every source-level test
+  still passed. Source-level regressions also live in
+  `tests/unit/cleanup-handle-retention.test.ts`. `memo()` is the documented
+  exception: a disposed memo keeps its cached value, not its computation.
 - an HTML-sink source guard (`npm run check:sinks`, gated in `check`,
   `scripts/check-no-html-sinks.mjs`): bans XSS-prone sink usage — `innerHTML`
   and friends, `eval` / `new Function`, `javascript:` URLs — from the library
@@ -224,6 +235,13 @@ the supported package, contributor workflow, or user-visible behavior. During
 ordinary development, edit only `[Unreleased]`; never rewrite a released
 section.
 
+**Before the first npm release, `[Unreleased]` stays empty.** Nothing is
+published yet, so no change corrects released behavior — everything so far is
+part of the initial release, and the 0.1.0 notes are written fresh at release
+cut rather than accumulated. Do not add entries for pre-0.1.0 work, and do not
+flag the empty section as an omission in reviews. Normal keep-a-changelog flow
+starts once 0.1.0 ships.
+
 Cutting a release requires an explicit request. Move the accumulated entries
 into `## [x.y.z] - YYYY-MM-DD`, leave a fresh `## [Unreleased]` above it, and
 keep the versions in `package.json` and `package-lock.json` synchronized.
@@ -285,6 +303,8 @@ Run the matching checks while iterating:
 - `npm run check:inline` when editing the no-bundler example pages
 - `npm run check:size` (after `npm run build`) when a change could grow a
   published entry
+- `npm run check:retention` (after `npm run build`) when changing how a cleanup
+  handle, disposer, or owner teardown closure is built
 - `npm run lint` for repo-wide formatting/lint validation
 
 If a change affects package shape or exports, also run:

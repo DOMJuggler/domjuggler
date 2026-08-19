@@ -62,13 +62,42 @@ export function on(
   const listener = handler as EventListenerOrEventListenerObject;
 
   target.addEventListener(type, listener, options);
-  const capture =
-    typeof options === 'boolean' ? options : (options?.capture ?? false);
-  const cleanup = () => {
-    target.removeEventListener(type, listener, capture);
-  };
+
+  // Hold the removal arguments in a mutable shell that the cleanup empties on
+  // its first run. Capturing them directly would leave a retained handle
+  // pinning the target element and the listener (and everything the listener
+  // closed over) long after the listener itself was removed.
+  const cleanup = removeListenerFor({
+    capture:
+      typeof options === 'boolean' ? options : (options?.capture ?? false),
+    listener,
+    target,
+    type,
+  });
 
   onCleanup(cleanup);
 
   return cleanup;
+}
+
+interface ListenerState {
+  capture: boolean;
+  listener: EventListenerOrEventListenerObject | null;
+  target: EventTarget | null;
+  type: string;
+}
+
+// Module-scope factory so the returned cleanup's scope chain holds only the
+// state shell, which it clears as it removes the listener.
+function removeListenerFor(state: ListenerState): Cleanup {
+  return () => {
+    const { capture, listener, target, type } = state;
+
+    state.listener = null;
+    state.target = null;
+
+    if (target && listener) {
+      target.removeEventListener(type, listener, capture);
+    }
+  };
 }
