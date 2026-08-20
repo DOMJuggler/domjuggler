@@ -111,6 +111,10 @@ propagates to whoever triggered the run (the initial `effect()` call, or the
 `signal` write that scheduled it). A throwing memo remains directly retryable;
 the failed dependent effect does not recover with it.
 
+The runaway-update depth guard follows the same terminal rule: the effect that
+exceeds the per-flush limit is disposed before the unread queue tail is cleared
+and the error is thrown. Other effects remain live for later writes.
+
 Every reactive DOM binding (`text`, `attr`, `prop`, `classList`, `style`) runs
 inside an effect, so a binding whose accessor throws stops updating permanently —
 even after the underlying data recovers. Guard inside the computation instead of
@@ -216,6 +220,11 @@ root((dispose) => {
 
 If there is no current owner, `onCleanup()` does nothing. For standalone code,
 keep and call the cleanup yourself.
+
+Cleanup callbacks run without dependency tracking and without a current owner.
+A signal read during teardown therefore cannot subscribe the effect or memo
+that happened to trigger it, and an `onCleanup()` call made from inside another
+cleanup follows the ownerless rule above and does nothing.
 
 ## Guarantees
 

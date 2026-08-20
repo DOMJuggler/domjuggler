@@ -1,5 +1,6 @@
 import type { Cleanup } from '../core/types.js';
 import { runAll } from '../internal/error-sink.js';
+import { runInNeutralContext } from '../internal/execution-context.js';
 import { noop } from '../internal/utils.js';
 import { parseJsonAttribute } from './props.js';
 import { collectIslands } from './scan.js';
@@ -50,6 +51,14 @@ function normalizeIslandInit<Props>(
   return null;
 }
 
+// Module-scope factory: the active map retains this wrapper for the island's
+// lifetime, so keep its closure limited to the user cleanup. Every later path
+// (normal disposal or stale async completion) then receives the same neutral
+// tracking and owner context.
+function neutralCleanupFor(cleanup: Cleanup): Cleanup {
+  return () => runInNeutralContext(cleanup);
+}
+
 function requireActivationStrategy(value: unknown): IslandActivationStrategy {
   if (isActivationStrategy(value)) {
     return value;
@@ -77,7 +86,8 @@ function requireActivationStrategy(value: unknown): IslandActivationStrategy {
  * re-scheduled while `init()` is pending, the replacement waits until that
  * stale attempt settles and its returned cleanup runs. Arbitrary user promises
  * cannot be cancelled, so a stale `init()` that never settles also delays its
- * replacement.
+ * replacement. Returned `init()` cleanups run without dependency tracking or
+ * an active owner, including when disposal is triggered from reactive code.
  *
  * @param options - Runtime configuration; only `resolve` is required.
  * @returns The runtime handle: `start`, `scan`, `hydrate`, and `destroy`.
@@ -280,7 +290,8 @@ export function createIslandRuntime<Props = unknown>(
         );
       }
 
-      const cleanup = maybeCleanup ?? noop;
+      const cleanup =
+        maybeCleanup == null ? noop : neutralCleanupFor(maybeCleanup);
 
       if (tokens.get(element) !== currentToken) {
         // The island was disposed or re-scheduled mid-load. Dispose the now

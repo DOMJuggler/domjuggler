@@ -1,4 +1,9 @@
 import type { Cleanup } from '../core/types.js';
+import {
+  getActiveOwner,
+  runInNeutralContext,
+  runWithOwnerContext,
+} from './execution-context.js';
 
 // Sentinel for "no error captured yet". Thrown values are arbitrary and include
 // `undefined`, so the absence of an error must stay distinct from a captured
@@ -33,8 +38,6 @@ export interface Owner {
   parentIndex: number;
 }
 
-let currentOwner: Owner | null = null;
-
 const disposedOwnerError =
   'Cannot create or register owned work after its owner has been disposed.';
 
@@ -45,10 +48,11 @@ function assertOwnerActive(owner: Owner): void {
 }
 
 export function getOwner(): Owner | null {
-  return currentOwner;
+  return getActiveOwner<Owner>();
 }
 
 export function createOwner(parent?: Owner | null): Owner {
+  const currentOwner = getOwner();
   const usesCurrentOwner = parent === undefined;
   const candidateParent = usesCurrentOwner ? currentOwner : parent;
 
@@ -77,14 +81,11 @@ export function runWithOwner<T>(owner: Owner | null, fn: () => T): T {
     assertOwnerActive(owner);
   }
 
-  const previousOwner = currentOwner;
-  currentOwner = owner;
+  return runWithOwnerContext(owner, fn);
+}
 
-  try {
-    return fn();
-  } finally {
-    currentOwner = previousOwner;
-  }
+export function runCleanup(cleanup: Cleanup): void {
+  runInNeutralContext(cleanup);
 }
 
 export function addOwnerCleanup(owner: Owner, cleanup: Cleanup): void {
@@ -94,6 +95,8 @@ export function addOwnerCleanup(owner: Owner, cleanup: Cleanup): void {
 }
 
 export function addCleanupToCurrentOwner(cleanup: Cleanup): void {
+  const currentOwner = getOwner();
+
   if (!currentOwner) {
     return;
   }
@@ -216,7 +219,16 @@ function disposeChildren(owner: Owner, firstError: unknown): unknown {
 function runCleanupList(cleanups: Cleanup[], firstError: unknown): unknown {
   while (cleanups.length > 0) {
     try {
-      cleanups.pop()?.();
+      const cleanup = cleanups.pop();
+
+      if (cleanup) {
+        // Teardown is not part of whichever computation or owner happened to
+        // trigger it. Reads must not become ambient dependencies, and owned
+        // cleanup registration follows the same silent-no-op rule as an
+        // onCleanup() call outside any owner. This applies equally to graph
+        // finalizers and user cleanups because both pass through this list.
+        runCleanup(cleanup);
+      }
     } catch (error) {
       firstError = captureFirstError(firstError, error);
     }

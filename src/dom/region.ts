@@ -117,14 +117,16 @@ function removerFor(nodes: readonly Node[]): Cleanup {
 // Renders content inside a fresh child owner of the region owner, inserts the
 // produced nodes before `reference`, and registers node removal as an owner
 // cleanup so disposing the scope (directly or via the region owner) detaches
-// the DOM. Callers must already be in an untracked context; the render itself
-// is untracked defensively so it never subscribes the controlling effect.
+// the DOM. If `shouldCommit` becomes false during render, the new scope is
+// disposed before insertion and null is returned. Callers must already be in an
+// untracked context; the render itself never subscribes the controlling effect.
 export function renderScope(
   regionOwner: Owner | null,
   parent: Node,
   reference: Node | null,
   render: () => DomContent,
-): RegionScope {
+  shouldCommit: () => boolean,
+): RegionScope | null {
   return runWithOwner(regionOwner, () =>
     root((dispose) => {
       const nodes = toNodeArray(untrack(render));
@@ -133,6 +135,11 @@ export function renderScope(
       // detaches the already-inserted nodes when root() disposes the owner.
       // remove() is a no-op for nodes that were never inserted.
       onCleanup(removerFor(nodes));
+
+      if (!shouldCommit()) {
+        dispose();
+        return null;
+      }
 
       for (const node of nodes) {
         parent.insertBefore(node, reference);

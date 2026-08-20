@@ -48,6 +48,14 @@ delivers them to the no-bundler audience at zero production cost, so this is
 the one ownership misuse the runtime does not report. Register cleanups
 synchronously in the setup, as shown below.
 
+User cleanup callbacks invoked by domjuggler are teardown boundaries: while one
+runs, domjuggler clears both dependency-tracking and owner context. Signal reads
+in a cleanup cannot become dependencies of the effect or memo that triggered
+teardown, and a nested `onCleanup()` has no owner and is silently dropped. Set
+up nested resources and register their cleanup before teardown begins, or
+manage them explicitly from the callback. This includes cleanup returned by an
+island `init()`.
+
 `memo()`, `batch()`, and `untrack()` also have synchronous tracking or
 scheduling windows. Avoid async callbacks there: only work before the first
 `await` is memo-tracked, batched, or untracked.
@@ -273,6 +281,9 @@ active branch or list row runs inside its own owner scope.
 - if a new `when()` branch throws while rendering, its partial scope is
   disposed, the region remains empty, and the controlling effect stops; dispose
   and recreate the region before retrying
+- if a later `when()` condition, render, fallback, or outgoing branch cleanup
+  calls the region's own cleanup, the current swap stops, any in-progress scope
+  is rolled back, and the disposed region stays empty
 - removing an `each()` item disposes that row's scope; cleanup registered inside
   a row (timers, `onCleanup()`, listeners) runs when that row is removed, not
   only when the whole list is disposed

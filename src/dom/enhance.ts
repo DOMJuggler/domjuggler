@@ -1,7 +1,7 @@
 import { root as createRoot } from '../core/root.js';
 import type { Cleanup } from '../core/types.js';
 import { runAll } from '../internal/error-sink.js';
-import { addCleanupToCurrentOwner } from '../internal/owner.js';
+import { addCleanupToCurrentOwner, runCleanup } from '../internal/owner.js';
 import { assertSynchronousResult } from '../internal/utils.js';
 
 /**
@@ -101,7 +101,9 @@ function cleanupOnceFor(state: EnhanceState): Cleanup {
     state.cleaned = true;
     const cleanup = state.cleanup;
     state.cleanup = undefined;
-    cleanup?.();
+    if (cleanup) {
+      runCleanup(cleanup);
+    }
   };
 }
 

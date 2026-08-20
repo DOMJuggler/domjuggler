@@ -91,6 +91,8 @@ Behavior:
 - returned cleanup functions and `onCleanup()` registrations are both owned
 - the callback must be synchronous; Promise-returning callbacks are rejected
 - an error from the body or an upstream memo disposes the effect and its cleanup
+- exceeding the runaway-update depth limit disposes the offending effect;
+  unrelated effects stay live for later writes
 
 ### `batch(fn)`
 
@@ -169,7 +171,9 @@ const cleanup = root((dispose) => {
 });
 ```
 
-If no owner exists, it does nothing.
+If no owner exists, it does nothing. When a registered cleanup runs, dependency
+tracking and owner context are both neutral, so teardown reads do not subscribe
+ambient computations and nested `onCleanup()` calls are dropped.
 
 ### Core Types
 
@@ -420,6 +424,10 @@ Behavior:
   before rethrowing
 - a later branch-render failure leaves the region empty between its anchors and
   stops the controlling effect; dispose and recreate the region before retrying
+- calling the returned cleanup from a later condition, render, fallback, or
+  outgoing branch cleanup stops the swap without a structural DOM error; the
+  incoming scope is rolled back, the region stays disposed, and user cleanup
+  errors still surface
 - returns an idempotent cleanup that disposes the active branch and removes the
   anchors; an enclosing owner invokes that same teardown, so a retained handle
   becomes inert and releases its branch references
@@ -460,6 +468,10 @@ Behavior:
 - `options.before` inserts the list before an existing child of `parent`
 - row-render failures roll back new rows; initial failure also removes the
   anchors, while update failure preserves the previously committed rows
+- calling the returned cleanup from a later list, key, render, or outgoing row
+  cleanup stops reconciliation without a structural DOM error; new rows are
+  rolled back, the region stays disposed, and rollback cleanup errors still
+  surface
 - a failed reactive update stops the controlling effect; dispose and recreate
   the region before retrying
 - returns an idempotent cleanup that disposes every row and removes the anchors;
@@ -522,6 +534,8 @@ Behavior:
 - failed direct `hydrate()` calls can be retried
 - `init()` must return a cleanup function, `null`, or `undefined`; nullish
   values mean no cleanup, while other values fail hydration
+- returned `init()` cleanup runs without dependency tracking or an active owner,
+  including when a scan handle or `destroy()` is called from reactive code
 - scan/start cleanup handles cannot dispose a newer island generation
 - replacement init waits for a disposed async init and its stale cleanup to
   settle; a never-settling init therefore delays the replacement

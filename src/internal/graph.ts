@@ -1,12 +1,17 @@
 import type { Accessor, Cleanup, Setter } from '../core/types.js';
 import {
+  getActiveComputation,
+  runWithComputation,
+  runWithExecutionContext,
+} from './execution-context.js';
+import {
   addOwnerCleanup,
   addOwnerFinalizer,
   clearOwner,
   createOwner,
   disposeOwner,
   type Owner,
-  runWithOwner,
+  runCleanup,
 } from './owner.js';
 import { assertSynchronousResult } from './utils.js';
 
@@ -48,7 +53,6 @@ export interface EffectNode {
 
 const maxEffectRunsPerFlush = 1_000;
 
-let activeComputation: ComputationNode | null = null;
 let batchDepth = 0;
 let executionDepth = 0;
 let flushing = false;
@@ -160,14 +164,7 @@ export function runBatch<T>(fn: () => T): T {
 }
 
 export function runUntracked<T>(fn: () => T): T {
-  const previousComputation = activeComputation;
-  activeComputation = null;
-
-  try {
-    return fn();
-  } finally {
-    activeComputation = previousComputation;
-  }
+  return runWithComputation(null, fn);
 }
 
 function readSignal<T>(node: SignalNode<T>): T {
@@ -383,7 +380,7 @@ function runEffect(node: EffectNode): void {
         // scope is already gone, so the cleanup cannot be registered on it —
         // run it now, which is what "runs on dispose" means for this run,
         // rather than throwing or silently dropping the teardown.
-        cleanup();
+        runCleanup(cleanup);
       } else {
         // Returning a function is supported as a convenience; onCleanup() is
         // still the primary hook for registering multiple per-run cleanups.
@@ -423,19 +420,22 @@ function runComputation<T>(
   owner: Owner,
   fn: () => T,
 ): T {
-  const previousComputation = activeComputation;
-  activeComputation = node;
   executionDepth += 1;
+  // Both callers reject a disposed node immediately before entering here.
+  // Owner disposal runs the node finalizer synchronously, so that check also
+  // guarantees this owner is live without repeating assertOwnerActive() on
+  // every computation run.
 
   try {
-    return runWithOwner(owner, fn);
+    return runWithExecutionContext(node, owner, fn);
   } finally {
     executionDepth -= 1;
-    activeComputation = previousComputation;
   }
 }
 
 function trackSource(source: SourceNode): void {
+  const activeComputation = getActiveComputation<ComputationNode>();
+
   if (!activeComputation || activeComputation.state === 'disposed') {
     return;
   }
@@ -576,6 +576,14 @@ function flushEffects(): void {
           firstError = new Error('Reactive update depth exceeded.');
           hasError = true;
         }
+
+        // A depth failure is terminal for the looping effect, just like any
+        // other effect failure. Dispose it before clearing the remaining
+        // queue so its subscriptions and current-run cleanup cannot make the
+        // same cycle fail another thousand times on every later write.
+        // Teardown errors must not replace the depth error, and work enqueued
+        // by teardown is deliberately cleared with the unread tail below.
+        disposeOwnerAfterError(node.owner);
         clearEffectQueue(readIndex);
         break;
       }

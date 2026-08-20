@@ -397,6 +397,38 @@ describe('DOM bindings', () => {
     expect(calls).toEqual(['setup cleanup', 'manual cleanup']);
   });
 
+  test('enhance setup cleanup runs in a neutral context', () => {
+    const root = document.createElement('main');
+    const [disposeNow, setDisposeNow] = signal(false);
+    const [cleanupOnly, setCleanupOnly] = signal(0);
+    let effectRuns = 0;
+    let nestedCleanups = 0;
+
+    const cleanup = enhance(root, () => () => {
+      cleanupOnly();
+      onCleanup(() => {
+        nestedCleanups += 1;
+      });
+    });
+
+    const stop = effect(() => {
+      effectRuns += 1;
+
+      if (disposeNow()) {
+        cleanup();
+      }
+    });
+
+    setDisposeNow(true);
+    expect(effectRuns).toBe(2);
+
+    setCleanupOnly(1);
+    expect(effectRuns).toBe(2);
+
+    stop();
+    expect(nestedCleanups).toBe(0);
+  });
+
   test('parent disposal owns a nested enhance setup cleanup exactly once', () => {
     const outer = document.createElement('main');
     const inner = document.createElement('section');

@@ -85,7 +85,7 @@ npm run bench                  # signal fan-out, memo diamonds, batching
 
 ## The one diagram: the dependency stack
 
-Everything hangs off two internal modules. Keep this mental picture:
+Everything hangs off a small internal spine. Keep this mental picture:
 
 ```
                  PUBLIC API SURFACE
@@ -101,23 +101,25 @@ Everything hangs off two internal modules. Keep this mental picture:
    └────┬──────┘        │                 │
         │               │                 │
         ▼               ▼                 ▼
-   ┌──────────────────────────────────────────────┐
-   │                 src/internal/                 │
-   │  graph.ts   ← the reactive engine (Phase 2)   │
-   │  owner.ts   ← the cleanup/ownership tree (P1)  │
-   │  scheduler.ts  error-sink.ts  utils.ts         │
-   └──────────────────────────────────────────────┘
+   ┌────────────────────────────────────────────────────────┐
+   │  src/internal/                                         │
+   │  graph.ts              reactive engine (Phase 2)       │
+   │  owner.ts              cleanup/owner tree (Phase 1)    │
+   │  execution-context.ts  shared ambient execution state  │
+   │  scheduler.ts · error-sink.ts · utils.ts               │
+   └────────────────────────────────────────────────────────┘
 ```
 
 Two rules this layout enforces (worth confirming as you read):
 
 1. **`core` never imports from `dom` or `islands`.** The engine knows nothing
    about the DOM. (`grep -r "dom/" src/core` returns nothing.)
-2. **The graph and the owner tree are module singletons** — `activeComputation`,
-   `batchDepth`, `currentOwner`, the effect queue. That is *why* the docs insist
-   on **one copy of domjuggler per page**: two copies have two graphs, and a
-   signal from one cannot drive an effect from the other. You will see exactly
-   which module-level `let`s create that constraint in Phases 1–2.
+2. **The execution context, graph state, and owner tree are module singletons**
+   — `activeComputation`, `activeOwner`, `batchDepth`, and the effect queue.
+   That is *why* the docs insist on **one copy of domjuggler per page**: two
+   copies have two graphs, and a signal from one cannot drive an effect from the
+   other. You will see exactly which module-level `let`s create that constraint
+   in Phases 1–2.
 
 ---
 
@@ -225,13 +227,13 @@ fields are detach bookkeeping: a removed child leaves an `undefined` tombstone
 in its parent's `children` slot instead of splicing the array, and
 `compactChildren()` reclaims slots once tombstones pile up — that is what makes
 disposing one sibling among thousands amortized O(1)
-(locked by [tests/unit/owner-detach.test.ts](../tests/unit/owner-detach.test.ts)). There is one
-module-level `currentOwner` ([owner.ts](../src/internal/owner.ts)) — the
-"who owns work created right now" pointer — swapped by `runWithOwner()`
-([owner.ts](../src/internal/owner.ts)). When `effect`/`root`/`enhance`
-run your code, they set `currentOwner` first, so any `onCleanup` you call lands
-on the right node automatically. That implicit-context trick is what lets the API
-stay so terse.
+(locked by [tests/unit/owner-detach.test.ts](../tests/unit/owner-detach.test.ts)).
+There is one shared `activeOwner` cell
+([execution-context.ts](../src/internal/execution-context.ts)) — the "who owns
+work created right now" pointer — exposed through `owner.ts`. When
+`effect`/`root`/`enhance` run your code, they install that owner first, so any
+`onCleanup` you call lands on the right node automatically. That
+implicit-context trick is what lets the API stay so terse.
 
 **The two teardown verbs — this is the crux of the file.** There are two ways an
 owner is torn down, and the difference is the whole point:
@@ -251,6 +253,13 @@ The finalizer is exactly the "unsubscribe me from my sources" callback that
 `createMemo`/`createEffect` register (you will meet it in Phase 2). Running it
 *before* user cleanups guarantees a node is out of the graph before any cleanup
 can trigger more reactive work — no resurrection mid-teardown.
+
+`runCleanupList` also clears both active owner and computation cells while each
+callback runs. Teardown is not part of the effect or memo that happened to
+trigger it: reads cannot become ambient dependencies, and a nested `onCleanup()`
+is ownerless and therefore a silent no-op. Both cells live in
+[execution-context.ts](../src/internal/execution-context.ts), below the graph,
+owner, and islands layers, so any runtime teardown can establish that context.
 
 **Two low-level details that matter:**
 - **LIFO, and ownership-transfer iteration.** `runCleanupList` drains with
@@ -330,9 +339,11 @@ rest of the file is just transitions between these:
 | `running` | executing now (re-entry guard) | during its own recompute/run |
 | `disposed` | gone from the graph for good | the owner finalizer ran (Phase 1) |
 
-The module singletons (`activeComputation`, `batchDepth`, `executionDepth`,
-`flushing`, `effectQueue`) are the "current context" — every read/write/flush
-decision keys off them. They are exactly the `let`s that force one-instance-per-page.
+The module singletons (`activeComputation` and `activeOwner` in
+[execution-context.ts](../src/internal/execution-context.ts), plus `batchDepth`,
+`executionDepth`, `flushing`, and `effectQueue` in `graph.ts`) are the "current
+context" — every read/write/flush decision keys off them. They are exactly the
+`let`s that force one-instance-per-page.
 
 ### 2b — Read & track (the *pull* / subscribe side)
 
@@ -376,8 +387,9 @@ iterating: the set mutates as nodes resubscribe, so it iterates a snapshot.)
    `if` that reads different signals on different runs subscribes to different
    things each time, automatically. This is `clearOwner` from Phase 1 doing its
    job.
-2. set `state = 'running'`, run the user fn under `runComputation`, which sets
-   `activeComputation` and bumps `executionDepth` ([graph.ts](../src/internal/graph.ts)).
+2. set `state = 'running'`, run the user fn under `runComputation`, which installs
+   both ambient cells through `runWithExecutionContext` and bumps `executionDepth`
+   ([graph.ts](../src/internal/graph.ts)).
 3. **`hasSourceChanged`** ([graph.ts](../src/internal/graph.ts)) resolves a
    `check`: for each source, ensure upstream memos first, then compare the stored
    version snapshot to the current version. The payoff lives at
@@ -410,8 +422,10 @@ This sub-section is *why your updates appear when they do.*
 - `flushEffects` ([graph.ts](../src/internal/graph.ts)) drains FIFO and guards
   runaway loops by limiting how many times the **same effect** can run in one
   flush ([graph.ts](../src/internal/graph.ts)) → "Reactive update depth
-  exceeded." Queue width is deliberately not the limit: thousands of
-  independent effects may legitimately react once to the same write.
+  exceeded." The offending effect is disposed before the unread queue tail is
+  cleared, so later writes cannot restart the same loop; unrelated effects stay
+  live. Queue width is deliberately not the limit: thousands of independent
+  effects may legitimately react once to the same write.
 - Re-entrancy guards: a node found `'running'` throws "Circular reactive update
   detected." And `markEffectCheck` has a subtle case
   ([graph.ts](../src/internal/graph.ts)): an effect that writes a memo it
@@ -423,9 +437,9 @@ This sub-section is *why your updates appear when they do.*
 - `runBatch` ([graph.ts](../src/internal/graph.ts)) increments `batchDepth` and,
   on the **outermost** exit, flushes — **even if the body threw**, so observers
   still see the writes that completed before the throw.
-- `runUntracked` ([graph.ts](../src/internal/graph.ts)) nulls
-  `activeComputation` so reads don't subscribe — *without* touching the owner, so
-  cleanups still register correctly.
+- `runUntracked` ([graph.ts](../src/internal/graph.ts)) uses
+  `runWithComputation(null, ...)` so reads don't subscribe — *without* touching
+  the owner, so cleanups still register correctly.
 - Flush errors are first-error-wins too (Phase 1's pattern again): a throwing
   effect doesn't stop the queue draining
   ([graph.ts](../src/internal/graph.ts)).
@@ -636,7 +650,9 @@ at once. Read the shared machinery first; it makes both operators short.
 - **`renderScope`** ([region.ts](../src/dom/region.ts)) ties it
   together: `runWithOwner(regionOwner, () => root(...))`, render **untracked**,
   register node removal as an `onCleanup` **before inserting** (so a mid-insert
-  throw still detaches whatever made it in), then insert. Returns
+  throw still detaches whatever made it in), then insert. A commit predicate
+  checked before insertion lets `when`/`each` dispose a self-cancelled incoming
+  scope and return `null` without touching detached anchors; otherwise it returns
   `{ dispose, nodes }`.
 
 ### `when` — conditional swap
@@ -647,8 +663,9 @@ The controlling `effect` ([when.ts](../src/dom/when.ts)) reads `condition`
 === shown) return`. An upstream signal can change a hundred times, but as long as
 the *boolean* doesn't flip, the active branch's DOM and internal state are left
 **completely untouched** — no churn. The swap itself uses an `ErrorSink` so a
-throwing *outgoing* cleanup surfaces *after* the incoming branch renders, never
-aborting the swap (Phase 1's pattern, applied to DOM).
+throwing *outgoing* cleanup normally surfaces *after* the incoming branch
+renders. If that cleanup disposes the region, the state guard stops the swap
+instead (Phase 1's pattern, applied to DOM).
 
 ### `each` — keyed list reconciliation
 
@@ -867,9 +884,9 @@ mispredictions are a precise map of where your mental model is still wrong.
 The rules the code quietly relies on. If you remember nothing else, remember
 these:
 
-- **Module singletons** (`graph.ts`: `activeComputation`, `batchDepth`,
-  `executionDepth`, `effectQueue`; `owner.ts`: `currentOwner`) → **one
-  domjuggler per page**.
+- **Module singletons** (`execution-context.ts`: `activeComputation`,
+  `activeOwner`; `graph.ts`: `batchDepth`, `executionDepth`, `effectQueue`) →
+  **one domjuggler per page**.
 - **Finalizers run before user cleanups** on dispose, so graph nodes leave the
   network before any cleanup can trigger more reactive work. `clearOwner`
   (re-run) does **not** run finalizers; `disposeOwner` (permanent) does.
@@ -897,6 +914,7 @@ these:
 ```
 src/index.ts                         (Phase 0)
 src/{core,dom,islands}/index.ts      (Phase 0)
+src/internal/execution-context.ts    (Phases 1–2, 7)
 src/internal/owner.ts                (Phase 1)
 src/internal/graph.ts                (Phase 2)
 src/core/{signal,memo,effect,batch,root,cleanup,untrack,types}.ts   (Phase 3)

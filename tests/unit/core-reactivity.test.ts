@@ -415,6 +415,7 @@ describe('core reactivity', () => {
 
   test('an effect that disposes its owner and returns a cleanup runs it once', () => {
     let cleanups = 0;
+    let nestedCleanups = 0;
 
     expect(() => {
       root((dispose) => {
@@ -422,6 +423,9 @@ describe('core reactivity', () => {
           dispose();
           return () => {
             cleanups += 1;
+            onCleanup(() => {
+              nestedCleanups += 1;
+            });
           };
         });
         return dispose;
@@ -431,6 +435,7 @@ describe('core reactivity', () => {
     // The scope was already gone, so the returned teardown cannot be
     // registered on it — it runs immediately instead of being dropped.
     expect(cleanups).toBe(1);
+    expect(nestedCleanups).toBe(0);
   });
 
   // A function can be thenable, so the PromiseLike check reads `.then` off the
@@ -504,6 +509,90 @@ describe('core reactivity', () => {
 
     dispose();
     expect(calls).toBe(10);
+  });
+
+  test('memo cleanup does not inherit a dirty consuming effect context', () => {
+    const [memoSource, setMemoSource] = signal(0);
+    const [directSource, setDirectSource] = signal(0);
+    const [cleanupOnly, setCleanupOnly] = signal(0);
+    let effectRuns = 0;
+    let memoCleanups = 0;
+    let nestedCleanups = 0;
+
+    const disposeRoot = root((dispose) => {
+      const derived = memo(() => {
+        const value = memoSource();
+
+        onCleanup(() => {
+          cleanupOnly();
+          memoCleanups += 1;
+          onCleanup(() => {
+            nestedCleanups += 1;
+          });
+        });
+
+        return value;
+      });
+
+      effect(() => {
+        directSource();
+        derived();
+        effectRuns += 1;
+      });
+
+      return dispose;
+    });
+
+    batch(() => {
+      setMemoSource(1);
+      setDirectSource(1);
+    });
+
+    expect(effectRuns).toBe(2);
+    expect(memoCleanups).toBe(1);
+
+    setCleanupOnly(1);
+    expect(effectRuns).toBe(2);
+
+    disposeRoot();
+    expect(memoCleanups).toBe(2);
+    expect(nestedCleanups).toBe(0);
+  });
+
+  test('a disposer called inside an effect runs cleanup in a neutral context', () => {
+    const [disposeNow, setDisposeNow] = signal(false);
+    const [cleanupOnly, setCleanupOnly] = signal(0);
+    let cleanupCalls = 0;
+    let nestedCleanups = 0;
+    let effectRuns = 0;
+
+    const disposeChild = root((dispose) => {
+      onCleanup(() => {
+        cleanupOnly();
+        cleanupCalls += 1;
+        onCleanup(() => {
+          nestedCleanups += 1;
+        });
+      });
+      return dispose;
+    });
+
+    const stop = effect(() => {
+      effectRuns += 1;
+      if (disposeNow()) {
+        disposeChild();
+      }
+    });
+
+    setDisposeNow(true);
+    expect(cleanupCalls).toBe(1);
+    expect(effectRuns).toBe(2);
+
+    setCleanupOnly(1);
+    expect(effectRuns).toBe(2);
+
+    stop();
+    expect(nestedCleanups).toBe(0);
   });
 
   test('a memo error during dependency checking disposes its effect', () => {
@@ -987,6 +1076,47 @@ describe('core reactivity', () => {
         setCount(count() + 1);
       });
     }).toThrow('Reactive update depth exceeded.');
+  });
+
+  test('an update-depth failure disposes a later-looping effect permanently', () => {
+    const [enabled, setEnabled] = signal(false);
+    const [count, setCount] = signal(0);
+    let loopingRuns = 0;
+    let bystanderRuns = 0;
+
+    effect(() => {
+      count();
+      loopingRuns += 1;
+
+      onCleanup(() => {
+        // The cleanup active when the depth guard trips also throws. The
+        // original depth error must remain the one reported to the caller.
+        if (loopingRuns > 1_000) {
+          throw new Error('loop cleanup failed');
+        }
+      });
+
+      if (enabled()) {
+        setCount((current) => current + 1);
+      }
+    });
+
+    effect(() => {
+      count();
+      bystanderRuns += 1;
+    });
+
+    expect(loopingRuns).toBe(1);
+    expect(() => setEnabled(true)).toThrow('Reactive update depth exceeded.');
+
+    const runsAfterFailure = loopingRuns;
+    const bystanderAfterFailure = bystanderRuns;
+
+    // The offender has left the graph, while unrelated subscribers remain
+    // healthy after the unread queue tail was cleared.
+    expect(() => setCount((current) => current + 1)).not.toThrow();
+    expect(loopingRuns).toBe(runsAfterFailure);
+    expect(bystanderRuns).toBe(bystanderAfterFailure + 1);
   });
 
   test('large fan-out is not mistaken for a recursive update', () => {

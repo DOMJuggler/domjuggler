@@ -28,6 +28,10 @@ import {
  * scope is disposed, and the controlling effect stops; dispose and recreate
  * the region before retrying.
  *
+ * Calling the returned cleanup from a later condition, render, fallback, or
+ * outgoing-branch cleanup stops the current swap without a structural DOM
+ * error; any in-progress incoming scope is rolled back.
+ *
  * @param parent - The node the region's comment anchors are inserted into.
  * @param condition - A static value or accessor; coerced to boolean.
  * @param render - Builds the truthy branch's content.
@@ -134,7 +138,15 @@ export function when(
 
   try {
     state.stop = effect(() => {
+      if (state.disposed) {
+        return;
+      }
+
       const visible = Boolean(resolveValue(state.condition));
+
+      if (state.disposed) {
+        return;
+      }
 
       untrack(() => {
         // Re-render only when the branch actually flips. This keeps the active
@@ -149,17 +161,29 @@ export function when(
         // completes rather than aborting it.
         const sink = createErrorSink();
         sink.run(clear);
+
+        if (state.disposed) {
+          sink.rethrow();
+          return;
+        }
+
         state.shown = visible;
         state.rendered = true;
 
         const branch = visible ? state.render : state.fallback;
         const parentNode = state.parent;
         const endNode = state.end;
-
         state.current =
           branch && parentNode && endNode
-            ? renderScope(state.regionOwner, parentNode, endNode, branch)
+            ? renderScope(
+                state.regionOwner,
+                parentNode,
+                endNode,
+                branch,
+                () => !state.disposed,
+              )
             : null;
+
         sink.rethrow();
       });
     });

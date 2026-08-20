@@ -221,6 +221,154 @@ describe('when', () => {
     setCount(5);
     expect(root.querySelector('p')).toBeNull();
   });
+
+  test('condition accessor may dispose its own when() region', () => {
+    const root = el('main');
+    const [disposeNow, setDisposeNow] = signal(false);
+    let renders = 0;
+    let stop = (): void => undefined;
+
+    stop = when(
+      root,
+      () => {
+        const shouldDispose = disposeNow();
+
+        if (shouldDispose) {
+          stop();
+        }
+
+        return shouldDispose;
+      },
+      () => {
+        renders += 1;
+        return el('p', 'open');
+      },
+    );
+
+    expect(() => setDisposeNow(true)).not.toThrow();
+    expect(renders).toBe(0);
+    expect(root.childNodes).toHaveLength(0);
+
+    setDisposeNow(false);
+    expect(renders).toBe(0);
+  });
+
+  test('render callback may dispose its own when() region', () => {
+    const root = el('main');
+    const [open, setOpen] = signal(false);
+    let cleanups = 0;
+    let renders = 0;
+    let stop = (): void => undefined;
+
+    stop = when(root, open, () => {
+      renders += 1;
+      onCleanup(() => {
+        cleanups += 1;
+      });
+      stop();
+      return el('p', 'open');
+    });
+
+    expect(() => setOpen(true)).not.toThrow();
+    expect(renders).toBe(1);
+    expect(cleanups).toBe(1);
+    expect(root.childNodes).toHaveLength(0);
+
+    setOpen(false);
+    expect(renders).toBe(1);
+  });
+
+  test('render self-disposal surfaces incoming branch cleanup errors', () => {
+    const root = el('main');
+    const [open, setOpen] = signal(false);
+    let cleanups = 0;
+    let stop = (): void => undefined;
+
+    stop = when(root, open, () => {
+      onCleanup(() => {
+        cleanups += 1;
+        throw new Error('incoming branch rollback failed');
+      });
+      stop();
+      return el('p', 'open');
+    });
+
+    expect(() => setOpen(true)).toThrow('incoming branch rollback failed');
+    expect(cleanups).toBe(1);
+    expect(root.childNodes).toHaveLength(0);
+
+    setOpen(false);
+    expect(cleanups).toBe(1);
+  });
+
+  test('fallback callback may dispose its own when() region', () => {
+    const root = el('main');
+    const [open, setOpen] = signal(true);
+    let fallbackCleanups = 0;
+    let fallbackRenders = 0;
+    let openCleanups = 0;
+    let stop = (): void => undefined;
+
+    stop = when(
+      root,
+      open,
+      () => {
+        onCleanup(() => {
+          openCleanups += 1;
+        });
+        return el('p', 'open');
+      },
+      () => {
+        fallbackRenders += 1;
+        onCleanup(() => {
+          fallbackCleanups += 1;
+        });
+        stop();
+        return el('p', 'closed');
+      },
+    );
+
+    expect(() => setOpen(false)).not.toThrow();
+    expect(openCleanups).toBe(1);
+    expect(fallbackRenders).toBe(1);
+    expect(fallbackCleanups).toBe(1);
+    expect(root.childNodes).toHaveLength(0);
+
+    setOpen(true);
+    expect(fallbackRenders).toBe(1);
+  });
+
+  test('outgoing branch cleanup may dispose its own when() region', () => {
+    const root = el('main');
+    const [open, setOpen] = signal(true);
+    let fallbackRenders = 0;
+    let openCleanups = 0;
+    let stop = (): void => undefined;
+
+    stop = when(
+      root,
+      open,
+      () => {
+        onCleanup(() => {
+          openCleanups += 1;
+          stop();
+        });
+        return el('p', 'open');
+      },
+      () => {
+        fallbackRenders += 1;
+        return el('p', 'closed');
+      },
+    );
+
+    expect(() => setOpen(false)).not.toThrow();
+    expect(openCleanups).toBe(1);
+    expect(fallbackRenders).toBe(0);
+    expect(root.childNodes).toHaveLength(0);
+
+    setOpen(true);
+    expect(fallbackRenders).toBe(0);
+  });
 });
 
 interface ListHarness {
@@ -648,6 +796,249 @@ describe('each', () => {
 
     setItems(['ghost1', 'b', 'ghost2', 'a']);
     expect(visible()).toEqual(['b', 'a']);
+  });
+
+  test('list accessor may dispose its own each() region', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>([]);
+    let renders = 0;
+    let stop = (): void => undefined;
+
+    stop = each(
+      root,
+      () => {
+        const current = items();
+
+        if (current.length > 0) {
+          stop();
+        }
+
+        return current;
+      },
+      (item) => item,
+      (item) => {
+        renders += 1;
+        return el('li', item);
+      },
+    );
+
+    expect(() => setItems(['a'])).not.toThrow();
+    expect(renders).toBe(0);
+    expect(root.childNodes).toHaveLength(0);
+
+    setItems(['b']);
+    expect(renders).toBe(0);
+  });
+
+  test('key callback may dispose its own each() region', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>([]);
+    let renders = 0;
+    let stop = (): void => undefined;
+
+    stop = each(
+      root,
+      items,
+      (item) => {
+        stop();
+        return item;
+      },
+      (item) => {
+        renders += 1;
+        return el('li', item);
+      },
+    );
+
+    expect(() => setItems(['a'])).not.toThrow();
+    expect(renders).toBe(0);
+    expect(root.childNodes).toHaveLength(0);
+
+    setItems(['b']);
+    expect(renders).toBe(0);
+  });
+
+  test('render callback may dispose its region and rolls back earlier rows', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>([]);
+    const rendered: string[] = [];
+    const cleaned: string[] = [];
+    let stop = (): void => undefined;
+
+    stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        rendered.push(item);
+        onCleanup(() => {
+          cleaned.push(item);
+        });
+
+        if (item === 'stop') {
+          stop();
+        }
+
+        return el('li', item);
+      },
+    );
+
+    expect(() => setItems(['a', 'stop', 'later'])).not.toThrow();
+    expect(rendered).toEqual(['a', 'stop']);
+    expect([...cleaned].sort()).toEqual(['a', 'stop']);
+    expect(root.childNodes).toHaveLength(0);
+
+    setItems(['after']);
+    expect(rendered).toEqual(['a', 'stop']);
+  });
+
+  test('row cleanup does not register nested cleanup on the list effect', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['1']);
+    const marks: string[] = [];
+
+    const stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        onCleanup(() => {
+          marks.push(`row-${item}-cleanup`);
+          onCleanup(() => {
+            marks.push(`stray-from-row-${item}`);
+          });
+        });
+        return el('li', item);
+      },
+    );
+
+    setItems(['2']);
+    expect(marks).toEqual(['row-1-cleanup']);
+
+    setItems(['3']);
+    expect(marks).toEqual(['row-1-cleanup', 'row-2-cleanup']);
+
+    stop();
+    expect(marks).toEqual(['row-1-cleanup', 'row-2-cleanup', 'row-3-cleanup']);
+  });
+
+  test('row cleanup may dispose the region without leaking replacement rows', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['old']);
+    const rendered: string[] = [];
+    const cleaned: string[] = [];
+    let stop = (): void => undefined;
+
+    stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        rendered.push(item);
+        onCleanup(() => {
+          cleaned.push(item);
+
+          if (item === 'old') {
+            stop();
+          }
+        });
+        return el('li', item);
+      },
+    );
+
+    expect(() => setItems(['new'])).not.toThrow();
+    expect(rendered).toEqual(['old', 'new']);
+    expect([...cleaned].sort()).toEqual(['new', 'old']);
+    expect(root.childNodes).toHaveLength(0);
+
+    setItems(['later']);
+    expect(rendered).toEqual(['old', 'new']);
+  });
+
+  test('render self-disposal surfaces cleanup errors from earlier row rollback', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>([]);
+    const cleaned: string[] = [];
+    let stop = (): void => undefined;
+
+    stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        onCleanup(() => {
+          cleaned.push(item);
+
+          if (item === 'a') {
+            throw new Error('rollback a failed');
+          }
+        });
+
+        if (item === 'stop') {
+          stop();
+        }
+
+        return el('li', item);
+      },
+    );
+
+    expect(() => setItems(['a', 'stop'])).toThrow('rollback a failed');
+    expect([...cleaned].sort()).toEqual(['a', 'stop']);
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  test('render self-disposal surfaces its current row cleanup error', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>([]);
+    let cleanups = 0;
+    let stop = (): void => undefined;
+
+    stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        onCleanup(() => {
+          cleanups += 1;
+          throw new Error('current row rollback failed');
+        });
+        stop();
+        return el('li', item);
+      },
+    );
+
+    expect(() => setItems(['stop'])).toThrow('current row rollback failed');
+    expect(cleanups).toBe(1);
+    expect(root.childNodes).toHaveLength(0);
+  });
+  test('row-cleanup disposal surfaces replacement rollback errors', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['old']);
+    const cleaned: string[] = [];
+    let stop = (): void => undefined;
+
+    stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        onCleanup(() => {
+          cleaned.push(item);
+
+          if (item === 'old') {
+            stop();
+          }
+
+          if (item === 'new') {
+            throw new Error('replacement rollback failed');
+          }
+        });
+        return el('li', item);
+      },
+    );
+
+    expect(() => setItems(['new'])).toThrow('replacement rollback failed');
+    expect([...cleaned].sort()).toEqual(['new', 'old']);
+    expect(root.childNodes).toHaveLength(0);
   });
 });
 

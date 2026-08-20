@@ -49,8 +49,9 @@ Important package rules:
 
 The runtime is implemented across these areas:
 
-- `src/internal/graph.ts` and `src/internal/owner.ts` hold the reactive graph
-  and the owner tree
+- `src/internal/graph.ts`, `src/internal/owner.ts`, and the shared ambient cells
+  in `src/internal/execution-context.ts` hold the reactive graph, owner tree,
+  and execution context
 - `core`: `signal()` with `Object.is` equality guards, lazy cached `memo()` with
   equality deduplication for unchanged diamond dependencies, `effect()` with
   automatic reruns and queue deduplication, `batch()` synchronous outer-batch

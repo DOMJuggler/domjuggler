@@ -136,6 +136,7 @@ Relevant files:
 - [src/core/cleanup.ts](../src/core/cleanup.ts)
 - [src/core/untrack.ts](../src/core/untrack.ts)
 - [src/internal/graph.ts](../src/internal/graph.ts)
+- [src/internal/execution-context.ts](../src/internal/execution-context.ts)
 - [src/internal/owner.ts](../src/internal/owner.ts)
 
 #### `types.ts`
@@ -161,6 +162,9 @@ How it works:
 - `onCleanup()` appends into the active owner cleanup list
 - owner teardown drains cleanup arrays in reverse order
 - effect reruns reset owned children and per-run cleanups before executing again
+- every owner cleanup and graph finalizer runs with neutral tracking and owner
+  context, so teardown reads cannot subscribe an ambient computation and nested
+  `onCleanup()` registration is ownerless
 
 This gives the project owner-linked LIFO cleanup behavior.
 
@@ -352,6 +356,9 @@ pair of comment anchors, and return a region cleanup:
   torn down when the surrounding scope disposes. `region.ts` builds them with
   `getOwner()` + `runWithOwner()` + `root()`, registers node removal as an owner
   cleanup, and untracks the render so it never subscribes the controlling effect.
+  A pre-insertion commit check disposes and rejects an incoming scope when its
+  own render has already disposed the region, preventing detached-anchor writes
+  while preserving rollback cleanup errors.
 - Both operators register their returned idempotent teardown with that captured
   owner. Either explicit or owner disposal clears the handle's render, item,
   scope, and DOM references after best-effort teardown.

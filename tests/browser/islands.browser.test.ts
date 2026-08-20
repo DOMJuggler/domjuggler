@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
+import { effect, onCleanup, signal } from '../../src/core/index.js';
 import { createIslandRuntime } from '../../src/islands/index.js';
 import { setBody } from './helpers.js';
 
@@ -1299,6 +1300,54 @@ describe('islands retry and disposal robustness', () => {
     // The direct path is caller-owned, so onError must not fire.
     await settle();
     expect(errors).toHaveLength(0);
+  });
+
+  test('destroy runs island cleanup in a neutral context', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const [destroyNow, setDestroyNow] = signal(false);
+    const [cleanupOnly, setCleanupOnly] = signal(0);
+    let cleanupCalls = 0;
+    let effectRuns = 0;
+    let initCalls = 0;
+    let nestedCleanups = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+
+          return () => {
+            cleanupOnly();
+            cleanupCalls += 1;
+            onCleanup(() => {
+              nestedCleanups += 1;
+            });
+          };
+        },
+      }),
+    });
+
+    runtime.start(document);
+    await waitFor(() => initCalls === 1);
+
+    const stopEffect = effect(() => {
+      effectRuns += 1;
+
+      if (destroyNow()) {
+        runtime.destroy();
+      }
+    });
+
+    expect(() => setDestroyNow(true)).not.toThrow();
+    expect(cleanupCalls).toBe(1);
+    expect(effectRuns).toBe(2);
+
+    setCleanupOnly(1);
+    expect(effectRuns).toBe(2);
+
+    stopEffect();
+    expect(nestedCleanups).toBe(0);
   });
 
   test('destroy disposes every island even when one cleanup throws', async () => {

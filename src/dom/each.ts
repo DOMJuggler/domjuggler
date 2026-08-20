@@ -30,6 +30,8 @@ type CreateRow<Item, Key> = (
   reference: Node | null,
 ) => Row<Key>;
 
+const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
+
 /**
  * Anchored keyed list region. Renders one scope per item of `list` (static or
  * reactive) between paired comment anchors, then reconciles on every change:
@@ -42,6 +44,10 @@ type CreateRow<Item, Key> = (
  * Rendering is transactional: an initial failure removes all rows and anchors,
  * while a later row-render failure disposes only rows created by that attempt
  * and leaves the previously committed list intact.
+ * Calling the returned cleanup from a later list, key, render, or row-cleanup
+ * callback stops reconciliation without a structural DOM error; rows created
+ * earlier in that attempt are rolled back, and user cleanup errors still
+ * surface.
  *
  * `render` may return a Node, a DocumentFragment, a readonly array of nodes,
  * or nothing.
@@ -103,12 +109,28 @@ export function each<Item, Key>(
   };
 
   const createRow: CreateRow<Item, Key> = (item, index, rowKey, reference) => {
-    const parentNode = state.parent as Node;
-    const renderRow = state.render as NonNullable<typeof state.render>;
+    if (state.disposed) {
+      throw EACH_DISPOSED;
+    }
 
-    const scope = renderScope(state.regionOwner, parentNode, reference, () =>
-      renderRow(item, index, rowKey),
+    const parentNode = state.parent;
+    const renderRow = state.render;
+
+    if (!parentNode || !renderRow) {
+      throw EACH_DISPOSED;
+    }
+
+    const scope = renderScope(
+      state.regionOwner,
+      parentNode,
+      reference,
+      () => renderRow(item, index, rowKey),
+      () => !state.disposed,
     );
+
+    if (!scope) {
+      throw EACH_DISPOSED;
+    }
 
     return { key: rowKey, scope };
   };
@@ -165,6 +187,10 @@ export function each<Item, Key>(
 
       const items = resolveValue(state.list as MaybeAccessor<readonly Item[]>);
 
+      if (state.disposed) {
+        return;
+      }
+
       untrack(() => {
         // Track only rows created by this attempt. If render throws, disposing
         // them restores the previously committed DOM and owner scopes.
@@ -174,6 +200,30 @@ export function each<Item, Key>(
           createdRows.push(row);
           return row;
         };
+        const rollbackCreatedRows = (rollback: ErrorSink): void => {
+          for (let index = createdRows.length - 1; index >= 0; index -= 1) {
+            const row = createdRows[index];
+
+            if (row) {
+              rollback.run(row.scope.dispose);
+            }
+          }
+        };
+
+        const keyFn = state.key as (item: Item, index: number) => Key;
+        const getKey = (item: Item, index: number): Key => {
+          if (state.disposed) {
+            throw EACH_DISPOSED;
+          }
+
+          const rowKey = keyFn(item, index);
+
+          if (state.disposed) {
+            throw EACH_DISPOSED;
+          }
+
+          return rowKey;
+        };
 
         // Reconcile best-effort: a throwing row cleanup is collected so the DOM
         // update still completes, then surfaced once `rows` reflects the update.
@@ -182,28 +232,36 @@ export function each<Item, Key>(
         try {
           const parentNode = state.parent as Node;
           const endNode = state.end as Node;
-          const keyFn = state.key as (item: Item, index: number) => Key;
 
-          state.rows = reconcile(
+          const rows = reconcile(
             parentNode,
             endNode,
             state.rows,
             items,
-            keyFn,
+            getKey,
             createTrackedRow,
             sink,
           );
-        } catch (error) {
-          // Preserve the render error even if rollback cleanup also throws.
-          const rollback = createErrorSink();
 
-          for (let index = createdRows.length - 1; index >= 0; index -= 1) {
-            const row = createdRows[index];
-            if (row) {
-              rollback.run(row.scope.dispose);
-            }
+          if (state.disposed) {
+            // A removed row's cleanup may dispose the region after replacement
+            // rows rendered but before they were committed to state.rows.
+            rollbackCreatedRows(sink);
+          } else {
+            state.rows = rows;
+          }
+        } catch (error) {
+          if (error === EACH_DISPOSED) {
+            // The internal sentinel is quiet, but user cleanup errors from
+            // rolling back rows created earlier in this attempt still surface.
+            rollbackCreatedRows(sink);
+            sink.rethrow();
+            return;
           }
 
+          // Preserve a real key/render error even if rollback cleanup throws.
+          const rollback = createErrorSink();
+          rollbackCreatedRows(rollback);
           throw error;
         }
 

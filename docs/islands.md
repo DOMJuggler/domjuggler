@@ -118,7 +118,10 @@ export function init(element, props) {
 values mean that no cleanup is needed. Any other return value is a hydration
 failure, reported through `onError` for scheduled hydration or rejected to a
 direct `hydrate()` caller. A valid cleanup is owned by the island runtime;
-returning the cleanup from `mount()` or `enhance()` is the usual pattern.
+returning the cleanup from `mount()` or `enhance()` is the usual pattern. The
+runtime invokes it without dependency tracking or an active owner, so calling a
+scan handle or `destroy()` from inside reactive code cannot make teardown reads
+into dependencies or attach a nested `onCleanup()` to the ambient effect.
 
 Whether an island uses `mount()` or `enhance()` is the same SSR-boundary choice
 covered in the DOM guide: a marker that already contains server-rendered content
@@ -413,7 +416,8 @@ runtime.destroy();
 Island modules should return cleanup from `init()`. A cleanup returned by
 `start()` or `scan()` is generation-aware: after that generation is disposed
 and the same element is hydrated again, calling the old handle is a no-op and
-cannot tear down the replacement.
+cannot tear down the replacement. The runtime invokes the `init()` cleanup in a
+neutral reactive and owner context on both normal and stale-generation paths.
 
 ```js
 export function init(element) {
