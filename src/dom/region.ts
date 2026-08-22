@@ -2,7 +2,11 @@ import { onCleanup } from '../core/cleanup.js';
 import { root } from '../core/root.js';
 import type { Cleanup } from '../core/types.js';
 import { untrack } from '../core/untrack.js';
-import { getOwner, type Owner, runWithOwner } from '../internal/owner.js';
+import {
+  assertCurrentOwnerActive,
+  type Owner,
+  runWithOwner,
+} from '../internal/owner.js';
 
 /**
  * Content a render callback may produce for an anchored region. A single
@@ -154,5 +158,5 @@ export function renderScope(
 // parented here (not to the controlling effect) so they survive effect reruns
 // and are torn down when the surrounding scope disposes.
 export function captureRegionOwner(): Owner | null {
-  return getOwner();
+  return assertCurrentOwnerActive();
 }

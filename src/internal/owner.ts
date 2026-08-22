@@ -51,6 +51,19 @@ export function getOwner(): Owner | null {
   return getActiveOwner<Owner>();
 }
 
+// Validates ambient ownership before a caller performs work that cannot be
+// registered atomically afterward. Ownerless APIs remain valid; only a
+// disposed owner still present in the synchronous context is rejected.
+export function assertCurrentOwnerActive(): Owner | null {
+  const currentOwner = getOwner();
+
+  if (currentOwner) {
+    assertOwnerActive(currentOwner);
+  }
+
+  return currentOwner;
+}
+
 export function createOwner(parent?: Owner | null): Owner {
   const currentOwner = getOwner();
   const usesCurrentOwner = parent === undefined;

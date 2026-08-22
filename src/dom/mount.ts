@@ -1,4 +1,5 @@
 import type { Cleanup } from '../core/types.js';
+import { assertCurrentOwnerActive } from '../internal/owner.js';
 import { enhance, type VoidDomSetup } from './enhance.js';
 
 type MountRoot = ParentNode & {
@@ -35,6 +36,7 @@ export function mount<T extends MountRoot, Result>(
         ? never
         : unknown),
 ): Cleanup {
+  assertCurrentOwnerActive();
   root.replaceChildren();
   return enhance(root, setup as VoidDomSetup<T>);
 }

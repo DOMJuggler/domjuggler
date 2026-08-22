@@ -1,5 +1,6 @@
 import { onCleanup } from '../core/cleanup.js';
 import type { Cleanup } from '../core/types.js';
+import { assertCurrentOwnerActive } from '../internal/owner.js';
 
 type EventMapFor<Target extends EventTarget> = Target extends Window
   ? WindowEventMap
@@ -61,6 +62,7 @@ export function on(
 ): Cleanup {
   const listener = handler as EventListenerOrEventListenerObject;
 
+  assertCurrentOwnerActive();
   target.addEventListener(type, listener, options);
 
   // Hold the removal arguments in a mutable shell that the cleanup empties on
@@ -75,7 +77,19 @@ export function on(
     type,
   });
 
-  onCleanup(cleanup);
+  try {
+    onCleanup(cleanup);
+  } catch (error) {
+    // A custom EventTarget can synchronously dispose the ambient owner from
+    // addEventListener(). Roll back the already-attached listener while
+    // preserving the ownership error that made registration fail.
+    try {
+      cleanup();
+    } catch {
+      // Preserve the registration error over rollback failures.
+    }
+    throw error;
+  }
 
   return cleanup;
 }
