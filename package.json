@@ -87,7 +87,7 @@
     "check:inline": "node scripts/check-inline-scripts.mjs",
     "check:snippets": "node scripts/check-doc-snippets.mjs",
     "check": "npm run build && npm run examples:build && npm run examples:dropin:sync && npm run check:standalone && npm run check:retention && npm run check:examples && npm run check:size && npm run lint && npm run check:sinks && npm run check:links && npm run check:inline && npm run check:snippets && npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test && npm run lint:package && npm run lint:types && npm run check:pack",
-    "precommit": "npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm test",
+    "precommit": "npm run typecheck && npm run typecheck:examples && npm run typecheck:scripts && npm run test:unit && npm run test:browser",
     "prepublishOnly": "npm run check",
     "prepare": "husky"
   },

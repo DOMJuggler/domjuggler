@@ -1,6 +1,6 @@
 import type { Cleanup } from '../core/types.js';
 import { assertCurrentOwnerActive } from '../internal/owner.js';
-import { enhance, type VoidDomSetup } from './enhance.js';
+import { enhance, type SynchronousDomSetup } from './enhance.js';
 
 type MountRoot = ParentNode & {
   replaceChildren(): void;
@@ -11,6 +11,8 @@ type MountRoot = ParentNode & {
  * caller's setup owns the container contents, so existing children are
  * cleared first. Build the structure with `document.createElement` or by
  * cloning a `<template>`, then bind it; register teardown with `onCleanup()`.
+ * Only a returned function is treated as cleanup; other synchronous return
+ * values are ignored.
  * Setup is synchronous and must not return a PromiseLike value.
  *
  * @param root - The container whose contents the setup owns.
@@ -29,14 +31,9 @@ type MountRoot = ParentNode & {
  */
 export function mount<T extends MountRoot, Result>(
   root: T,
-  setup: ((root: T) => Result) &
-    ([Result] extends [never]
-      ? unknown
-      : Result extends PromiseLike<unknown>
-        ? never
-        : unknown),
+  setup: SynchronousDomSetup<T, Result>,
 ): Cleanup {
   assertCurrentOwnerActive();
   root.replaceChildren();
-  return enhance(root, setup as VoidDomSetup<T>);
+  return enhance(root, setup);
 }

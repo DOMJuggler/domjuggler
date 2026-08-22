@@ -165,7 +165,7 @@ npm run test:unit     # unit tests only (Node)
 npm run test:browser  # browser tests on Chromium only
 npm run test:coverage # whole-src coverage report: unit + browser on Chromium (never gates)
 npm run test:coverage:unit  # fast Node-only coverage — core graph only; DOM/islands read low by design (never gates)
-npm run precommit     # typecheck (lib + examples + scripts) + unit + full Chromium+Firefox+WebKit tests
+npm run precommit     # typecheck (lib + examples + scripts) + unit + Chromium browser tests
 npm run check         # full gate: builds + example smoke + lint + types + full browser matrix + package checks
 npm run check:examples # Chromium-smoke prepared examples under Trusted Types CSP
 npm run check:sinks   # ban HTML-string sinks (innerHTML & co) from source and teaching material (gates in check)
@@ -192,16 +192,18 @@ run `sudo npx playwright install-deps` once (the only step that needs `sudo`).
 
 A Husky pre-commit hook (installed automatically on `npm install` via the
 `prepare` script) runs Biome on staged files plus `npm run precommit` — the
-whole-project typecheck, the unit tests, and the full browser matrix on all
-three engines (Chromium, Firefox, WebKit). It is a strict gate by design, so it
-needs all three Playwright browsers installed (`npm run test:browser:install`).
-Bypass it when needed with `git commit --no-verify`.
+whole-project typechecks, unit tests, and browser tests on Chromium. The full
+Chromium, Firefox, and WebKit matrix remains part of `npm run check` and CI.
+Bypass the hook when genuinely needed with `git commit --no-verify`.
 
 Publishing runs `prepublishOnly` (`npm run check`), so every publish builds fresh
 and tests on all three browser engines — install them first with
 `npm run test:browser:install`.
 
 ## Notes
+
+- The browser baseline is modern evergreen browsers with native ESM and ES2022
+  built-ins. No polyfills are bundled; island cleanup uses `WeakRef`.
 
 - The package is ESM-only by design. Split entries are readable but do not ship
   source maps; the self-contained standalone file is minified. Consumers use it

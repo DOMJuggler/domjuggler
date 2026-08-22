@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>split-dist smoke</title>
+  </head>
+  <body>
+    <main data-counter>
+      <h1>split-dist</h1>
+      <p>Count: <span data-count>0</span></p>
+      <button type="button" data-increment>+1</button>
+      <button type="button" data-dispose>Dispose</button>
+    </main>
+
+    <script type="module">
+      import { signal } from "/dist/core.js";
+      import { enhance, on, text } from "/dist/dom.js";
+      import {
+        createIslandRuntime as createIslandRuntimeFromRoot,
+      } from "/dist/index.js";
+      import { createIslandRuntime } from "/dist/islands.js";
+
+      if (createIslandRuntimeFromRoot !== createIslandRuntime) {
+        throw new Error("Split entries do not share createIslandRuntime.");
+      }
+
+      const root = document.querySelector("[data-counter]");
+
+      if (!root) {
+        throw new Error("Expected the split-dist counter root.");
+      }
+
+      const label = root.querySelector("[data-count]");
+      const increment = root.querySelector("[data-increment]");
+      const disposeButton = root.querySelector("[data-dispose]");
+
+      if (!label || !increment || !disposeButton) {
+        throw new Error("Expected the split-dist counter controls.");
+      }
+
+      const [count, setCount] = signal(0);
+      let dispose = () => {};
+
+      dispose = enhance(root, () => {
+        text(label, count);
+        on(increment, "click", () => setCount((value) => value + 1));
+        on(disposeButton, "click", () => dispose());
+      });
+    </script>
+  </body>
+</html>

@@ -1,7 +1,8 @@
 # Validate before code lands. Two stages:
 #   1. lint-staged — Biome lint+format on STAGED files only (fast, auto-restages).
-#   2. whole-project gates — typecheck (lib/examples/scripts) + unit + browser
-#      tests. These are program-wide by nature, so they run in full, not per-file.
+#   2. whole-project gates — typecheck (lib/examples/scripts) + unit + Chromium
+#      browser tests. These are program-wide by nature, so they run in full,
+#      not per-file.
 # Skip with `git commit --no-verify` when you genuinely need to.
 npx lint-staged
 npm run precommit

@@ -20,13 +20,15 @@ import {
  * flips.
  *
  * `render`/`fallback` may return a Node, a DocumentFragment, a readonly array
- * of nodes, or nothing. The active branch runs inside its own owner scope, so
- * swapping disposes the outgoing branch's effects, cleanups, and DOM before
- * the incoming branch renders. If the initial render throws, its scope and the
- * region anchors are removed before the error is rethrown. If a later branch
- * render throws, the outgoing branch is already gone, the failed incoming
- * scope is disposed, and the controlling effect stops; dispose and recreate
- * the region before retrying.
+ * of nodes, or nothing. Branch builders run untracked. Reactive data read
+ * directly while building a node is not tracked; connect it through a DOM
+ * binding or explicit `effect()`. The active branch runs inside its own owner
+ * scope, so swapping disposes the outgoing branch's effects, cleanups, and
+ * DOM before the incoming branch renders. If the initial render throws, its
+ * scope and the region anchors are removed before the error is rethrown. If a
+ * later branch render throws, the outgoing branch is already gone, the failed
+ * incoming scope is disposed, and the controlling effect stops; dispose and
+ * recreate the region before retrying.
  *
  * Calling the returned cleanup from a later condition, render, fallback, or
  * outgoing-branch cleanup stops the current swap without a structural DOM

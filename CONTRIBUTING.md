@@ -13,9 +13,10 @@ npm install                    # also installs the Husky pre-commit hook
 npm run test:browser:install   # fetch the Playwright browsers (once)
 ```
 
-`npm test` and the pre-commit hook run Playwright's full three-engine matrix
-(Chromium, Firefox, WebKit engine builds). On some Linux systems they also need
-shared system libraries — if an engine fails to launch, run
+`npm test` and `npm run check` run Playwright's full three-engine matrix
+(Chromium, Firefox, WebKit engine builds). The pre-commit hook runs unit tests
+plus browser tests on Chromium. On some Linux systems the browsers also need
+shared system libraries — if one fails to launch, run
 `sudo npx playwright install-deps` once. That is the only step that needs
 `sudo`.
 
@@ -114,9 +115,10 @@ bot remains an optional follow-up, not a release blocker.
 
 A Husky hook (installed by `npm install` via the `prepare` script) runs Biome
 on staged files plus `npm run precommit` — whole-project typechecks, unit
-tests, and the full browser matrix on all three engines. Bypass it only when
-genuinely needed with `git commit --no-verify`; `npm run check` still has to
-pass before the change lands.
+tests, and browser tests on Chromium. The full three-engine matrix remains in
+`npm run check` and CI. Bypass the hook only when genuinely needed with
+`git commit --no-verify`; `npm run check` still has to pass before the change
+lands.
 
 ## Boundaries and Docs
 

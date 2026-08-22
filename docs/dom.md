@@ -61,7 +61,8 @@ Behavior:
 - creates an owner scope
 - runs setup immediately
 - preserves existing children
-- accepts synchronous setup callbacks that return nothing or a cleanup function
+- accepts synchronous setup callbacks; a returned function becomes cleanup,
+  while other synchronous return values are ignored
 - rejects Promise-returning setup callbacks and disposes work created before the
   promise was returned
 - the setup-returned cleanup belongs to the created scope, including when a
@@ -352,6 +353,9 @@ Behavior:
 - `condition` may be a static boolean or a reactive accessor
 - `render` and `fallback` return a `Node`, a `DocumentFragment`, a readonly
   array of nodes, or nothing
+- branch builders run untracked; reactive data read directly while building a
+  node is not tracked — connect it through `text()`, another binding, or an
+  explicit `effect()`
 - the active branch runs inside its own owner scope; swapping disposes the
   outgoing branch's effects, cleanups, and DOM before the next branch renders
 - it re-renders only when the boolean actually flips, so an upstream change that
@@ -402,6 +406,9 @@ Behavior:
   `Accessor<number>` values plus the stable key; it returns a `Node`, a
   `DocumentFragment`, a readonly array of nodes, or nothing, and runs once per
   key in list order
+- row builders run untracked; reactive data read directly while building a node
+  is not tracked — connect it through `text()`, another binding, or an explicit
+  `effect()`
 - identity comes from `key`, so a row survives reorders rather than being
   re-rendered; same-key replacements update `item()`, and reorders update
   `index()`

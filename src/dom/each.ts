@@ -58,7 +58,9 @@ const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
  * surface.
  *
  * `render` may return a Node, a DocumentFragment, a readonly array of nodes,
- * or nothing.
+ * or nothing. Row construction runs untracked. Reactive data read directly
+ * while building a node is not tracked; connect it through a DOM binding or
+ * explicit `effect()`.
  *
  * @param parent - The node the region's comment anchors are inserted into.
  * @param list - A static array or an accessor of items to render.

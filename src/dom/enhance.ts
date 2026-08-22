@@ -13,7 +13,13 @@ export type DomSetup<T extends ParentNode> = (root: T) => Cleanup | undefined;
 /** A setup function that relies entirely on owner-registered cleanups. */
 export type VoidDomSetup<T extends ParentNode> = (root: T) => void;
 
-type SynchronousDomSetup<T extends ParentNode, Result> = ((root: T) => Result) &
+/**
+ * Internal generic constraint shared by `enhance()` and `mount()`. It is
+ * exported from this module for reuse, but intentionally omitted from `dom`.
+ */
+export type SynchronousDomSetup<T extends ParentNode, Result> = ((
+  root: T,
+) => Result) &
   ([Result] extends [never]
     ? unknown
     : Result extends PromiseLike<unknown>
@@ -31,6 +37,8 @@ type SynchronousDomSetup<T extends ParentNode, Result> = ((root: T) => Result) &
  * `mount()` scope; every disposal path invokes it at most once. Setup is
  * synchronous: Promise-returning callbacks are rejected because owner context
  * cannot cross an `await`.
+ * Only a returned function is treated as cleanup; other synchronous return
+ * values are ignored.
  *
  * @param root - The existing element (or other parent node) to enhance.
  * @param setup - Runs once with `root`.

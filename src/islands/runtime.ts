@@ -1,7 +1,7 @@
 import type { Cleanup } from '../core/types.js';
 import { runAll } from '../internal/error-sink.js';
 import { runInNeutralContext } from '../internal/execution-context.js';
-import { noop } from '../internal/utils.js';
+import { noop, observePromiseLikeResult } from '../internal/utils.js';
 import { parseJsonAttribute } from './props.js';
 import { collectIslands } from './scan.js';
 import { isActivationStrategy, scheduleHydration } from './strategies.js';
@@ -281,11 +281,15 @@ export function createIslandRuntime<Props = unknown>(
 
       const maybeCleanup: unknown = init(element, getProps(element));
 
-      // TypeScript rejects Promise-returning init functions. If plain
-      // JavaScript still supplies one, observe a later rejection before
-      // reporting the synchronous contract violation below.
-      if (maybeCleanup instanceof Promise) {
-        void maybeCleanup.catch(noop);
+      // TypeScript rejects PromiseLike-returning init functions. If plain
+      // JavaScript still supplies one, observe an eventual rejection before
+      // reporting the synchronous contract violation.
+      // Duck typing keeps this correct for cross-realm promises and callable
+      // thenables as well as native promises from this window.
+      if (observePromiseLikeResult(maybeCleanup)) {
+        throw new TypeError(
+          `Island ${JSON.stringify(name)} init() must be synchronous and must not return a PromiseLike value.`,
+        );
       }
 
       if (maybeCleanup != null && typeof maybeCleanup !== 'function') {

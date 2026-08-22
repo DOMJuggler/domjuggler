@@ -24,8 +24,7 @@ Work the phases in order. They go **foundation-first (inside-out)**: the engine
 at the bottom, the public API at the top. Budget ~30–60 min per phase; the graph
 (Phase 2) and regions (Phase 6) are the dense ones — give them more.
 
-The `src/` tree is about 3,100 lines including JSDoc and types — small enough
-that you can genuinely read all of it.
+The `src/` tree is compact enough that you can genuinely read all of it.
 
 ---
 
@@ -310,7 +309,7 @@ recomputes twice or with one fresh and one stale input. This file is domjuggler'
 answer: a fine-grained, glitch-free, **synchronous** push-pull graph. It is the
 heart of the library and the densest read in the tour, so take it in six passes.
 
-> ~500 lines. Don't try to swallow it whole — follow the six sub-sections.
+> Don't try to swallow this file whole — follow the six sub-sections.
 
 **Read:** [src/internal/graph.ts](../src/internal/graph.ts).
 

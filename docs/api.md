@@ -213,7 +213,8 @@ Behavior:
 
 - preserves existing children
 - runs setup immediately
-- setup may return nothing or a cleanup function
+- a returned function becomes setup cleanup; other synchronous return values
+  are ignored
 - setup must be synchronous; Promise-returning callbacks are rejected
 - returns an idempotent cleanup
 - owned bindings, effects, listeners, nested scopes, and cleanup registrations
@@ -417,6 +418,9 @@ Behavior:
 - inserts paired comment anchors into `parent`
 - renders `render` while `condition` is truthy, `fallback` while falsy
 - `render`/`fallback` return a node, fragment, readonly node array, or nothing
+- branch builders run untracked; reactive data read directly while building a
+  node is not tracked — connect it through `text()`, another binding, or an
+  explicit `effect()`
 - re-renders only when the boolean flips; the active branch runs in its own
   owner scope and is disposed on swap
 - `options.before` inserts the region before an existing child of `parent`
@@ -462,6 +466,9 @@ Behavior:
 - renders one scope per item; `render(item, index, key)` receives live item and
   index accessors plus the stable key, and returns a node, fragment, readonly
   node array, or nothing
+- row builders run untracked; reactive data read directly while building a node
+  is not tracked — connect it through `text()`, another binding, or an explicit
+  `effect()`
 - `key` must be unique within the list; a duplicate key throws before
   reconciliation changes the committed rows
 - reconciles by `key`: persistent keys keep their DOM (moved as needed), new

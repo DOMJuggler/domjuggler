@@ -338,12 +338,11 @@ the `prepare` script on `npm install`). It runs two stages:
 
 1. `lint-staged` — Biome lint+format on **staged files only** (auto-restaged).
 2. `npm run precommit` — whole-project `typecheck` (lib + examples + scripts),
-   unit tests, and the full browser matrix on all three engines (Chromium +
-   Firefox + WebKit, via `npm test`). These are program-wide, so they run in
-   full rather than per-file.
+   unit tests, and browser tests on Chromium. These are program-wide, so they
+   run in full rather than per-file.
 
-The hook runs the full cross-browser matrix, so it needs all three Playwright
-browsers installed (`npm run test:browser:install` once).
+The full Chromium + Firefox + WebKit matrix remains in `npm test`,
+`npm run check`, and CI.
 Bypass the hook only when genuinely needed with `git commit --no-verify`.
 
 ## Keeping This File Current

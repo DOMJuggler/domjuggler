@@ -13,6 +13,8 @@ import { chromium } from 'playwright';
 const scriptDir = resolve(fileURLToPath(import.meta.url), '..');
 const rootDir = resolve(scriptDir, '..');
 const viteDir = join(rootDir, 'examples', 'dist');
+const splitDistDir = join(rootDir, 'dist');
+const splitFixtureDir = join(rootDir, 'tests', 'fixtures', 'split-dist');
 const standaloneDir = join(rootDir, 'examples', 'no-bundler', 'static-dropin');
 
 /** @type {Record<string, string>} */
@@ -36,6 +38,7 @@ const pages = [
   ['/hybrid-navigation/', 'hybrid-navigation'],
   ['/islands-basic/', 'islands-basic'],
   ['/multi-entry-shared-state/', 'multi-entry-shared-state'],
+  ['/split-dist/', 'split-dist'],
 ];
 
 // The Vite build is also served below this prefix to verify that example
@@ -58,10 +61,24 @@ function resolvePath(rawUrl) {
 
   const isStandalone =
     pathname === '/static-dropin' || pathname.startsWith('/static-dropin/');
-  const serveDir = isStandalone ? standaloneDir : viteDir;
-  const requestPath = isStandalone
-    ? pathname.slice('/static-dropin'.length)
-    : pathname;
+  const isSplitFixture =
+    pathname === '/split-dist' || pathname.startsWith('/split-dist/');
+  const isSplitDist = pathname === '/dist' || pathname.startsWith('/dist/');
+
+  let serveDir = viteDir;
+  let requestPath = pathname;
+
+  if (isStandalone) {
+    serveDir = standaloneDir;
+    requestPath = pathname.slice('/static-dropin'.length);
+  } else if (isSplitFixture) {
+    serveDir = splitFixtureDir;
+    requestPath = pathname.slice('/split-dist'.length);
+  } else if (isSplitDist) {
+    serveDir = splitDistDir;
+    requestPath = pathname.slice('/dist'.length);
+  }
+
   const relative = normalize(requestPath).replace(/^[/\\]+/, '');
   let target = join(serveDir, relative);
 
@@ -366,6 +383,28 @@ try {
       ) {
         throw new Error(
           `hybrid-navigation did not report the designed route failure: ${JSON.stringify(recoveryEvents)}`,
+        );
+      }
+    }
+
+    if (path === '/split-dist/') {
+      const increment = page.getByRole('button', { name: '+1' });
+      await increment.click();
+
+      const count = page.locator('[data-count]');
+
+      if ((await count.textContent()) !== '1') {
+        throw new Error(
+          'split dist entries did not update through core and DOM imports.',
+        );
+      }
+
+      await page.getByRole('button', { name: 'Dispose' }).click();
+      await increment.click();
+
+      if ((await count.textContent()) !== '1') {
+        throw new Error(
+          'split dist entries did not stop updating after scope disposal.',
         );
       }
     }

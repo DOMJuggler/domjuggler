@@ -898,7 +898,7 @@ describe('islands activation strategies', () => {
 });
 
 describe('islands onError (additional cases)', () => {
-  test('routes a Promise-returning init to onError as an invalid cleanup', async () => {
+  test('routes a Promise-returning init synchronous-contract error to onError', async () => {
     setBody('<div data-island="demo"></div>');
 
     const errors: unknown[] = [];
@@ -918,7 +918,7 @@ describe('islands onError (additional cases)', () => {
 
     await waitFor(() => errors.length > 0);
     expect(firstError(errors).message).toBe(
-      'Island "demo" init() must return a cleanup function, null, or undefined.',
+      'Island "demo" init() must be synchronous and must not return a PromiseLike value.',
     );
 
     runtime.destroy();

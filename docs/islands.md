@@ -115,15 +115,16 @@ export function init(element, props) {
 ```
 
 `init()` is synchronous and must return a cleanup function, `null`, or
-`undefined`. Both nullish values mean that no cleanup is needed. A Promise or
-any other return value is a hydration failure, reported through `onError` for
-scheduled hydration or rejected to a direct `hydrate()` caller. Start async
-work inside `init()` and cancel it from the returned cleanup. A valid cleanup is
-owned by the island runtime; returning the cleanup from `mount()` or
-`enhance()` is the usual pattern. The runtime invokes it without dependency
-tracking or an active owner, so calling a scan handle or `destroy()` from inside
-reactive code cannot make teardown reads into dependencies or attach a nested
-`onCleanup()` to the ambient effect.
+`undefined`. Both nullish values mean that no cleanup is needed. Any
+`PromiseLike` value, including a callable thenable, is a hydration failure; so
+is any non-nullish value that is not a cleanup function. Failures are reported
+through `onError` for scheduled hydration or rejected to a direct `hydrate()`
+caller. Start async work inside `init()` and cancel it from the returned
+cleanup. Valid cleanup functions are owned by the island runtime; returning one
+from `mount()` or `enhance()` is the usual pattern. The runtime invokes each
+cleanup without dependency tracking or an active owner. Calling a scan handle
+or `destroy()` from inside reactive code therefore cannot make teardown reads
+into dependencies or attach a nested `onCleanup()` to the ambient effect.
 
 Whether an island uses `mount()` or `enhance()` is the same SSR-boundary choice
 covered in the DOM guide: a marker that already contains server-rendered content
