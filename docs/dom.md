@@ -387,7 +387,7 @@ each(
   (todo) => todo.id, // key
   (todo) => {
     const li = document.createElement("li"); // row node returned to each()
-    text(li, todo.label); // rendered once per key
+    text(li, () => todo().label); // live item accessor
     return li;
   },
 );
@@ -398,10 +398,17 @@ Behavior:
 - `list` may be a static array or a reactive accessor
 - `key(item, index)` gives each item a stable identity; keys must be unique
   within the list, and a duplicate throws before reconciliation changes the DOM
-- `render(item, index, key)` returns a `Node`, a `DocumentFragment`, a readonly
-  array of nodes, or nothing, and runs once per key in list order
+- `render(item, index, key)` receives live `Accessor<Item>` and
+  `Accessor<number>` values plus the stable key; it returns a `Node`, a
+  `DocumentFragment`, a readonly array of nodes, or nothing, and runs once per
+  key in list order
 - identity comes from `key`, so a row survives reorders rather than being
-  re-rendered; drive per-item updates with signals the render closes over
+  re-rendered; same-key replacements update `item()`, and reorders update
+  `index()`
+- on browsers with `ParentNode.moveBefore()`, row moves preserve state such as
+  focus, animations, media playback, and iframe state; the WebKit fallback
+  preserves keyed DOM identity and order but cannot guarantee those stateful
+  moves until the native API is available
 - each row runs inside its own owner scope; removing an item disposes that
   scope's effects, cleanups, and DOM
 - reconciliation uses start/end synchronisation plus a keyed map for the middle;

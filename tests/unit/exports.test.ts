@@ -59,6 +59,15 @@ describe('public entry points', () => {
     expect('scheduleHydration' in domjuggler).toBe(false);
   });
 
+  test('island runtime exposes one discovery method', () => {
+    const runtime = islands.createIslandRuntime({
+      resolve: async () => ({ init: () => undefined }),
+    });
+
+    expect(Object.keys(runtime).sort()).toEqual(['destroy', 'hydrate', 'scan']);
+    expect('start' in runtime).toBe(false);
+  });
+
   test('signal setter updates the accessor value', () => {
     const [count, setCount] = core.signal(0);
 
@@ -85,7 +94,7 @@ describe('public entry points', () => {
     expect(calls).toEqual(['setup', 'scope']);
   });
 
-  test('direct Promise-returning owner callbacks are rejected by TypeScript', () => {
+  test('direct Promise-returning lifecycle callbacks are rejected by TypeScript', () => {
     // Compile-only assertions: this function is never called, while tsc
     // verifies each @ts-expect-error remains necessary.
     const assertTypes = (): void => {
@@ -100,6 +109,45 @@ describe('public entry points', () => {
 
       // @ts-expect-error mount setup cannot return a Promise.
       dom.mount({} as ParentNode & { replaceChildren(): void }, async () => {});
+
+      islands.createIslandRuntime({
+        // @ts-expect-error island init is synchronous; resolve remains async.
+        resolve: async () => ({ init: async () => undefined }),
+      });
+    };
+
+    expect(assertTypes).toBeTypeOf('function');
+  });
+
+  test('concrete island props require a getProps validator', () => {
+    interface CounterProps {
+      count: number;
+    }
+
+    const assertTypes = (): void => {
+      islands.createIslandRuntime<CounterProps>({
+        getProps: () => ({ count: 1 }),
+        resolve: async () => ({
+          init(_element, props) {
+            const count: number = props.count;
+            console.log(count);
+          },
+        }),
+      });
+
+      // @ts-expect-error concrete props require an explicit validator/reader.
+      islands.createIslandRuntime<CounterProps>({
+        resolve: async () => ({ init: () => undefined }),
+      });
+
+      islands.createIslandRuntime({
+        resolve: async () => ({
+          init(_element, props) {
+            const value: unknown = props;
+            console.log(value);
+          },
+        }),
+      });
     };
 
     expect(assertTypes).toBeTypeOf('function');

@@ -80,12 +80,11 @@ const cleanup = enhance(form, () => {
 });
 ```
 
-Island `init()` is the deliberate exception: the islands runtime awaits its
-result and owns the cleanup it eventually returns. When a disposed async init is
-replaced, the replacement waits for the stale init and its cleanup to settle so
-old teardown cannot undo the newer instance. Prefer starting cancellable async
-work inside a synchronous `mount()` / `enhance()` scope so disposal can abort it
-immediately; an `init()` promise that never settles also delays its replacement.
+Island `init()` is synchronous too. The runtime owns the cleanup it returns;
+start cancellable async work inside a synchronous `mount()` / `enhance()` scope
+so disposal can abort it immediately. Module `resolve()` remains asynchronous,
+and token guards prevent a stale resolved module from initializing a disposed
+generation.
 
 ## Who Owns Cleanup?
 
@@ -159,20 +158,16 @@ what it tore down:
   release the accessor and the bound node
 - `on()` cleanups release the target and the listener
 - `when()` / `each()` handles release their branch, rows, and items
-- island `scan()` / `start()` handles release their discovered elements
+- island `scan()` handles release their discovered elements
 
-For `each()`, the runtime does not retain a superseded same-key item through
-its row bookkeeping or its temporary render thunk. Work the renderer created
-may still retain the item it first rendered, on purpose — a row renders once
-per key, so a listener that closes over the item keeps that original item for
-the row's lifetime:
+For `each()`, each row stores only its latest same-key item. Superseded objects
+are released from runtime bookkeeping, and the item/index accessors let work
+created by the one-time renderer read current values:
 
 ```js
 each(list, items, (item) => item.id, (item) => {
   const button = document.createElement("button");
-  // Deliberately keeps this item — the row renders once, so `item` is the
-  // one this row was built from, not whichever object holds the key now.
-  on(button, "click", () => select(item));
+  on(button, "click", () => select(item()));
   return button;
 });
 ```
@@ -316,7 +311,7 @@ const cleanup = enhance(list, (scope) => {
     (item) => item.id, // key
     (item) => {
       const li = document.createElement("li"); // row node returned to each()
-      text(li, item.label); // rendered once per key
+      text(li, () => item().label); // live same-key item
       return li;
     },
   );
@@ -412,9 +407,9 @@ const runtime = createIslandRuntime({
   },
 });
 
-const cleanup = runtime.start(document);
+const cleanup = runtime.scan(document);
 
-// Later, dispose islands discovered by this start() call:
+// Later, dispose islands discovered by this scan() call:
 cleanup();
 
 // Or dispose everything tracked by this runtime:
@@ -422,7 +417,7 @@ runtime.destroy();
 ```
 
 Island modules should return cleanup from `mount()` or `enhance()`. Cleanup
-handles returned by `start()` and `scan()` are generation-aware: an old handle
+handles returned by `scan()` are generation-aware: an old handle
 cannot dispose a later hydration of the same element.
 
 ```js
@@ -523,5 +518,5 @@ Before removing or replacing DOM, ask:
 - Did I create a `when()` or `each()` region outside a scope? Call its cleanup.
 - Did I create timers, observers, sockets, or third-party widgets? Register or
   call their cleanup.
-- Did an island runtime discover this DOM? Call the scan/start cleanup or
+- Did an island runtime discover this DOM? Call the scan cleanup or
   `runtime.destroy()`.

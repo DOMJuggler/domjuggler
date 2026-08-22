@@ -197,7 +197,7 @@ const runtime = createIslandRuntime({
   },
 });
 
-const cleanup = runtime.start(document);
+const cleanup = runtime.scan(document);
 ```
 
 The name check matters because `resolve` turns a DOM attribute into a module

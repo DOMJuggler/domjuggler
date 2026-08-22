@@ -45,7 +45,7 @@ function setupList(
       (item) => item,
       (item) => {
         const li = document.createElement('li');
-        li.textContent = String(item);
+        li.textContent = String(item());
         return li;
       },
     );
@@ -119,12 +119,12 @@ describe(`keyed each with empty rows (${SIZE} rows)`, () => {
         (item) => item,
         (item) => {
           // Even keys render nothing; odd keys render a node.
-          if (item % 2 === 0) {
+          if (item() % 2 === 0) {
             return null;
           }
 
           const li = document.createElement('li');
-          li.textContent = String(item);
+          li.textContent = String(item());
           return li;
         },
       );

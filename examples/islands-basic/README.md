@@ -109,7 +109,7 @@ const runtime = createIslandRuntime({
 
 // The returned cleanup disposes exactly the generations this scan observed or
 // created; scan again for fresh generations.
-let cleanup = runtime.start(document);
+let cleanup = runtime.scan(document);
 
 // Explicit disposal and retry:
 // cleanup();                        // dispose this scan's islands

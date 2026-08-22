@@ -1,6 +1,12 @@
 import { onCleanup } from '../core/cleanup.js';
 import { effect } from '../core/effect.js';
-import type { Cleanup, MaybeAccessor } from '../core/types.js';
+import { signal } from '../core/signal.js';
+import type {
+  Accessor,
+  Cleanup,
+  MaybeAccessor,
+  Setter,
+} from '../core/types.js';
 import { untrack } from '../core/untrack.js';
 import { createErrorSink, type ErrorSink } from '../internal/error-sink.js';
 import { resolveValue } from '../internal/utils.js';
@@ -14,12 +20,13 @@ import {
   renderScope,
 } from './region.js';
 
-// A rendered list item: its identity key plus the owner scope (and DOM nodes)
-// it produced. The source item is deliberately not stored: a row outlives the
-// item it was first rendered from, so keeping it would pin every superseded
-// same-key item for the life of the row.
-interface Row<Key> {
+// A rendered list item: its identity key, owner scope (and DOM nodes), and the
+// live item/index accessors passed to render. Setters replace their values as a
+// keyed row is reused, so stale items are released instead of accumulating.
+interface Row<Item, Key> {
   readonly key: Key;
+  readonly setIndex: Setter<number>;
+  readonly setItem: Setter<Item>;
   readonly scope: RegionScope;
 }
 
@@ -28,7 +35,7 @@ type CreateRow<Item, Key> = (
   index: number,
   rowKey: Key,
   reference: Node | null,
-) => Row<Key>;
+) => Row<Item, Key>;
 
 const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
 
@@ -37,9 +44,10 @@ const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
  * reactive) between paired comment anchors, then reconciles on every change:
  * rows whose key persists keep their DOM (moved if needed), new keys mount,
  * and removed keys dispose. Identity comes from `key`, so each row is
- * rendered once and survives reorders; per-item reactivity should come from
- * signals the render closes over rather than re-running render. Keys must be
- * unique within the current list; duplicates throw before reconciliation.
+ * rendered once and survives reorders. `render` receives live item and index
+ * accessors: same-key replacements update the item accessor, and reorders
+ * update the index accessor. Keys must be unique within the current list;
+ * duplicates throw before reconciliation.
  *
  * Rendering is transactional: an initial failure removes all rows and anchors,
  * while a later row-render failure disposes only rows created by that attempt
@@ -55,7 +63,8 @@ const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
  * @param parent - The node the region's comment anchors are inserted into.
  * @param list - A static array or an accessor of items to render.
  * @param key - Returns a stable identity for an item.
- * @param render - Builds a row's content; runs once per key.
+ * @param render - Builds a row's content from live item/index accessors; runs
+ * once per key.
  * @param options - `before` inserts the region before an existing child.
  * @returns An idempotent, owner-linked cleanup that disposes every row,
  * removes the anchors, and releases its captured references.
@@ -66,7 +75,7 @@ const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
  *
  * each(listEl, todos, (todo) => todo.id, (todo) => {
  *   const item = document.createElement('li');
- *   text(item, todo.title);
+ *   text(item, () => todo().title);
  *   return item;
  * });
  * ```
@@ -75,7 +84,11 @@ export function each<Item, Key>(
   parent: Node,
   list: MaybeAccessor<readonly Item[]>,
   key: (item: Item, index: number) => Key,
-  render: (item: Item, index: number, key: Key) => DomContent,
+  render: (
+    item: Accessor<Item>,
+    index: Accessor<number>,
+    key: Key,
+  ) => DomContent,
   options?: RegionOptions,
 ): Cleanup {
   const regionOwner = captureRegionOwner();
@@ -92,8 +105,14 @@ export function each<Item, Key>(
     parent: Node | null;
     regionOwner: ReturnType<typeof captureRegionOwner>;
     removeAnchors: Cleanup | undefined;
-    render: ((item: Item, index: number, key: Key) => DomContent) | undefined;
-    rows: Row<Key>[];
+    render:
+      | ((
+          item: Accessor<Item>,
+          index: Accessor<number>,
+          key: Key,
+        ) => DomContent)
+      | undefined;
+    rows: Row<Item, Key>[];
     stop: Cleanup | undefined;
   } = {
     disposed: false,
@@ -120,11 +139,13 @@ export function each<Item, Key>(
       throw EACH_DISPOSED;
     }
 
+    const [readItem, setItem] = signal(item);
+    const [readIndex, setIndex] = signal(index);
     const scope = renderScope(
       state.regionOwner,
       parentNode,
       reference,
-      () => renderRow(item, index, rowKey),
+      () => renderRow(readItem, readIndex, rowKey),
       () => !state.disposed,
     );
 
@@ -132,7 +153,12 @@ export function each<Item, Key>(
       throw EACH_DISPOSED;
     }
 
-    return { key: rowKey, scope };
+    return {
+      key: rowKey,
+      scope,
+      setIndex,
+      setItem,
+    };
   };
 
   const disposeRegion = (): void => {
@@ -194,7 +220,7 @@ export function each<Item, Key>(
       untrack(() => {
         // Track only rows created by this attempt. If render throws, disposing
         // them restores the previously committed DOM and owner scopes.
-        const createdRows: Row<Key>[] = [];
+        const createdRows: Row<Item, Key>[] = [];
         const createTrackedRow: CreateRow<Item, Key> = (...args) => {
           const row = createRow(...args);
           createdRows.push(row);
@@ -249,6 +275,16 @@ export function each<Item, Key>(
             rollbackCreatedRows(sink);
           } else {
             state.rows = rows;
+            createdRows.length = 0;
+
+            // Commit live row values only after structural reconciliation
+            // succeeds. The surrounding controlling effect defers dependent
+            // work until this reconciliation completes.
+            for (let index = 0; index < rows.length; index += 1) {
+              const row = rows[index] as Row<Item, Key>;
+              row.setItem(() => items[index] as Item);
+              row.setIndex(index);
+            }
           }
         } catch (error) {
           if (error === EACH_DISPOSED) {
@@ -286,8 +322,8 @@ export function each<Item, Key>(
 // Returns the DOM node that should follow the row at `index` — the first node
 // of the next non-empty row to its right, or the region's end anchor. Used as
 // the insertion reference when placing rows right-to-left.
-function refAfter<Key>(
-  result: (Row<Key> | undefined)[],
+function refAfter<Item, Key>(
+  result: (Row<Item, Key> | undefined)[],
   index: number,
   end: Node,
 ): Node {
@@ -309,12 +345,12 @@ function refAfter<Key>(
 function reconcile<Item, Key>(
   parent: Node,
   end: Node,
-  oldRows: Row<Key>[],
+  oldRows: Row<Item, Key>[],
   items: readonly Item[],
   keyFn: (item: Item, index: number) => Key,
   createRow: CreateRow<Item, Key>,
   sink: ErrorSink,
-): Row<Key>[] {
+): Row<Item, Key>[] {
   const newLength = items.length;
   const newKeys = items.map((item, index) => keyFn(item, index));
   const uniqueKeys = new Set<Key>();
@@ -331,7 +367,7 @@ function reconcile<Item, Key>(
     uniqueKeys.add(rowKey);
   }
 
-  const result: (Row<Key> | undefined)[] = Array.from(
+  const result: (Row<Item, Key> | undefined)[] = Array.from(
     { length: newLength },
     () => undefined,
   );
@@ -392,7 +428,7 @@ function reconcile<Item, Key>(
     //    collected first and disposed only after every new row renders, so a
     //    render failure leaves the previously committed list intact.
     const keyToNewIndex = new Map<Key, number>();
-    const removedRows: Row<Key>[] = [];
+    const removedRows: Row<Item, Key>[] = [];
 
     for (let index = i; index <= newEnd; index += 1) {
       keyToNewIndex.set(newKeys[index] as Key, index);
@@ -460,5 +496,5 @@ function reconcile<Item, Key>(
     }
   }
 
-  return result as Row<Key>[];
+  return result as Row<Item, Key>[];
 }

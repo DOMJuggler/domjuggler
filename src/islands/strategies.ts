@@ -100,10 +100,10 @@ export function scheduleHydration({
 
     // Hydrate when a CSS media query starts matching.
     case 'media': {
-      // No query provided — schedule a load (kept async so it stays cancelable
-      // and fires after the caller has registered its bookkeeping).
-      if (!mediaQuery) {
-        return scheduleTask(load);
+      if (!mediaQuery?.trim()) {
+        throw new Error(
+          'The "media" island activation strategy requires a non-empty media query.',
+        );
       }
 
       const media = globalThis.matchMedia(mediaQuery);

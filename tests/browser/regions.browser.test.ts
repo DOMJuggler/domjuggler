@@ -393,10 +393,11 @@ function setupList(initial: readonly string[]): ListHarness {
       items,
       (item) => item,
       (item) => {
-        created.push(item);
-        const li = el('li', item);
-        li.dataset.key = item;
-        onCleanup(() => disposed.push(item));
+        const value = item();
+        created.push(value);
+        const li = el('li', value);
+        li.dataset.key = value;
+        onCleanup(() => disposed.push(value));
         return li;
       },
     );
@@ -465,6 +466,63 @@ describe('each', () => {
     }
   });
 
+  test('reorder recovers when external DOM code detaches a row node', () => {
+    const list = setupList(['a', 'b', 'c']);
+    const detached = list.nodeFor('b');
+
+    detached?.remove();
+
+    expect(() => list.setItems(['c', 'b', 'a'])).not.toThrow();
+    expect(list.order()).toEqual(['c', 'b', 'a']);
+    expect(list.nodeFor('b')).toBe(detached);
+    expect(list.created).toEqual(['a', 'b', 'c']);
+
+    // The failed native atomic move must not stop the controlling effect.
+    list.setItems(['b', 'a']);
+    expect(list.order()).toEqual(['b', 'a']);
+  });
+
+  test('reorder preserves focus when native state-preserving moves exist', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
+
+    document.body.append(root);
+
+    try {
+      enhance(root, () => {
+        each(
+          root,
+          items,
+          (item) => item,
+          (item) => {
+            const li = el('li');
+            const input = document.createElement('input');
+            input.dataset.key = item();
+            li.append(input);
+            return li;
+          },
+        );
+      });
+
+      const focused = root.querySelector<HTMLInputElement>('[data-key="b"]');
+      focused?.focus();
+      expect(document.activeElement).toBe(focused);
+
+      setItems(['c', 'b', 'a']);
+
+      expect(
+        [...root.querySelectorAll('input')].map((input) => input.dataset.key),
+      ).toEqual(['c', 'b', 'a']);
+
+      // Safari/WebKit currently takes the insertBefore ordering fallback.
+      if (typeof root.moveBefore === 'function') {
+        expect(document.activeElement).toBe(focused);
+      }
+    } finally {
+      root.remove();
+    }
+  });
+
   test('arbitrary reorder produces the correct order', () => {
     const list = setupList(['a', 'b', 'c', 'd', 'e']);
 
@@ -505,7 +563,7 @@ describe('each', () => {
         (item) => item.id,
         (item) => {
           const li = el('li');
-          text(li, () => `${item.id}:${tick()}`);
+          text(li, () => `${item().id}:${tick()}`);
           return li;
         },
       );
@@ -531,8 +589,9 @@ describe('each', () => {
         items,
         (item) => item,
         (item) => {
+          const value = item();
           const fragment = document.createDocumentFragment();
-          fragment.append(el('span', `${item}1`), el('span', `${item}2`));
+          fragment.append(el('span', `${value}1`), el('span', `${value}2`));
           return fragment;
         },
       );
@@ -558,9 +617,10 @@ describe('each', () => {
         items,
         (item) => item,
         (item) => {
+          const value = item();
           const fragment = document.createDocumentFragment();
-          fragment.append(el('span', `${item}1`), el('span', `${item}2`));
-          return [fragment, el('span', `${item}3`)];
+          fragment.append(el('span', `${value}1`), el('span', `${value}2`));
+          return [fragment, el('span', `${value}3`)];
         },
       );
     });
@@ -592,7 +652,7 @@ describe('each', () => {
         root,
         items,
         (item) => item,
-        (item) => el('span', item),
+        (item) => el('span', item()),
         { before: footer },
       );
     });
@@ -620,7 +680,7 @@ describe('each', () => {
       root,
       items,
       (item) => item,
-      (item) => el('li', item),
+      (item) => el('li', item()),
     );
 
     expect(root.querySelectorAll('li').length).toBe(2);
@@ -652,7 +712,7 @@ describe('each', () => {
         (item) => item,
         (item) => {
           renders += 1;
-          return el('li', item);
+          return el('li', item());
         },
       );
     }).toThrow('each() keys must be unique; duplicate key at index 1.');
@@ -682,7 +742,7 @@ describe('each', () => {
     expect(list.root.childNodes).toHaveLength(0);
   });
 
-  test('renders once per key — same-key replacement does not re-render', () => {
+  test('same-key replacement updates the item accessor without re-rendering', () => {
     const root = el('ul');
     const [items, setItems] = signal<readonly { id: number; label: string }[]>([
       { id: 1, label: 'first' },
@@ -696,7 +756,9 @@ describe('each', () => {
         (item) => item.id,
         (item) => {
           renders += 1;
-          return el('li', item.label);
+          const li = el('li');
+          text(li, () => item().label);
+          return li;
         },
       );
     });
@@ -704,14 +766,14 @@ describe('each', () => {
     expect(root.querySelector('li')?.textContent).toBe('first');
     expect(renders).toBe(1);
 
-    // Same key, new object: the row is reused, not re-rendered, so static
-    // content from the first render stays put.
+    // Same key, new object: the row and DOM are reused while its live item
+    // accessor publishes the replacement.
     setItems([{ id: 1, label: 'second' }]);
     expect(renders).toBe(1);
-    expect(root.querySelector('li')?.textContent).toBe('first');
+    expect(root.querySelector('li')?.textContent).toBe('second');
   });
 
-  test("render's index is the creation-time position and does not track reorders", () => {
+  test("render's item and index accessors track reorders", () => {
     const root = el('ul');
     const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
 
@@ -720,9 +782,11 @@ describe('each', () => {
         root,
         items,
         (item) => item,
-        // Bake the index into the row. render runs once per key, so the label
-        // records the position the row was first created at.
-        (item, index) => el('li', `${item}@${index}`),
+        (item, index) => {
+          const li = el('li');
+          text(li, () => `${item()}@${index()}`);
+          return li;
+        },
       );
     });
 
@@ -730,18 +794,15 @@ describe('each', () => {
       [...root.querySelectorAll('li')].map((li) => li.textContent),
     ).toEqual(['a@0', 'b@1', 'c@2']);
 
-    // Reversing reuses every row by key (none re-render), so each keeps the
-    // index it was created with: render's `index` is a creation-time snapshot,
-    // not a live position. (key()'s index, by contrast, is recomputed every
-    // reconcile.) Close over a signal if a live index is needed.
+    // Reversing reuses every row by key while publishing its current position.
     setItems(['c', 'b', 'a']);
 
     expect(
       [...root.querySelectorAll('li')].map((li) => li.textContent),
-    ).toEqual(['c@2', 'b@1', 'a@0']);
+    ).toEqual(['c@0', 'b@1', 'a@2']);
   });
 
-  test("a new row gets its current index; reused rows keep render's original index", () => {
+  test('prepending updates reused row indices and initializes the new row', () => {
     const root = el('ul');
     const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
 
@@ -750,17 +811,20 @@ describe('each', () => {
         root,
         items,
         (item) => item,
-        (item, index) => el('li', `${item}@${index}`),
+        (item, index) => {
+          const li = el('li');
+          text(li, () => `${item()}@${index()}`);
+          return li;
+        },
       );
     });
 
-    // Prepend a new key: a/b/c are reused (labels frozen at their original
-    // indices), while the new row 'x' renders at its current index 0.
+    // Prepend a new key: a/b/c keep their DOM and receive their new indices.
     setItems(['x', 'a', 'b', 'c']);
 
     expect(
       [...root.querySelectorAll('li')].map((li) => li.textContent),
-    ).toEqual(['x@0', 'a@0', 'b@1', 'c@2']);
+    ).toEqual(['x@0', 'a@1', 'b@2', 'c@3']);
   });
 
   test('reconciles rows that render no nodes without disturbing visible order', () => {
@@ -782,7 +846,7 @@ describe('each', () => {
         root,
         items,
         (item) => item,
-        (item) => (item.startsWith('ghost') ? null : el('li', item)),
+        (item) => (item().startsWith('ghost') ? null : el('li', item())),
       );
     });
 
@@ -818,7 +882,7 @@ describe('each', () => {
       (item) => item,
       (item) => {
         renders += 1;
-        return el('li', item);
+        return el('li', item());
       },
     );
 
@@ -845,7 +909,7 @@ describe('each', () => {
       },
       (item) => {
         renders += 1;
-        return el('li', item);
+        return el('li', item());
       },
     );
 
@@ -869,16 +933,17 @@ describe('each', () => {
       items,
       (item) => item,
       (item) => {
-        rendered.push(item);
+        const value = item();
+        rendered.push(value);
         onCleanup(() => {
-          cleaned.push(item);
+          cleaned.push(value);
         });
 
-        if (item === 'stop') {
+        if (value === 'stop') {
           stop();
         }
 
-        return el('li', item);
+        return el('li', value);
       },
     );
 
@@ -901,13 +966,14 @@ describe('each', () => {
       items,
       (item) => item,
       (item) => {
+        const value = item();
         onCleanup(() => {
-          marks.push(`row-${item}-cleanup`);
+          marks.push(`row-${value}-cleanup`);
           onCleanup(() => {
-            marks.push(`stray-from-row-${item}`);
+            marks.push(`stray-from-row-${value}`);
           });
         });
-        return el('li', item);
+        return el('li', value);
       },
     );
 
@@ -933,15 +999,16 @@ describe('each', () => {
       items,
       (item) => item,
       (item) => {
-        rendered.push(item);
+        const value = item();
+        rendered.push(value);
         onCleanup(() => {
-          cleaned.push(item);
+          cleaned.push(value);
 
-          if (item === 'old') {
+          if (value === 'old') {
             stop();
           }
         });
-        return el('li', item);
+        return el('li', value);
       },
     );
 
@@ -965,19 +1032,20 @@ describe('each', () => {
       items,
       (item) => item,
       (item) => {
+        const value = item();
         onCleanup(() => {
-          cleaned.push(item);
+          cleaned.push(value);
 
-          if (item === 'a') {
+          if (value === 'a') {
             throw new Error('rollback a failed');
           }
         });
 
-        if (item === 'stop') {
+        if (value === 'stop') {
           stop();
         }
 
-        return el('li', item);
+        return el('li', value);
       },
     );
 
@@ -1002,7 +1070,7 @@ describe('each', () => {
           throw new Error('current row rollback failed');
         });
         stop();
-        return el('li', item);
+        return el('li', item());
       },
     );
 
@@ -1021,18 +1089,19 @@ describe('each', () => {
       items,
       (item) => item,
       (item) => {
+        const value = item();
         onCleanup(() => {
-          cleaned.push(item);
+          cleaned.push(value);
 
-          if (item === 'old') {
+          if (value === 'old') {
             stop();
           }
 
-          if (item === 'new') {
+          if (value === 'new') {
             throw new Error('replacement rollback failed');
           }
         });
-        return el('li', item);
+        return el('li', value);
       },
     );
 
@@ -1119,18 +1188,19 @@ describe('region render errors', () => {
         ['a', 'bad'],
         (item) => item,
         (item) => {
+          const value = item();
           onCleanup(() => {
-            disposed.push(item);
+            disposed.push(value);
           });
 
-          if (item === 'bad') {
+          if (value === 'bad') {
             throw new Error('initial row render failed');
           }
 
           const li = el('li');
           text(li, () => {
             reads += 1;
-            return `${item}:${tick()}`;
+            return `${value}:${tick()}`;
           });
           return li;
         },
@@ -1172,16 +1242,18 @@ describe('region render errors', () => {
       items,
       (item) => item,
       (item) => {
-        if (item === 'bad') {
+        const value = item();
+
+        if (value === 'bad') {
           throw new Error('updated row render failed');
         }
 
         onCleanup(() => {
-          disposed.push(item);
+          disposed.push(value);
         });
 
-        const li = el('li', item);
-        if (item === 'b') {
+        const li = el('li', value);
+        if (value === 'b') {
           text(li, () => {
             bReads += 1;
             return `b:${tick()}`;
@@ -1219,14 +1291,16 @@ describe('region render errors', () => {
       items,
       (item) => item,
       (item) => {
-        if (item === 'bad') {
+        const value = item();
+
+        if (value === 'bad') {
           throw new Error('mixed row render failed');
         }
 
         onCleanup(() => {
-          disposed.push(item);
+          disposed.push(value);
         });
-        return el('li', item);
+        return el('li', value);
       },
     );
 
@@ -1256,10 +1330,11 @@ describe('region teardown errors', () => {
       items,
       (item) => item,
       (item) => {
-        const li = el('li', item);
+        const value = item();
+        const li = el('li', value);
         onCleanup(() => {
-          disposed.push(item);
-          if (item === 'b') {
+          disposed.push(value);
+          if (value === 'b') {
             throw new Error('cleanup b failed');
           }
         });
@@ -1286,8 +1361,9 @@ describe('region teardown errors', () => {
       items,
       (item) => item,
       (item) => {
-        const li = el('li', item);
-        if (item === 'b') {
+        const value = item();
+        const li = el('li', value);
+        if (value === 'b') {
           onCleanup(() => {
             throw new Error('cleanup b failed');
           });
@@ -1342,7 +1418,7 @@ describe('large keyed list disposal', () => {
         onCleanup(() => {
           cleanups += 1;
         });
-        return el('li', String(item));
+        return el('li', String(item()));
       },
     );
 

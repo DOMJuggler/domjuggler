@@ -63,11 +63,16 @@ The runtime is implemented across these areas:
   subscribe through effects and return cleanups; static values are one-shot
   writes); `on()` returning listener cleanup and registering it with the current
   owner scope; anchored `when()` conditionals and keyed `each()` lists using
-  paired comment anchors with one owner scope per branch or row
+  paired comment anchors with one owner scope per branch or row; `each()` gives
+  row renders live item/index accessors and uses native `moveBefore()` when
+  available (with an ordering fallback for WebKit)
 - `islands`: scanning, scheduling, hydration guards, explicit disposal,
   retry-after-failure, the `onError` background-failure reporting path, the
   `load`, `idle`, `visible`, and `media` activation strategies, and runtime
-  `idleTimeout` / `visibleRootMargin` scheduling options
+  `idleTimeout` / `visibleRootMargin` scheduling options; discovery is through
+  `scan()`, `init()` is synchronous, default JSON props are `unknown`, concrete
+  props require `getProps`, and malformed props/strategy configuration fails
+  through `onError`
 
 Supporting tooling:
 
@@ -90,16 +95,23 @@ Supporting tooling:
   packaging artifact, not a new API layer — do not add exports that exist only in
   the standalone build. Its built shape is smoke-checked by
   `npm run check:standalone` (gated in `check`)
+- readable split ESM without source maps is built by `tsdown.config.ts`; maps
+  are intentionally omitted to avoid roughly doubling the package with embedded
+  `sourcesContent`, and must not be enabled without an explicit packaging
+  decision. The standalone file stays minified. Size tooling makes a temporary
+  minified split build so budgets measure production transport code rather than
+  readable published source
 - the Node-side tooling (build/release `.mjs` scripts plus
   `examples/vite.config.ts`) is type-checked via `npm run typecheck:scripts`
   (`tsconfig.scripts.json`, relaxed JS profile with `@types/node`); the library
   `tsconfig.json` deliberately excludes these files
 - a size-reporting script (`npm run size`, reports only, `scripts/size.mjs`)
   plus gating gzip budgets per entry (`npm run check:size`, gated in `check`,
-  `scripts/check-size.mjs`) — smallness is a core product claim, so budgets
-  fail the gate; raising one is a deliberate, reviewed decision. Benchmarks
-  stay advisory: wall-clock numbers never gate, deterministic complexity
-  properties are locked by tests instead
+  `scripts/check-size.mjs`) — split entries are measured from a temporary
+  minified build and standalone from its built artifact. Smallness is a core
+  product claim, so budgets fail the gate; raising one is a deliberate,
+  reviewed decision. Benchmarks stay advisory: wall-clock numbers never gate,
+  deterministic complexity properties are locked by tests instead
 - local and canonical same-repository GitHub Markdown link/anchor validation
   (`npm run check:links`, gated in `check`, `scripts/check-doc-links.mjs`)
   and opt-in doc-snippet type-checking

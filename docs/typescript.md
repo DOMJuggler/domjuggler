@@ -223,9 +223,9 @@ each(
   list,
   todos,               // readonly Todo[]
   (todo) => todo.id,   // Key inferred as number
-  (todo) => {          // todo: Todo
+  (todo, index) => {   // todo: Accessor<Todo>; index: Accessor<number>
     const li = document.createElement("li");
-    li.textContent = todo.label;
+    text(li, () => `${index() + 1}. ${todo().label}`);
     return li;         // Node satisfies DomContent
   },
 );
@@ -241,10 +241,10 @@ Islands are where types earn their keep, because the props come from a
 `data-props` attribute as JSON. The runtime types them as `unknown` on purpose —
 you should **validate** that untrusted input, not cast it.
 
-`IslandInit<Props>` is the signature an island module's `init` must satisfy. It
-may return a cleanup function synchronously or asynchronously; `null` and
-`undefined` both mean no cleanup. Leaving `Props` as its default means `props` is
-`unknown`:
+`IslandInit<Props>` is the signature an island module's synchronous `init` must
+satisfy. It may return a cleanup function, `null`, or `undefined`. Start async
+work inside `init()` and cancel it from that cleanup. Leaving `Props` as its
+default means `props` is `unknown`:
 
 ```ts
 import { enhance, signal, text, on } from "domjuggler";
@@ -276,8 +276,48 @@ export const init: IslandInit = (element, props) => {
 ```
 
 On the host side, `createIslandRuntime` is generic over `Props`, and the module
-each island resolves to is an `IslandModuleLike<Props>` — you can name that type
-directly to type an allowlist map:
+each island resolves to is an `IslandModuleLike<Props>`. The default is
+`unknown`. If you choose a concrete `Props`, `getProps` becomes required so the
+type cannot promise validation that the runtime never performed. TypeScript does
+not infer `Props` from `getProps` alone; provide the explicit type argument, as
+shown below, to connect the validator's result to resolved island modules. You
+can name `IslandModuleLike` directly to type an allowlist map:
+
+```ts verify
+import { createIslandRuntime } from "domjuggler/islands";
+
+interface CounterProps { start: number; }
+
+function validateCounterProps(value: unknown): CounterProps {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("start" in value) ||
+    typeof value.start !== "number"
+  ) {
+    throw new TypeError("Counter props require a numeric start value.");
+  }
+
+  return { start: value.start };
+}
+
+const typedRuntime = createIslandRuntime<CounterProps>({
+  getProps: (element) => {
+    const source = element.getAttribute("data-props");
+    return validateCounterProps(JSON.parse(source ?? "{}"));
+  },
+  resolve: async () => ({
+    init(_element, props) {
+      console.log(props.start); // CounterProps, after validation
+    },
+  }),
+});
+
+typedRuntime.scan();
+```
+
+For a heterogeneous island registry, keep the runtime at its default `unknown`
+and validate inside each module. The allowlist then has one honest shared type:
 
 ```ts
 import { createIslandRuntime } from "domjuggler";
@@ -297,7 +337,7 @@ const runtime = createIslandRuntime({
   },
 });
 
-const cleanup = runtime.start(document);
+const cleanup = runtime.scan(document);
 ```
 
 `IslandModuleLike` covers the shapes a module can take — a named `init` export, a

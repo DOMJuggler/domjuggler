@@ -2,7 +2,7 @@ import type { Cleanup } from '../core/types.js';
 
 /**
  * When an island should be activated (hydrated):
- * - `'load'` — a queued task after `start()`/`scan()` sees the island (default)
+ * - `'load'` — a queued task after `scan()` sees the island (default)
  * - `'idle'` — when the browser is idle (`requestIdleCallback`)
  * - `'visible'` — when the element enters the viewport
  *   (`IntersectionObserver`)
@@ -13,13 +13,14 @@ export type IslandActivationStrategy = 'load' | 'idle' | 'visible' | 'media';
 /**
  * The initialisation function that an island module must export.
  * Receives the host element and parsed props, and optionally returns a
- * cleanup function (sync or async) to tear down the island. `null` and
- * `undefined` both mean that no cleanup is needed.
+ * cleanup function to tear down the island. `null` and `undefined` both mean
+ * that no cleanup is needed. Initialisation is synchronous; asynchronous work
+ * should start inside `init()` and be cancelled by its cleanup.
  */
 export type IslandInit<Props = unknown> = (
   element: Element,
   props: Props,
-) => Cleanup | Promise<Cleanup | null | undefined> | null | undefined;
+) => Cleanup | null | undefined;
 
 /** A module that exposes an `init` function directly. */
 export interface IslandModule<Props = unknown> {
@@ -37,11 +38,9 @@ export type IslandModuleLike<Props = unknown> =
   | { init: IslandInit<Props> };
 
 /**
- * Configuration for `createIslandRuntime`. Only `resolve` is required —
- * everything else has sensible defaults (`data-island` selector, `data-props`
- * attribute, `data-client` strategy, etc.).
+ * Shared configuration for `createIslandRuntime`.
  */
-export interface IslandRuntimeOptions<Props = unknown> {
+interface IslandRuntimeBaseOptions<Props> {
   /**
    * Reads the media query string for `'media'` islands — defaults to the
    * `data-media` attribute.
@@ -50,13 +49,8 @@ export interface IslandRuntimeOptions<Props = unknown> {
   /** Resolves an island's name — defaults to the `data-island` attribute. */
   getName?: (element: Element) => string | null;
   /**
-   * Parses an island's props — defaults to JSON from the `data-props`
-   * attribute.
-   */
-  getProps?: (element: Element) => Props;
-  /**
    * Picks the activation strategy — defaults to the `data-client` attribute,
-   * falling back to `'load'`.
+   * falling back to `'load'` when the attribute is absent.
    */
   getStrategy?: (element: Element) => IslandActivationStrategy;
   /**
@@ -65,13 +59,14 @@ export interface IslandRuntimeOptions<Props = unknown> {
    */
   idleTimeout?: number;
   /**
-   * Reports background hydration failures from scheduled `start()` / `scan()`
+   * Reports background hydration failures from scheduled `scan()`
    * paths: a missing or empty island name, rejected `resolve`, a resolved
-   * module without a supported `init`, thrown or rejected `init`, an invalid
-   * init cleanup return, throwing `getName` / `getProps` / `getStrategy` /
-   * `getMediaQuery`, an invalid value returned by `getStrategy`, and cleanup
-   * that throws while disposing a stale async init result. Receives the thrown
-   * value, host element, and resolved island name when it could be determined.
+   * module without a supported `init`, thrown `init`, an invalid init cleanup
+   * return, malformed default `data-props`, throwing `getName` / `getProps` /
+   * `getStrategy` / `getMediaQuery`, an invalid value returned by
+   * `getStrategy`, a media island without a query, and cleanup that throws
+   * after reentrant disposal. Receives the thrown value, host element, and
+   * resolved island name when it could be determined.
    * Direct `hydrate(element)` calls are caller-owned and reject instead of
    * invoking this. Defaults to `console.error`. The handler itself must not
    * throw: depending on the failure it may run synchronously during
@@ -95,9 +90,32 @@ export interface IslandRuntimeOptions<Props = unknown> {
   visibleRootMargin?: string;
 }
 
+type IslandPropsReader<Props> = unknown extends Props
+  ? {
+      /**
+       * Parses an island's props. Without this validator/reader, JSON from
+       * `data-props` is passed to `init` as `unknown`.
+       */
+      getProps?: (element: Element) => Props;
+    }
+  : {
+      /**
+       * Validates or constructs the concrete props type passed to `init`.
+       * Required whenever `Props` is narrower than `unknown`.
+       */
+      getProps: (element: Element) => Props;
+    };
+
+/**
+ * Configuration for `createIslandRuntime`. Concrete island props require a
+ * `getProps` validator/reader; otherwise default JSON props remain `unknown`.
+ */
+export type IslandRuntimeOptions<Props = unknown> =
+  IslandRuntimeBaseOptions<Props> & IslandPropsReader<Props>;
+
 /**
  * The public API returned by `createIslandRuntime`:
- * - `start(root)` / `scan(root)` — find and schedule all islands under root;
+ * - `scan(root)` — find and schedule all islands under root;
  *   their cleanup handles apply only to the generations they discovered and
  *   do not keep those elements alive after explicit or runtime disposal
  * - `hydrate(element)` — immediately hydrate a single element
@@ -107,5 +125,4 @@ export interface IslandRuntime {
   destroy: () => void;
   hydrate: (element: Element) => Promise<void>;
   scan: (root?: ParentNode) => Cleanup;
-  start: (root?: ParentNode) => Cleanup;
 }

@@ -689,17 +689,21 @@ items" into the minimal-ish set of mounts, moves, and disposes. Walk it slowly:
    even when some rows render no nodes, where a per-row forward rescan could
    degrade toward O(n²).
 
-Two design decisions to internalise: there is **no longest-increasing-subsequence
+Three design decisions to internalise: there is **no longest-increasing-subsequence
 pass** — correctness and linear common-case behaviour are chosen over strictly
 minimal DOM moves (a reordered middle may move more than necessary). And
-**`render` runs once per key** — identity *is* the key, so per-row reactivity
-must come from signals the row closes over, *not* from expecting `render` to
-re-run.
+**`render` runs once per key** — identity *is* the key. Each row owns small item
+and index signals, and render receives their accessors, so same-key replacement
+objects and current positions stay reactive without re-running render. Finally,
+placement uses native `moveBefore()` where available so focus, animations,
+media, and iframe state survive moves; WebKit takes the `insertBefore()` order
+fallback.
 
 **Experiment:** build an `each` over a signal array. (1) Reorder two items —
-confirm their nodes **move**, not re-render (log inside `render`). (2) Change a
-field *inside* a row via a per-row signal — confirm the row updates **without**
-`render` re-running. Predict both first.
+confirm their nodes **move**, not re-render (log inside `render`), while
+`index()` changes. (2) Replace an object with a fresh object carrying the same
+key — confirm `item()` publishes it and the row updates without render running
+again. Predict both first.
 
 **Verify:** [tests/browser/regions.browser.test.ts](../tests/browser/regions.browser.test.ts)
 (`when`, `each`, `region teardown errors`) is the spec; the `region lifecycle
@@ -733,9 +737,9 @@ a small but careful state machine layered on the cancellation primitive from
   else is built on: schedule work, get back a way to call it off.
 - `collectIslands` ([scan.ts](../src/islands/scan.ts)) — checks the root itself
   *and* its descendants, dedups with a `Set`.
-- `parseJsonAttribute` ([props.ts](../src/islands/props.ts)) — forgiving by
-  design: returns the fallback on missing *or* malformed JSON, so bad markup
-  never throws into hydration.
+- `parseJsonAttribute` ([props.ts](../src/islands/props.ts)) — returns the
+  fallback when the attribute is missing and throws on malformed JSON, letting
+  the normal hydration error policy expose bad markup.
 - `scheduleHydration` ([strategies.ts](../src/islands/strategies.ts)) — the four
   activation strategies, each with the **same shape**: schedule, return a cancel.
 
@@ -744,7 +748,7 @@ a small but careful state machine layered on the cancellation primitive from
   | `load` (default) | `queueMicrotask` | — |
   | `idle` | `requestIdleCallback` + optional `idleTimeout` | `setTimeout(…, 1)` |
   | `visible` | `IntersectionObserver` + optional `visibleRootMargin` | scheduled load |
-  | `media` | `matchMedia` + `change` | scheduled load if no query / already matching |
+  | `media` | `matchMedia` + `change` | missing/empty query reports an error; an already matching query schedules load |
 
 **Then the state machine — `createIslandRuntime`
 ([runtime.ts](../src/islands/runtime.ts)).** It tracks every island
@@ -754,22 +758,21 @@ through five collections ([runtime.ts](../src/islands/runtime.ts)):
 |---|---|---|
 | `hydrated` | `Set<Element>` | elements whose `init` completed |
 | `active` | `Map<Element, Cleanup>` | the cleanup for each live island |
-| `pending` | `Map<Element, HydrationTask>` (promise + token) | the latest hydration task per element — dedups concurrent calls and queues a replacement behind the older generation |
+| `pending` | `Map<Element, HydrationTask>` (promise + token) | the latest hydration task per element — dedups concurrent calls for that generation |
 | `scheduled` | `Map<Element, Cleanup>` | cancel fn for a deferred (not-yet-fired) activation |
-| `tokens` | `Map<Element, number>` | monotonic guard to detect **stale async results** |
+| `tokens` | `Map<Element, number>` | monotonic guard to detect **stale module resolutions** |
 
 The flows worth tracing:
 
 - **The token guard** in `hydrate` ([runtime.ts](../src/islands/runtime.ts))
   — this is the answer to the async-staleness problem. The function snapshots
   `currentToken`, then re-checks `tokens.get(element) === currentToken`
-  **twice** — after `resolve` and after `init` — and if the token moved (element disposed/re-scheduled mid-load) it discards
-  *and disposes* the now-stale result. The `finally` block reclaims tokens so failed/no-op
-  hydrations don't slowly retain detached elements. A replacement task also
-  **waits** for the stale generation's promise and cleanup to settle before
-  running its own `init` — old teardown can never undo the newer instance; the
-  flip side is that a never-settling stale `init` delays its replacement.
-- **The error policy.** Scheduled (`start`/`scan`) failures route to `onError`
+  **twice** — after async `resolve` and after synchronous `init` (which may
+  dispose reentrantly). A moved token after resolve prevents `init`; a moved
+  token during init disposes the returned cleanup. The `finally` block reclaims
+  tokens so failed/no-op hydrations don't slowly retain detached elements. A
+  replacement resolve proceeds without waiting for a stale one.
+- **The error policy.** Scheduled `scan` failures route to `onError`
   (default `console.error`); a **direct `hydrate()` call rejects to its caller**
   instead ([runtime.ts](../src/islands/runtime.ts)). A throwing
   `getStrategy`/`getMediaQuery` is treated as a per-island background failure,
@@ -777,8 +780,9 @@ The flows worth tracing:
 - **`normalizeIslandInit`** ([runtime.ts](../src/islands/runtime.ts))
   accepts `{ init }`, `{ default: fn }`, and `{ default: { init } }` — flexible
   module shapes, so the runtime doesn't care how an island was authored. The
-  resulting `init` may return cleanup, `null`, or `undefined`; other values fail
-  hydration through the direct/scheduled error policy above.
+  resulting synchronous `init` may return cleanup, `null`, or `undefined`;
+  Promises and other values fail hydration through the direct/scheduled error
+  policy above.
 - **`destroy`** ([runtime.ts](../src/islands/runtime.ts)) disposes the
   *union* of every tracked element, best-effort (Phase 1 again).
 
@@ -856,7 +860,7 @@ mispredictions are a precise map of where your mental model is still wrong.
    `markSubscribersDirty` → `flushIfNeeded` → `flushEffects` → the `text`
    binding's effect → `bindValue`'s write. (Phases 2, 4, 5.)
 
-2. **Trace a `visible` island, end to end.** From `runtime.start()` to `init`:
+2. **Trace a `visible` island, end to end.** From `runtime.scan()` to `init`:
    `scan` → `collectIslands` → `schedule` → `scheduleHydration`
    (`IntersectionObserver`) → intersection fires → `hydrate` → `resolve` → token
    check → `normalizeIslandInit` → `init` → cleanup stored in `active`. Where

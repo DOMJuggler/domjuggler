@@ -20,6 +20,8 @@ row's cleanup fire.
 - **`when()`** renders the "No todos yet" message only while the list is empty,
   swapping on the boolean flip rather than on every list change.
 - **`each()`** is a keyed list (keyed by `id`). `render` runs **once per key**:
+  - its item/index accessors publish same-key replacements and current positions
+    without re-running `render`;
   - reversing the list **moves** existing rows instead of rebuilding them, so a
     row's checkbox state survives reordering (per-item state lives in a
     row-local `signal`);

@@ -1,6 +1,7 @@
 // Reads an HTML attribute that contains a JSON-encoded value and parses it.
-// Returns `fallback` if the attribute is missing or contains invalid JSON,
-// making it safe to use without error handling at the call site.
+// Returns `fallback` only when the attribute is missing. Invalid JSON throws so
+// scheduled hydration can report malformed island configuration through its
+// normal error path instead of silently replacing it with different props.
 export function parseJsonAttribute<T>(
   element: Element,
   attributeName: string,
@@ -8,13 +9,9 @@ export function parseJsonAttribute<T>(
 ): T {
   const rawValue = element.getAttribute(attributeName);
 
-  if (!rawValue) {
+  if (rawValue === null) {
     return fallback;
   }
 
-  try {
-    return JSON.parse(rawValue) as T;
-  } catch {
-    return fallback;
-  }
+  return JSON.parse(rawValue) as T;
 }

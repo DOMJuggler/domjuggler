@@ -1,13 +1,15 @@
 // Size-reporting script for domjuggler.
 //
-// Prints the raw and gzipped size of each published entry, measured against the
-// real built `dist/` output so the numbers match what a consumer downloads.
+// Prints the raw and gzipped production size of each public entry. The
+// published split ESM is readable, so those entries are rebuilt with
+// minification into a temporary directory for measurement. The
+// already-minified standalone entry is measured directly from `dist/`.
 //
 // Important: this script REPORTS, it never GATES. It never exits non-zero
 // because an entry is large. The only failure mode is an operational one:
-// `dist/` is missing, so there is nothing to measure. The gating size budgets
-// live in `check-size.mjs`, which imports this file's measurement so both
-// always agree on what is measured.
+// `dist/` is missing or the temporary measurement build fails. The gating size
+// budgets live in `check-size.mjs`, which imports this file's measurement so
+// both always agree on what is measured.
 //
 // Each public entry is a tiny re-export shim that imports one or more shared
 // chunks, and those chunks import each other, so a consumer importing
@@ -16,10 +18,18 @@
 // each entry, and sum the per-file gzipped size — each chunk is a separate
 // resource, separately compressed over the wire.
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { build } from 'tsdown';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(scriptDir, '..');
@@ -48,9 +58,9 @@ export const entries = [
 const SPECIFIER =
   /\bfrom\s*["']([^"']+)["']|\bimport\s*\(?\s*["']([^"']+)["']/g;
 
-export function collectClosure(entryFile) {
+export function collectClosure(entryFile, baseDir = distDir) {
   const seen = new Set();
-  const stack = [join(distDir, entryFile)];
+  const stack = [join(baseDir, entryFile)];
   while (stack.length > 0) {
     const file = stack.pop();
     if (file === undefined || seen.has(file)) continue;
@@ -92,9 +102,9 @@ function padStart(text, width) {
   return text.padStart(width);
 }
 
-// Measures every entry's built import closure; shared by the report below
-// and by the check-size gate. Exits the process when dist/ is stale.
-export function measureEntries() {
+// Measures every entry's production-minified import closure; shared by the
+// report below and by the check-size gate. Exits when dist/ is stale.
+export async function measureEntries() {
   if (!existsSync(distDir)) {
     console.error('size: dist/ not found. Run `npm run build` first.');
     process.exit(1);
@@ -110,13 +120,40 @@ export function measureEntries() {
     process.exit(1);
   }
 
-  return entries.map((entry) => {
-    const files = collectClosure(entry.file).filter((file) =>
-      file.endsWith('.js'),
-    );
-    const { raw, gzip } = measure(files);
-    return { entry, files, raw, gzip };
-  });
+  const measureDir = mkdtempSync(join(tmpdir(), 'domjuggler-size-'));
+
+  try {
+    // Reuse the real split-build config and override only its output concerns.
+    // This avoids a second entry list drifting away from the published build.
+    await build({
+      clean: true,
+      config: join(rootDir, 'tsdown.config.ts'),
+      cwd: rootDir,
+      dts: false,
+      logLevel: 'silent',
+      minify: true,
+      outDir: measureDir,
+      report: false,
+      sourcemap: false,
+    });
+
+    return entries.map((entry) => {
+      const baseDir =
+        entry.name === 'domjuggler/standalone' ? distDir : measureDir;
+      const absoluteFiles = collectClosure(entry.file, baseDir).filter((file) =>
+        file.endsWith('.js'),
+      );
+      const { raw, gzip } = measure(absoluteFiles);
+      const files = absoluteFiles.map((file) => ({
+        file: relative(baseDir, file),
+        raw: statSync(file).size,
+      }));
+
+      return { entry, files, raw, gzip };
+    });
+  } finally {
+    rmSync(measureDir, { force: true, recursive: true });
+  }
 }
 
 // --- Run -------------------------------------------------------------------
@@ -126,7 +163,7 @@ const isMain =
   import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
-  const rows = measureEntries();
+  const rows = await measureEntries();
 
   const nameWidth = Math.max(
     ...rows.map((row) => row.entry.name.length),
@@ -134,7 +171,7 @@ if (isMain) {
   );
   const header = `${pad('Entry', nameWidth)}  ${padStart('Gzip', 10)}  ${padStart('Raw', 10)}  ${padStart('Files', 5)}`;
   console.log(
-    '\ndomjuggler size report (gzipped JS, per-entry import closure)\n',
+    '\ndomjuggler production size report (minified, gzipped JS, per-entry import closure)\n',
   );
   console.log(header);
   console.log('-'.repeat(header.length + 8));
@@ -151,13 +188,18 @@ if (isMain) {
   console.log(
     'share chunks, so per-entry sizes are not additive. This reports size only',
   );
-  console.log('and never gates the build. Source maps (.map) are excluded.\n');
+  console.log('and never gates the build. No published source maps are used.');
+  console.log(
+    'Split entries use a temporary minified build; standalone uses dist/.\n',
+  );
 
   if (process.env.SIZE_VERBOSE) {
     for (const { entry, files } of rows) {
       console.log(`${entry.name}:`);
-      for (const file of files.sort()) {
-        console.log(`  ${relative(distDir, file)}  ${kb(statSync(file).size)}`);
+      for (const { file, raw } of [...files].sort((a, b) =>
+        a.file.localeCompare(b.file),
+      )) {
+        console.log(`  ${file}  ${kb(raw)}`);
       }
       console.log('');
     }

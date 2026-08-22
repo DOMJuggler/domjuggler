@@ -53,8 +53,8 @@ if (app) {
       },
     );
 
-    // each(): keyed by id. render runs once per key; per-item state lives in a
-    // row-local signal that survives reorders.
+    // each(): keyed by id. render runs once per key; its item accessor tracks
+    // same-key replacements, while row-local state survives reorders.
     each(
       list,
       todos,
@@ -75,18 +75,18 @@ if (app) {
         remove.textContent = '×';
         item.append(label, ' ', remove);
 
-        text(labelText, todo.label);
+        text(labelText, () => todo().label);
         classList(item, () => ({ done: done() }));
         on(checkbox, 'change', () => setDone(checkbox.checked));
         on(remove, 'click', () =>
           setTodos((current) =>
-            current.filter((entry) => entry.id !== todo.id),
+            current.filter((entry) => entry.id !== todo().id),
           ),
         );
 
         // Runs when this row is removed (or the whole list disposes).
         onCleanup(() => {
-          console.info(`[dynamic-list] disposed row ${todo.id}`);
+          console.info(`[dynamic-list] disposed row ${todo().id}`);
         });
 
         return item;

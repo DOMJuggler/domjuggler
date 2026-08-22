@@ -58,10 +58,12 @@ Three documentation gates run inside `npm run check`:
 
 ## Size Budgets, Benchmarks, And Coverage
 
-- **Size gates.** `npm run check:size` fails when a published entry's gzipped
-  size exceeds its budget (set in `scripts/check-size.mjs` with headroom over
-  the current size). Smallness is a core product claim, so it has a regression
-  budget; raise a budget only as a deliberate, reviewed decision.
+- **Size gates.** `npm run check:size` fails when an entry's
+  production-minified gzip closure exceeds its budget (set in
+  `scripts/check-size.mjs` with headroom over the current size). Split entries
+  use a temporary minified build; the minified standalone artifact is measured
+  from `dist/`. Smallness is a core product claim, so raise a budget only as a
+  deliberate, reviewed decision.
 - **Benchmarks stay advisory.** `npm run bench` reports and never gates —
   wall-clock numbers are too machine-dependent for CI. Deterministic
   complexity properties are locked by tests instead (see

@@ -94,13 +94,33 @@ export function createAnchors(
 }
 
 // Moves an already-rendered scope's nodes so they sit immediately before
-// `reference`, preserving their relative order. Used by keyed reconciliation.
+// `reference`, preserving their relative order. Native moveBefore() keeps the
+// state of connected elements (focus, animations, media, iframes) intact.
+// Safari/WebKit does not support it yet, so insertBefore() remains the ordering
+// fallback there.
 export function moveBefore(
   parent: Node,
   scope: RegionScope,
   reference: Node | null,
 ): void {
+  const statePreservingMove = (
+    parent as Node & {
+      moveBefore?: (node: Node, child: Node | null) => void;
+    }
+  ).moveBefore;
+
   for (const node of scope.nodes) {
+    if (typeof statePreservingMove === 'function') {
+      try {
+        statePreservingMove.call(parent, node, reference);
+        continue;
+      } catch {
+        // External DOM code may have detached or reparented a tracked node,
+        // which violates moveBefore()'s same-root constraint. Fall through to
+        // the tolerant insertion path so keyed ordering can recover.
+      }
+    }
+
     parent.insertBefore(node, reference);
   }
 }

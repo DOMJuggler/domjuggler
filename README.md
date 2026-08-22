@@ -20,8 +20,10 @@ smaller and more HTML-first.
 npm install domjuggler
 ```
 
-ESM-only and ships minified. Use it with a bundler, straight from a CDN, or by
-copying a single file into a static site — see
+ESM-only. The split entries are readable for bundler use; the self-contained
+standalone entry is minified for direct browser loading. Source maps are not
+published. Use it with a bundler, straight from a CDN, or by copying that single
+file into a static site — see
 [Browser without a bundler](https://github.com/domjuggler/domjuggler/blob/main/docs/browser-without-bundler.md).
 
 ```html
@@ -201,8 +203,9 @@ and tests on all three browser engines — install them first with
 
 ## Notes
 
-- The package is ESM-only by design and ships minified. Consumers use it with a
-  bundler, from a CDN, or by copying one self-contained file — see
+- The package is ESM-only by design. Split entries are readable but do not ship
+  source maps; the self-contained standalone file is minified. Consumers use it
+  with a bundler, from a CDN, or by copying that standalone file — see
   [Browser without a bundler](https://github.com/domjuggler/domjuggler/blob/main/docs/browser-without-bundler.md).
 - Generator-specific and framework-specific helpers are intentionally out of
   scope; the runtime stays host-agnostic.

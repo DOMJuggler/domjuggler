@@ -11,17 +11,17 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   format: ['esm'],
   platform: 'browser',
   target: ['es2022'],
-  // Ship minified ESM: the published files are loaded directly in the browser
-  // (domjuggler requires no bundler), so the consumer downloads exactly this.
-  // tsdown's native Oxc minifier mangles locals and drops dead code without
-  // touching the public exports. Source maps are not published: they would be
-  // the bulk of the package, and we do not ship `src/`, so declaration maps in
-  // particular would only point at files that are not in the tarball.
-  minify: true,
+  // Keep the split/bundler entries readable. Source maps are deliberately not
+  // published: sourcesContent roughly doubles the package, while the readable
+  // chunks already expose source-region markers for debugging. The standalone
+  // no-bundler build remains the minified browser drop-in, and size tooling
+  // temporarily rebuilds this split configuration with minification enabled.
+  minify: false,
   clean: true,
   sourcemap: false,
   dts: {
     tsconfig: 'tsconfig.build.json',
+    // Declaration maps would point at source files that are not published.
     sourcemap: false,
   },
 });

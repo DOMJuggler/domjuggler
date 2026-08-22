@@ -126,7 +126,7 @@ describe('islands onError (scheduled paths)', () => {
       },
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     await waitFor(() => errors.length > 0);
 
@@ -157,7 +157,7 @@ describe('islands onError (scheduled paths)', () => {
       resolve: async () => ({}) as never,
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     await waitFor(() => errors.length > 0);
 
@@ -185,14 +185,14 @@ describe('islands onError (scheduled paths)', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
     await waitFor(() => errors.length === 1);
 
     expect(firstError(errors).message).toBe(
       'Island "demo" init() must return a cleanup function, null, or undefined.',
     );
 
-    runtime.start(document);
+    runtime.scan(document);
     await waitFor(() => errors.length === 2);
 
     expect(initCalls).toBe(2);
@@ -217,7 +217,7 @@ describe('islands onError (scheduled paths)', () => {
       },
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     await waitFor(() => errors.length > 0);
 
@@ -252,7 +252,7 @@ describe('islands onError (scheduled paths)', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     await waitFor(() => errors.length > 0);
 
@@ -282,7 +282,7 @@ describe('islands onError (scheduled paths)', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     await waitFor(() => errors.length > 0);
 
@@ -318,7 +318,7 @@ describe('islands onError (scheduled paths)', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     await waitFor(() => errors.length > 0);
 
@@ -354,8 +354,8 @@ describe('islands onError (scheduled paths)', () => {
     });
 
     // getStrategy is read synchronously while scheduling, so the failure is
-    // reported during start() rather than on a later turn.
-    runtime.start(document);
+    // reported during scan() rather than on a later turn.
+    runtime.scan(document);
 
     expect(errors).toHaveLength(1);
     expect((errors[0] as Error).message).toBe('getStrategy failed');
@@ -526,15 +526,20 @@ describe('islands onError (scheduled paths)', () => {
 });
 
 describe('islands defaults and discovery', () => {
-  test('default props parsing accepts JSON and falls back for missing or invalid data', async () => {
+  test('default props accept JSON, default when missing, and reject malformed or empty data', async () => {
     setBody(
       `<div id="valid" data-island="valid" data-props='{"count":2,"label":"ready"}'></div>` +
         '<div id="invalid" data-island="invalid" data-props="not-json"></div>' +
+        '<div id="empty" data-island="empty" data-props=""></div>' +
         '<div id="missing" data-island="missing"></div>',
     );
 
     const received = new Map<string, unknown>();
+    const errors: Array<{ element: Element; error: unknown }> = [];
     const runtime = createIslandRuntime({
+      onError: (error, element) => {
+        errors.push({ element, error });
+      },
       resolve: async () => ({
         init(element, props) {
           received.set(element.id, props);
@@ -542,14 +547,22 @@ describe('islands defaults and discovery', () => {
       }),
     });
 
-    const elements = [...document.querySelectorAll('[data-island]')];
-    await Promise.all(elements.map((element) => runtime.hydrate(element)));
+    const dispose = runtime.scan(document);
+    await waitFor(() => received.size === 2 && errors.length === 2);
 
     expect(received.get('valid')).toEqual({ count: 2, label: 'ready' });
-    expect(received.get('invalid')).toEqual({});
     expect(received.get('missing')).toEqual({});
+    expect(received.has('invalid')).toBe(false);
+    expect(received.has('empty')).toBe(false);
+    expect(errors.map(({ element }) => element.id).sort()).toEqual([
+      'empty',
+      'invalid',
+    ]);
+    expect(errors.every(({ error }) => error instanceof SyntaxError)).toBe(
+      true,
+    );
 
-    runtime.destroy();
+    dispose();
   });
 
   test('accepts default function and default object island modules', async () => {
@@ -670,7 +683,7 @@ describe('islands activation strategies', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     // The island sits well below the viewport, so it must not hydrate yet.
     await settle();
@@ -700,7 +713,7 @@ describe('islands activation strategies', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     await waitFor(() => initCalls === 1);
     expect(initCalls).toBe(1);
@@ -724,7 +737,7 @@ describe('islands activation strategies', () => {
       }),
     });
 
-    const cleanup = runtime.start(document);
+    const cleanup = runtime.scan(document);
 
     await settle();
     expect(initCalls).toBe(0);
@@ -756,7 +769,7 @@ describe('islands activation strategies', () => {
         }),
       });
 
-      runtime.start(document);
+      runtime.scan(document);
 
       // A change listener is registered while the query does not yet match.
       expect(media.state.added).toBe(1);
@@ -794,7 +807,7 @@ describe('islands activation strategies', () => {
         }),
       });
 
-      const cleanup = runtime.start(document);
+      const cleanup = runtime.scan(document);
 
       expect(media.state.added).toBe(1);
 
@@ -828,7 +841,7 @@ describe('islands activation strategies', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     await waitFor(() => initCalls === 1, 2000);
     expect(initCalls).toBe(1);
@@ -850,7 +863,7 @@ describe('islands activation strategies', () => {
       }),
     });
 
-    const cleanup = runtime.start(document);
+    const cleanup = runtime.scan(document);
     cleanup();
 
     await settle();
@@ -876,7 +889,7 @@ describe('islands activation strategies', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     expect(mediaReads).toBe(0);
 
@@ -885,7 +898,7 @@ describe('islands activation strategies', () => {
 });
 
 describe('islands onError (additional cases)', () => {
-  test('routes a rejected async init to onError', async () => {
+  test('routes a Promise-returning init to onError as an invalid cleanup', async () => {
     setBody('<div data-island="demo"></div>');
 
     const errors: unknown[] = [];
@@ -895,16 +908,18 @@ describe('islands onError (additional cases)', () => {
         errors.push(error);
       },
       resolve: async () => ({
-        init: async () => {
-          throw new Error('init rejected');
-        },
+        // Runtime validation protects JavaScript consumers too; TypeScript
+        // rejects this shape at compile time.
+        init: (() => Promise.reject(new Error('invalid async init'))) as never,
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     await waitFor(() => errors.length > 0);
-    expect(firstError(errors).message).toBe('init rejected');
+    expect(firstError(errors).message).toBe(
+      'Island "demo" init() must return a cleanup function, null, or undefined.',
+    );
 
     runtime.destroy();
   });
@@ -929,7 +944,7 @@ describe('islands onError (additional cases)', () => {
     });
 
     // getMediaQuery is read synchronously while scheduling a media island.
-    runtime.start(document);
+    runtime.scan(document);
 
     expect(errors).toHaveLength(1);
     expect(firstError(errors).message).toBe('getMediaQuery failed');
@@ -953,7 +968,7 @@ describe('islands onError (additional cases)', () => {
         },
       });
 
-      runtime.start(document);
+      runtime.scan(document);
 
       await waitFor(() => calls.length > 0);
       expect(firstError(calls).message).toBe('resolve failed');
@@ -1023,7 +1038,7 @@ describe('islands retry and disposal robustness', () => {
       },
     });
 
-    const dispose = runtime.start(document);
+    const dispose = runtime.scan(document);
     await waitFor(() => resolveCalls === 1);
 
     dispose();
@@ -1056,7 +1071,7 @@ describe('islands retry and disposal robustness', () => {
       }),
     });
 
-    const firstDispose = runtime.start(document);
+    const firstDispose = runtime.scan(document);
     await waitFor(() => initCalls === 1);
 
     const secondDispose = runtime.scan(document);
@@ -1089,13 +1104,13 @@ describe('islands retry and disposal robustness', () => {
       }),
     });
 
-    const disposeFirst = runtime.start(document);
+    const disposeFirst = runtime.scan(document);
     await waitFor(() => initCalls === 1);
 
     disposeFirst();
     expect(cleaned).toEqual([1]);
 
-    const disposeSecond = runtime.start(document);
+    const disposeSecond = runtime.scan(document);
     await waitFor(() => initCalls === 2);
 
     // This handle belongs to generation one and must not touch generation two.
@@ -1106,7 +1121,7 @@ describe('islands retry and disposal robustness', () => {
     expect(cleaned).toEqual([1, 2]);
   });
 
-  test('replacement waits for stale async init cleanup before starting', async () => {
+  test('replacement does not wait for a stale module resolution', async () => {
     setBody('<div data-island="demo"></div>');
 
     const element = document.querySelector('[data-island="demo"]');
@@ -1115,55 +1130,53 @@ describe('islands retry and disposal robustness', () => {
       throw new Error('Expected the island element to exist.');
     }
 
-    const events: string[] = [];
+    const cleaned: number[] = [];
     let initCalls = 0;
+    let resolveCalls = 0;
     let releaseFirst = (): void => {};
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
 
     const runtime = createIslandRuntime({
-      resolve: async () => ({
-        init(host) {
-          initCalls += 1;
-          const generation = initCalls;
-          events.push(`init:${generation}`);
+      resolve: async () => {
+        resolveCalls += 1;
+        const generation = resolveCalls;
 
-          if (generation === 1) {
-            return firstGate.then(() => {
-              return () => {
-                events.push('cleanup:1');
-                host.textContent = 'stale cleanup';
-              };
-            });
-          }
+        if (generation === 1) {
+          await firstGate;
+        }
 
-          host.textContent = 'new generation';
+        return {
+          init(host: Element) {
+            initCalls += 1;
+            host.textContent = `generation ${generation}`;
 
-          return () => {
-            events.push('cleanup:2');
-          };
-        },
-      }),
+            return () => {
+              cleaned.push(generation);
+            };
+          },
+        };
+      },
     });
 
-    const disposeFirst = runtime.start(document);
-    await waitFor(() => initCalls === 1);
+    const disposeFirst = runtime.scan(document);
+    await waitFor(() => resolveCalls === 1);
 
     disposeFirst();
-    const disposeSecond = runtime.start(document);
+    const disposeSecond = runtime.scan(document);
 
-    await settle();
+    await waitFor(() => element.textContent === 'generation 2');
+    expect(resolveCalls).toBe(2);
     expect(initCalls).toBe(1);
 
     releaseFirst();
-    await waitFor(() => element.textContent === 'new generation');
-
-    expect(events.slice(0, 3)).toEqual(['init:1', 'cleanup:1', 'init:2']);
-
     await settle();
+    expect(initCalls).toBe(1);
+    expect(element.textContent).toBe('generation 2');
+
     disposeSecond();
-    expect(events).toEqual(['init:1', 'cleanup:1', 'init:2', 'cleanup:2']);
+    expect(cleaned).toEqual([2]);
   });
 
   test('a synchronously-activated island can be retried by a later scan', async () => {
@@ -1201,7 +1214,7 @@ describe('islands retry and disposal robustness', () => {
         },
       });
 
-      runtime.start(document);
+      runtime.scan(document);
 
       await waitFor(() => errors.length === 1);
       expect(attempts).toBe(1);
@@ -1209,7 +1222,7 @@ describe('islands retry and disposal robustness', () => {
       // Rescanning the same element must retry now that it is no longer
       // tracked as scheduled or pending.
       fail = false;
-      runtime.start(document);
+      runtime.scan(document);
 
       await waitFor(() => initCalls === 1);
       expect(attempts).toBe(2);
@@ -1220,24 +1233,19 @@ describe('islands retry and disposal robustness', () => {
     }
   });
 
-  test('scheduled: a throwing stale cleanup is routed to onError', async () => {
+  test('scheduled: reentrant disposal cleanup errors route to onError', async () => {
     setBody('<div data-island="demo"></div>');
 
     const errors: unknown[] = [];
-    let initStarted = false;
-    let releaseInit = (): void => {};
-    const initGate = new Promise<void>((resolve) => {
-      releaseInit = resolve;
-    });
+    let runtime!: ReturnType<typeof createIslandRuntime>;
 
-    const runtime = createIslandRuntime({
+    runtime = createIslandRuntime({
       onError: (error) => {
         errors.push(error);
       },
       resolve: async () => ({
-        init: async () => {
-          initStarted = true;
-          await initGate;
+        init: () => {
+          runtime.destroy();
           return () => {
             throw new Error('stale cleanup failed');
           };
@@ -1245,19 +1253,13 @@ describe('islands retry and disposal robustness', () => {
       }),
     });
 
-    runtime.start(document);
-
-    await waitFor(() => initStarted);
-
-    // Dispose while init is still in flight so the resolved result is stale.
-    runtime.destroy();
-    releaseInit();
+    runtime.scan(document);
 
     await waitFor(() => errors.length > 0);
     expect(firstError(errors).message).toBe('stale cleanup failed');
   });
 
-  test('direct hydrate: a throwing stale cleanup rejects to the caller without onError', async () => {
+  test('direct hydrate: reentrant disposal cleanup errors reject without onError', async () => {
     setBody('<div data-island="demo"></div>');
 
     const element = document.querySelector('[data-island="demo"]');
@@ -1267,20 +1269,15 @@ describe('islands retry and disposal robustness', () => {
     }
 
     const errors: unknown[] = [];
-    let initStarted = false;
-    let releaseInit = (): void => {};
-    const initGate = new Promise<void>((resolve) => {
-      releaseInit = resolve;
-    });
+    let runtime!: ReturnType<typeof createIslandRuntime>;
 
-    const runtime = createIslandRuntime({
+    runtime = createIslandRuntime({
       onError: (error) => {
         errors.push(error);
       },
       resolve: async () => ({
-        init: async () => {
-          initStarted = true;
-          await initGate;
+        init: () => {
+          runtime.destroy();
           return () => {
             throw new Error('stale cleanup failed');
           };
@@ -1289,11 +1286,6 @@ describe('islands retry and disposal robustness', () => {
     });
 
     const hydratePromise = runtime.hydrate(element);
-
-    await waitFor(() => initStarted);
-
-    runtime.destroy();
-    releaseInit();
 
     await expect(hydratePromise).rejects.toThrow('stale cleanup failed');
 
@@ -1328,7 +1320,7 @@ describe('islands retry and disposal robustness', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
     await waitFor(() => initCalls === 1);
 
     const stopEffect = effect(() => {
@@ -1376,7 +1368,7 @@ describe('islands retry and disposal robustness', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
 
     await waitFor(() => inits === 3);
 
@@ -1447,7 +1439,7 @@ describe('islands strategy validation and fallbacks', () => {
       }),
     });
 
-    const dispose = runtime.start(document);
+    const dispose = runtime.scan(document);
     await waitFor(() => initCalls === 1);
     dispose();
   });
@@ -1471,7 +1463,7 @@ describe('islands strategy validation and fallbacks', () => {
       }),
     });
 
-    runtime.start(document);
+    runtime.scan(document);
     await settle();
 
     expect(initCalls).toBe(0);
@@ -1509,7 +1501,7 @@ describe('islands strategy validation and fallbacks', () => {
       },
     });
 
-    runtime.start(document);
+    runtime.scan(document);
     await settle();
 
     expect(errors).toHaveLength(1);
@@ -1547,7 +1539,7 @@ describe('islands strategy validation and fallbacks', () => {
         }),
       });
 
-      const dispose = runtime.start(document);
+      const dispose = runtime.scan(document);
 
       expect(requestOptions).toEqual({ timeout: 2500 });
       expect(canceledId).toBeNull();
@@ -1603,7 +1595,7 @@ describe('islands strategy validation and fallbacks', () => {
         visibleRootMargin: '250px 0px',
       });
 
-      const firstDispose = runtime.start(document);
+      const firstDispose = runtime.scan(document);
       const secondDispose = runtime.scan(document);
 
       expect(observerOptions).toEqual({ rootMargin: '250px 0px' });
@@ -1637,7 +1629,7 @@ describe('islands strategy validation and fallbacks', () => {
         }),
       });
 
-      const dispose = runtime.start(document);
+      const dispose = runtime.scan(document);
       await waitFor(() => initCalls === 1);
       dispose();
     } finally {
@@ -1664,7 +1656,7 @@ describe('islands strategy validation and fallbacks', () => {
         }),
       });
 
-      const dispose = runtime.start(document);
+      const dispose = runtime.scan(document);
       await waitFor(() => initCalls === 1);
       dispose();
     } finally {
@@ -1672,20 +1664,36 @@ describe('islands strategy validation and fallbacks', () => {
     }
   });
 
-  test('media without a query falls back to a scheduled load', async () => {
+  test('media without a query reports through onError and stays inactive', async () => {
     setBody('<div data-island="demo" data-client="media"></div>');
 
+    const errors: unknown[] = [];
     let initCalls = 0;
+    let resolveCalls = 0;
     const runtime = createIslandRuntime({
-      resolve: async () => ({
-        init() {
-          initCalls += 1;
-        },
-      }),
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => {
+        resolveCalls += 1;
+        return {
+          init() {
+            initCalls += 1;
+          },
+        };
+      },
     });
 
-    const dispose = runtime.start(document);
-    await waitFor(() => initCalls === 1);
+    const dispose = runtime.scan(document);
+    await settle();
+
+    expect(initCalls).toBe(0);
+    expect(resolveCalls).toBe(0);
+    expect(errors).toHaveLength(1);
+    expect(firstError(errors).message).toBe(
+      'The "media" island activation strategy requires a non-empty media query.',
+    );
+
     dispose();
   });
 });

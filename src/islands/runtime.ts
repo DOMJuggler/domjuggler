@@ -52,9 +52,9 @@ function normalizeIslandInit<Props>(
 }
 
 // Module-scope factory: the active map retains this wrapper for the island's
-// lifetime, so keep its closure limited to the user cleanup. Every later path
-// (normal disposal or stale async completion) then receives the same neutral
-// tracking and owner context.
+// lifetime, so keep its closure limited to the user cleanup. Normal disposal
+// and reentrant stale completion then receive the same neutral tracking and
+// owner context.
 function neutralCleanupFor(cleanup: Cleanup): Cleanup {
   return () => runInNeutralContext(cleanup);
 }
@@ -73,7 +73,7 @@ function requireActivationStrategy(value: unknown): IslandActivationStrategy {
 /**
  * Creates an island runtime that discovers, schedules, and hydrates island
  * components in the DOM. The runtime manages the full lifecycle:
- * 1. `scan()` / `start()` — find island elements via a CSS selector
+ * 1. `scan()` — find island elements via a CSS selector
  * 2. schedule — defer hydration according to each island's activation
  *    strategy
  * 3. hydrate — ask the configured `resolve` function for the island module,
@@ -83,14 +83,13 @@ function requireActivationStrategy(value: unknown): IslandActivationStrategy {
  *
  * @remarks
  * Cleanup handles are generation-scoped. If an island is disposed and
- * re-scheduled while `init()` is pending, the replacement waits until that
- * stale attempt settles and its returned cleanup runs. Arbitrary user promises
- * cannot be cancelled, so a stale `init()` that never settles also delays its
- * replacement. Returned `init()` cleanups run without dependency tracking or
- * an active owner, including when disposal is triggered from reactive code.
+ * re-scheduled while its module is resolving, token guards prevent the stale
+ * module from initialising. Returned `init()` cleanups run without dependency
+ * tracking or an active owner, including when disposal is triggered from
+ * reactive code.
  *
  * @param options - Runtime configuration; only `resolve` is required.
- * @returns The runtime handle: `start`, `scan`, `hydrate`, and `destroy`.
+ * @returns The runtime handle: `scan`, `hydrate`, and `destroy`.
  *
  * @example
  * ```ts
@@ -105,7 +104,7 @@ function requireActivationStrategy(value: unknown): IslandActivationStrategy {
  *   },
  * });
  *
- * runtime.start();
+ * runtime.scan();
  * ```
  */
 export function createIslandRuntime<Props = unknown>(
@@ -132,7 +131,7 @@ export function createIslandRuntime<Props = unknown>(
     });
 
   // Parse island props from JSON in the data-props attribute.
-  const getProps =
+  const getProps: (element: Element) => Props =
     options.getProps ??
     ((element: Element) => {
       return parseJsonAttribute(element, 'data-props', {} as Props);
@@ -161,7 +160,7 @@ export function createIslandRuntime<Props = unknown>(
       return element.getAttribute('data-media');
     });
 
-  // Reports a background hydration failure. Only scheduled start()/scan()
+  // Reports a background hydration failure. Only scheduled scan()
   // paths route here — direct hydrate() rejects to its caller instead.
   // Defaults to console.error when no handler is supplied.
   const onError =
@@ -186,9 +185,9 @@ export function createIslandRuntime<Props = unknown>(
   }
 
   // Invalidates one island generation, cancels its schedule, and runs its active
-  // cleanup. An in-flight task stays tracked until it settles so a replacement
-  // can serialize behind its stale cleanup. Other bookkeeping is cleared before
-  // teardown so a throwing cleanup cannot leave the generation half-tracked.
+  // cleanup. In-flight module resolution stays tracked until it settles. Other
+  // bookkeeping is cleared before teardown so a throwing cleanup cannot leave
+  // the generation half-tracked.
   function disposeElement(element: Element, token?: number): void {
     if (token !== undefined && tokens.get(element) !== token) {
       return;
@@ -228,8 +227,7 @@ export function createIslandRuntime<Props = unknown>(
 
   // Hydrates a single island element: resolves its module, extracts the init
   // function, calls it with the element and parsed props, and stores the
-  // cleanup. Token guards discard stale loads, while the per-element task chain
-  // ensures stale init cleanup finishes before a replacement init starts.
+  // cleanup. Token guards discard stale module resolutions.
   async function hydrate(element: Element, token?: number): Promise<void> {
     if (token !== undefined && tokens.get(element) !== token) {
       return;
@@ -254,7 +252,6 @@ export function createIslandRuntime<Props = unknown>(
     scheduled.delete(element);
     cancelScheduled?.();
 
-    const previousTask = existing?.promise;
     let task!: Promise<void>;
 
     const run = async (): Promise<void> => {
@@ -282,7 +279,14 @@ export function createIslandRuntime<Props = unknown>(
         );
       }
 
-      const maybeCleanup = await init(element, getProps(element));
+      const maybeCleanup: unknown = init(element, getProps(element));
+
+      // TypeScript rejects Promise-returning init functions. If plain
+      // JavaScript still supplies one, observe a later rejection before
+      // reporting the synchronous contract violation below.
+      if (maybeCleanup instanceof Promise) {
+        void maybeCleanup.catch(noop);
+      }
 
       if (maybeCleanup != null && typeof maybeCleanup !== 'function') {
         throw new TypeError(
@@ -291,13 +295,14 @@ export function createIslandRuntime<Props = unknown>(
       }
 
       const cleanup =
-        maybeCleanup == null ? noop : neutralCleanupFor(maybeCleanup);
+        maybeCleanup == null
+          ? noop
+          : neutralCleanupFor(maybeCleanup as Cleanup);
 
       if (tokens.get(element) !== currentToken) {
-        // The island was disposed or re-scheduled mid-load. Dispose the now
-        // stale result. A throw propagates with the rest of the task: on
-        // scheduled paths the load wrapper's catch routes it to onError; for a
-        // direct hydrate() it rejects to the caller, who owns that call.
+        // init() disposed or re-scheduled its own generation. Dispose the stale
+        // result. A throw propagates with the rest of the task: scheduled paths
+        // route it to onError; direct hydrate() rejects to its caller.
         cleanup();
 
         return;
@@ -307,11 +312,7 @@ export function createIslandRuntime<Props = unknown>(
       active.set(element, cleanup);
     };
 
-    // A disposed init cannot be forcibly cancelled. Queue its replacement
-    // behind the older task so the stale cleanup always finishes before the
-    // newer init begins and therefore cannot tear down the newer instance.
-    const predecessor = previousTask?.catch(noop) ?? Promise.resolve();
-    task = predecessor.then(run).finally(() => {
+    task = run().finally(() => {
       if (pending.get(element)?.promise === task) {
         pending.delete(element);
       }
@@ -422,12 +423,6 @@ export function createIslandRuntime<Props = unknown>(
     return disposeScan;
   }
 
-  // Convenience entry point — an alias for scan(). Finds and activates all
-  // islands under the given root (defaults to document).
-  function start(root: ParentNode = document): Cleanup {
-    return scan(root);
-  }
-
   // Tears down every current island generation and invalidates pending work.
   // Every island is disposed best-effort so a throwing cleanup cannot prevent
   // the others from being torn down; the first error is rethrown afterwards.
@@ -443,6 +438,5 @@ export function createIslandRuntime<Props = unknown>(
     destroy,
     hydrate,
     scan,
-    start,
   };
 }

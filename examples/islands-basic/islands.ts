@@ -50,10 +50,10 @@ const runtime = createIslandRuntime({
   },
 });
 
-// start() scans the document and activates each island when its strategy
+// scan() discovers the document's islands and activates each when its strategy
 // fires. The returned cleanup disposes exactly the generations this scan
 // observed or created.
-let disposeScan: (() => void) | null = runtime.start(document);
+let disposeScan: (() => void) | null = runtime.scan(document);
 report('Scanned the page; every non-manual island is scheduled.');
 
 const disposeButton = document.querySelector('[data-dispose]');

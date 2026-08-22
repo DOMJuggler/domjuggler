@@ -38,7 +38,7 @@ test('load strategy cleanup cancels pending hydration', async () => {
     }),
   });
 
-  const cleanup = runtime.start(document);
+  const cleanup = runtime.scan(document);
   cleanup();
 
   await nextTask();
@@ -46,7 +46,7 @@ test('load strategy cleanup cancels pending hydration', async () => {
   expect(initCalls).toBe(0);
 });
 
-test('start cleanup disposes hydrated islands', async () => {
+test('scan cleanup disposes hydrated islands', async () => {
   setBody('<div data-island="demo"></div>');
 
   let cleanupCalls = 0;
@@ -64,7 +64,7 @@ test('start cleanup disposes hydrated islands', async () => {
     }),
   });
 
-  const cleanup = runtime.start(document);
+  const cleanup = runtime.scan(document);
 
   await nextTask();
 
@@ -90,7 +90,7 @@ test('runtime destroy disposes hydrated islands and is idempotent', async () => 
     }),
   });
 
-  runtime.start(document);
+  runtime.scan(document);
 
   await nextTask();
 
@@ -121,7 +121,7 @@ test('multiple islands hydrate and clean up independently', async () => {
     }),
   });
 
-  const cleanup = runtime.start(document);
+  const cleanup = runtime.scan(document);
 
   await nextTask();
 

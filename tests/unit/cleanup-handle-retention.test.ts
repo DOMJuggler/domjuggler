@@ -344,10 +344,9 @@ function firstItemRef(list: readonly ListItem[]): WeakRef<object> {
 }
 
 // The region stays LIVE: the runtime's own row bookkeeping and render thunk
-// must not keep the item a row was first rendered from once a replacement
-// takes that key. `rendererFor()` deliberately ignores the item — a renderer
-// that closes over it (a listener, say) legitimately keeps that first item for
-// the row's lifetime, since a row renders once per key.
+// must not keep an old item after a replacement takes that key.
+// `rendererFor()` deliberately ignores the item accessor, isolating the
+// runtime's row signal/setter bookkeeping from renderer-created references.
 function probeEachSupersededItem(): {
   handle: [Cleanup, Cleanup];
   ref: WeakRef<object>;
@@ -486,7 +485,7 @@ describe('retained cleanup handles', () => {
               dom.parent,
               [item],
               (value) => value.id,
-              (value) => dom.node(value),
+              (value) => dom.node(value()),
             );
             return dispose;
           });

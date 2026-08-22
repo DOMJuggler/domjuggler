@@ -71,7 +71,8 @@ Together they:
 - build multiple ESM entry points
 - target browsers, not Node
 - output to `dist/`
-- emit minified output and declaration files (no source maps)
+- emit readable split JavaScript plus declaration files, without source maps
+- keep the standalone browser file minified and import-free
 - keep the standalone artifact on the same public surface as the root
   `domjuggler` entry rather than introducing a separate API layer
 
@@ -89,6 +90,7 @@ Validation is spread across a few places:
 - [scripts/check-examples.mjs](../scripts/check-examples.mjs) browser-smokes built examples under the Trusted Types CSP, including a path-prefix deployment pass
 - [tests/unit/cleanup-handle-retention.test.ts](../tests/unit/cleanup-handle-retention.test.ts) validates that a cleanup which has already run stops retaining what it tore down
 - [scripts/check-size.mjs](../scripts/check-size.mjs) gates per-entry gzip budgets
+  using a temporary minified split build; standalone is measured from `dist/`
 - [scripts/check-retention.mjs](../scripts/check-retention.mjs) re-checks that same reachability property against the built split and standalone bundles, where a minifier could otherwise undo it
 - [scripts/check-doc-links.mjs](../scripts/check-doc-links.mjs) validates Markdown links and anchors
 - [scripts/check-doc-snippets.mjs](../scripts/check-doc-snippets.mjs) type-checks opted-in doc snippets
@@ -350,7 +352,11 @@ pair of comment anchors, and return a region cleanup:
 - `each(parent, list, key, render, options?)` renders one owner scope per item
   and reconciles with start/end synchronisation plus a keyed map for the middle
   (no longest-increasing-subsequence pass): persistent keys keep their DOM
-  (moved as needed), new keys mount in list order, and removed keys dispose.
+  (moved as needed), new keys mount in list order, and removed keys dispose. A
+  row render receives live item/index accessors backed by small row signals, so
+  same-key replacements and reorders update without re-running render.
+- Row placement uses native `ParentNode.moveBefore()` when available to preserve
+  connected-element state; WebKit takes the `insertBefore()` ordering fallback.
 - Branch and row scopes are parented to the owner captured when the operator
   runs — not to the controlling effect — so they survive effect reruns and are
   torn down when the surrounding scope disposes. `region.ts` builds them with
@@ -408,10 +414,9 @@ Internally it keeps several maps and sets:
 
 - `hydrated`: elements that completed initialization
 - `active`: cleanup functions for hydrated islands
-- `pending`: the latest per-element hydration task, chained behind any older
-  in-flight generation
+- `pending`: the latest per-element hydration task
 - `scheduled`: cancellation functions for deferred activations
-- `tokens`: monotonic guards to ignore stale async work
+- `tokens`: monotonic guards to ignore stale module resolutions
 
 Key internal functions:
 
@@ -420,13 +425,11 @@ Key internal functions:
   their runtime callback after the first call
 - `disposeElement()`: generation-checks cleanup handles, cancels scheduling, runs
   active cleanup, and invalidates pending work
-- `hydrate()`: loads a module, runs `init()`, accepts cleanup or a nullish
-  no-cleanup result, rejects other return values, and serializes a replacement
-  behind stale async init cleanup
+- `hydrate()`: loads a module, runs synchronous `init()`, accepts cleanup or a
+  nullish no-cleanup result, and rejects Promises and other return values
 - `schedule()`: chooses the right activation strategy
 - `scan()`: finds island elements, schedules each one, and returns an idempotent
   cleanup that clears its generation-cleanup array before disposal
-- `start()`: alias for `scan()`
 - `destroy()`: disposes all tracked island generations; retained scan handles
   keep only weak references to those elements
 
@@ -445,9 +448,10 @@ Key internal functions:
 
 - reads a JSON attribute
 - returns a fallback if missing
-- returns a fallback if parsing fails
+- throws if present JSON is malformed
 
-That makes the runtime forgiving around malformed or missing `data-props`.
+That gives missing props a useful default while routing malformed configuration
+through scheduled `onError` (or a direct `hydrate()` rejection).
 
 #### Activation strategies
 
@@ -517,16 +521,15 @@ This path is test-covered.
 ### Island runtime call flow
 
 1. Consumer calls `createIslandRuntime()` from [src/islands/runtime.ts](../src/islands/runtime.ts).
-2. `start()` calls `scan()`.
-3. `scan()` uses [src/islands/scan.ts](../src/islands/scan.ts) to collect matching elements.
-4. Each element goes through `schedule()`.
-5. `schedule()` delegates to [src/islands/strategies.ts](../src/islands/strategies.ts).
-6. When the chosen strategy fires, `hydrate()` resolves the module.
-7. `normalizeIslandInit()` accepts a few export shapes.
-8. The island `init()` runs with the element and parsed props from [src/islands/props.ts](../src/islands/props.ts).
-9. The returned cleanup is stored in `active` when its generation is current;
-   stale results are cleaned before a queued replacement starts.
-10. `destroy()` or per-element disposal invalidates that generation and runs its
+2. `scan()` uses [src/islands/scan.ts](../src/islands/scan.ts) to collect matching elements.
+3. Each element goes through `schedule()`.
+4. `schedule()` delegates to [src/islands/strategies.ts](../src/islands/strategies.ts).
+5. When the chosen strategy fires, `hydrate()` resolves the module.
+6. `normalizeIslandInit()` accepts a few export shapes.
+7. The synchronous island `init()` runs with the element and parsed props from [src/islands/props.ts](../src/islands/props.ts).
+8. The returned cleanup is stored in `active` when its generation is current;
+   a stale resolved module never calls `init()`.
+9. `destroy()` or per-element disposal invalidates that generation and runs its
     available cleanup; old cleanup handles cannot affect replacements.
 
 ## 7. Sharp Edges to Keep in Mind
@@ -536,9 +539,8 @@ the runtime:
 
 - islands background error handling reports through `onError` (defaulting to `console.error`); direct `hydrate()` calls reject to the caller instead
 - `each()` keys must be unique; duplicates throw before reconciliation. A row's
-  `render` runs once per key, so drive per-row content with signals rather than
-  expecting render to re-run on data
-  changes for the same key
+  `render` runs once per key, while its item and index accessors update for
+  same-key data replacements and reorders
 - update timing is synchronous: outside `batch()` every signal write flushes
   its dependent effects before the next statement runs, while writes made
   inside a running effect (or any tracked computation) are queued and

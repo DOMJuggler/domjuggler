@@ -438,7 +438,7 @@ Anchored keyed list region.
 
 ```js verify
 import { signal } from "domjuggler/core";
-import { each } from "domjuggler/dom";
+import { each, text } from "domjuggler/dom";
 
 const list = document.createElement("ul");
 const [users] = signal([{ id: 1, name: "Ada" }]);
@@ -450,7 +450,7 @@ const cleanup = each(
   (user) => user.id,
   (user) => {
     const item = document.createElement("li");
-    item.textContent = user.name;
+    text(item, () => user().name);
     return item;
   },
 );
@@ -459,12 +459,15 @@ const cleanup = each(
 Behavior:
 
 - inserts paired comment anchors into `parent`
-- renders one scope per item; `render(item, index, key)` returns a node,
-  fragment, readonly node array, or nothing
+- renders one scope per item; `render(item, index, key)` receives live item and
+  index accessors plus the stable key, and returns a node, fragment, readonly
+  node array, or nothing
 - `key` must be unique within the list; a duplicate key throws before
   reconciliation changes the committed rows
 - reconciles by `key`: persistent keys keep their DOM (moved as needed), new
-  keys mount in list order, removed keys dispose their owner scope
+  keys mount in list order, removed keys dispose their owner scope; same-key
+  replacements update `item()` and reorders update `index()` without re-running
+  render
 - `options.before` inserts the list before an existing child of `parent`
 - row-render failures roll back new rows; initial failure also removes the
   anchors, while update failure preserves the previously committed rows
@@ -515,7 +518,6 @@ an allowlist — see
 
 Runtime methods:
 
-- `start(root?)`
 - `scan(root?)`
 - `hydrate(element)`
 - `destroy()`
@@ -524,25 +526,28 @@ Behavior:
 
 - default selector is `[data-island]`
 - default island name comes from `data-island`
-- default props come from parsed `data-props`
+- default props come from parsed `data-props` and are typed as `unknown`; a
+  concrete `Props` type requires `getProps`
 - default strategy comes from `data-client`, falling back to `load`
 - supported strategies are `load`, `idle`, `visible`, and `media`
-- `start()` and `scan()` return idempotent cleanup for discovered islands;
+- `scan()` returns idempotent cleanup for discovered islands;
   a retained handle does not keep elements alive after it or `destroy()`
   disposes their generation
 - `destroy()` disposes everything tracked by that runtime
 - failed direct `hydrate()` calls can be retried
 - `init()` must return a cleanup function, `null`, or `undefined`; nullish
-  values mean no cleanup, while other values fail hydration
+  values mean no cleanup, while Promises and other values fail hydration
 - returned `init()` cleanup runs without dependency tracking or an active owner,
   including when a scan handle or `destroy()` is called from reactive code
-- scan/start cleanup handles cannot dispose a newer island generation
-- replacement init waits for a disposed async init and its stale cleanup to
-  settle; a never-settling init therefore delays the replacement
+- scan cleanup handles cannot dispose a newer island generation
+- stale async module resolutions cannot initialize a disposed generation and
+  do not block a replacement resolution
 - a missing `data-client` defaults to `load`; an empty or unrecognized value is
   reported through `onError` and leaves the island inactive (fail closed)
 - an invalid value returned by a custom `getStrategy` follows the same
   fail-closed path
+- malformed default `data-props` (including an empty attribute) and `media`
+  without a non-empty query follow the same scheduled `onError` path
 - a missing or empty island name is a hydration failure; scheduled paths report
   it through `onError`, while direct `hydrate(element)` calls reject
 - a resolved module without a supported `init` export fails in the same way
@@ -560,12 +565,12 @@ Behavior:
 - `visibleRootMargin` — `IntersectionObserver` root margin for `visible`
   islands, useful for starting shortly before they enter the viewport
 - `onError(error, element, name)` — reports scheduled background hydration
-  failures, including missing names, unsupported module shapes, and invalid
-  `init()` cleanup returns;
-  defaults to `console.error`. Direct `hydrate()` failures reject to the
-  caller instead. The handler must not throw — depending on the failure it may
-  run synchronously during scheduling or from a promise continuation, and an
-  exception from it is not caught.
+  failures, including missing names, malformed props/strategy configuration,
+  unsupported module shapes, and invalid `init()` cleanup returns. It defaults
+  to `console.error`. Direct `hydrate()` failures reject to the caller instead.
+  The handler must not throw — depending on the failure it may run synchronously
+  during scheduling or from a promise continuation, and an exception from it is
+  not caught.
 
 ### Island Module Shapes
 

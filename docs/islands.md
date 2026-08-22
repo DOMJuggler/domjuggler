@@ -48,8 +48,8 @@ Default attributes:
 - `data-props`: JSON props
 - `data-media`: media query for `media` strategy
 
-Only `data-island` is required. If `data-client` is missing, the runtime uses
-`load`.
+`data-island` is always required. If `data-client` is missing, the runtime uses
+`load`; a `media` island additionally requires a non-empty `data-media` query.
 
 ## Runtime Bootstrap
 
@@ -68,7 +68,7 @@ const runtime = createIslandRuntime({
   },
 });
 
-const cleanup = runtime.start(document);
+const cleanup = runtime.scan(document);
 ```
 
 `resolve(name, element)` loads the island module. It can use any module loading
@@ -114,14 +114,16 @@ export function init(element, props) {
 }
 ```
 
-`init()` must return a cleanup function, `null`, or `undefined`. Both nullish
-values mean that no cleanup is needed. Any other return value is a hydration
-failure, reported through `onError` for scheduled hydration or rejected to a
-direct `hydrate()` caller. A valid cleanup is owned by the island runtime;
-returning the cleanup from `mount()` or `enhance()` is the usual pattern. The
-runtime invokes it without dependency tracking or an active owner, so calling a
-scan handle or `destroy()` from inside reactive code cannot make teardown reads
-into dependencies or attach a nested `onCleanup()` to the ambient effect.
+`init()` is synchronous and must return a cleanup function, `null`, or
+`undefined`. Both nullish values mean that no cleanup is needed. A Promise or
+any other return value is a hydration failure, reported through `onError` for
+scheduled hydration or rejected to a direct `hydrate()` caller. Start async
+work inside `init()` and cancel it from the returned cleanup. A valid cleanup is
+owned by the island runtime; returning the cleanup from `mount()` or
+`enhance()` is the usual pattern. The runtime invokes it without dependency
+tracking or an active owner, so calling a scan handle or `destroy()` from inside
+reactive code cannot make teardown reads into dependencies or attach a nested
+`onCleanup()` to the ambient effect.
 
 Whether an island uses `mount()` or `enhance()` is the same SSR-boundary choice
 covered in the DOM guide: a marker that already contains server-rendered content
@@ -155,7 +157,7 @@ call rejects to its caller.
 
 Supported values:
 
-- `load`: activate after a queued task once `start()` or `scan()` has seen the
+- `load`: activate after a queued task once `scan()` has seen the
   island — near-immediate, not literally "on page load"
 - `idle`: activate through `requestIdleCallback`; `idleTimeout` can bound
   the wait
@@ -178,7 +180,9 @@ without the deferral:
 - `idle` without `requestIdleCallback` becomes a one-millisecond timer:
   near-eager rather than meaningfully idle
 - `visible` without `IntersectionObserver` becomes a scheduled load
-- `media` with no `data-media` query becomes a scheduled load
+
+A `media` island without a non-empty query is a configuration error: it reports
+through `onError` and stays inactive until corrected and scanned again.
 
 Example media island:
 
@@ -215,18 +219,11 @@ placeholder content, give the element a non-zero size another way (for example a
 
 ## Runtime Methods
 
-### `start(root?)`
-
-Scans a root, schedules discovered islands, and returns cleanup for those
-discovered islands.
-
-```js
-const cleanup = runtime.start(document);
-```
-
 ### `scan(root?)`
 
-Same scanning behavior as `start()`. Use it when new HTML is inserted later.
+Scans a root, schedules discovered islands, and returns cleanup for the
+generations discovered by that call. Call it for the initial document and for
+HTML inserted later.
 
 ```js
 results.append(fragment);
@@ -253,9 +250,9 @@ runtime.destroy();
 
 ## Error Handling
 
-Background hydration scheduled by `start()` and `scan()` runs on its own — there
-is no caller to catch a rejection — so failures are routed to an `onError`
-handler instead of becoming unhandled rejections.
+Background hydration scheduled by `scan()` runs on its own — there is no caller
+to catch a rejection — so failures are routed to an `onError` handler instead
+of becoming unhandled rejections.
 
 ```js
 const runtime = createIslandRuntime({
@@ -282,12 +279,14 @@ It is invoked for every scheduled background failure:
 - a missing or empty island name
 - a rejected `resolve()`
 - a resolved module without a supported `init` export
-- a thrown or rejected `init()`
+- a thrown `init()`
 - an `init()` return value other than a cleanup function, `null`, or
   `undefined`
+- malformed default `data-props` JSON
 - a throwing `getName`, `getProps`, `getStrategy`, or `getMediaQuery`
 - an invalid value returned by a custom `getStrategy`
-- a cleanup that throws while disposing a stale async init result
+- a `media` strategy without a non-empty media query
+- a cleanup that throws after `init()` reentrantly disposes its generation
 
 A direct `hydrate(element)` call is caller-owned: it rejects (or throws) to you
 instead of going through `onError`, so you handle its failure at the call site.
@@ -333,11 +332,17 @@ By default, props are parsed from `data-props` as JSON and typed as `unknown`.
 <div data-island="counter" data-props='{"start":3}'></div>
 ```
 
-Missing or invalid JSON falls back to an empty object. Every other valid JSON
-value is accepted, including `null`, arrays, strings, and numbers, so an island
-must validate the value before reading fields. When a server writes a dynamic
-`data-props` value, serialize it and HTML-escape it for the attribute's quote
-context; do not interpolate raw JSON into markup.
+A missing attribute produces an empty object. Malformed JSON is a hydration
+failure instead of silently changing the props: this includes an empty or
+valueless `data-props` attribute, so omit the attribute or emit `{}` when there
+are no props. Scheduled hydration reports invalid JSON through `onError`, while
+direct `hydrate()` rejects. Every valid JSON value is accepted, including
+`null`, arrays, strings, and numbers, so an island must validate the value
+before reading fields. In TypeScript, choosing a concrete `Props` argument for
+`createIslandRuntime<Props>()` requires a `getProps` validator/reader; without
+one, `init` receives `unknown`. When a server writes a dynamic `data-props`
+value, serialize it and HTML-escape it for the attribute's quote context; do not
+interpolate raw JSON into markup.
 
 ## Treat Island Names and Props as Untrusted
 
@@ -397,12 +402,7 @@ Two related rules:
 
 ## Cleanup
 
-The runtime has three cleanup shapes:
-
-```js
-const cleanupPage = runtime.start(document);
-cleanupPage();
-```
+The runtime has two disposal entry points:
 
 ```js
 const cleanupFragment = runtime.scan(fragment);
@@ -414,10 +414,10 @@ runtime.destroy();
 ```
 
 Island modules should return cleanup from `init()`. A cleanup returned by
-`start()` or `scan()` is generation-aware: after that generation is disposed
-and the same element is hydrated again, calling the old handle is a no-op and
-cannot tear down the replacement. The runtime invokes the `init()` cleanup in a
-neutral reactive and owner context on both normal and stale-generation paths.
+`scan()` is generation-aware: after that generation is disposed and the same
+element is hydrated again, calling the old handle is a no-op and cannot tear
+down the replacement. The runtime invokes the `init()` cleanup in a neutral
+reactive and owner context on both normal and reentrant-stale paths.
 
 ```js
 export function init(element) {
@@ -427,16 +427,12 @@ export function init(element) {
 }
 ```
 
-Disposal cannot cancel an arbitrary Promise returned by `init()`. If a disposed
-async init is still running, a replacement generation waits for it to settle
-and for its stale cleanup to run before the replacement init starts. This keeps
-old cleanup from undoing newer state, but a stale init that never settles also
-blocks its replacement.
-
-For cancellable loading, prefer a synchronous `init()` that starts the async
-work inside an owned `enhance()` or `mount()` scope and registers an
-`AbortController` there. The runtime can then obtain and call cleanup
-immediately instead of waiting for initialization to finish.
+For cancellable loading, start async work inside a synchronous owned
+`enhance()` or `mount()` scope and register an `AbortController` there. The
+runtime can then obtain and call cleanup immediately. Module `resolve()` stays
+asynchronous; disposing a generation while it resolves prevents that stale
+module from calling `init()`, and a replacement resolution can proceed without
+waiting for it.
 
 ## Sharing State Across Islands
 
@@ -456,14 +452,15 @@ Every island that imports the same module URL shares the same signal closure.
 - multiple islands hydrate independently
 - canceling scheduled `load` hydration prevents queued work from running
 - explicit disposal cleans up active island teardown functions
-- retained scan/start cleanup handles do not keep elements alive after explicit
+- retained scan cleanup handles do not keep elements alive after explicit
   cleanup or `destroy()` disposes their generation
 - `destroy()` is idempotent
 - `null` and `undefined` init cleanups are accepted; other non-functions fail
   during hydration
 - a failed direct `hydrate()` attempt can be retried later
 - cleanup handles cannot dispose a newer generation of the same element
-- replacement generations wait for stale async init and cleanup to settle
+- stale module resolutions cannot initialize a disposed generation and do not
+  block a replacement resolution
 - scheduled background failures are reported through `onError`, while direct
   `hydrate()` failures reject to the caller
 - `load`, `idle`, `visible`, and `media` strategies have browser-driven coverage,

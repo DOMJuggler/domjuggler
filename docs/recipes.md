@@ -283,7 +283,7 @@ const runtime = createIslandRuntime({
   },
 });
 
-runtime.start(document);
+runtime.scan(document);
 
 const results = document.querySelector("#results");
 
@@ -380,9 +380,9 @@ if (list) {
       (todo) => todo.id, // key
       (todo) => {
         const li = document.createElement("li"); // row node returned to each()
-        text(li, todo.label); // rendered once per key
+        text(li, () => todo().label); // live same-key item
         on(li.appendChild(removeButton()), "click", () =>
-          setTodos((items) => items.filter((item) => item.id !== todo.id)),
+          setTodos((items) => items.filter((item) => item.id !== todo().id)),
         );
         return li;
       },
@@ -395,9 +395,9 @@ function addTodo(label) {
 }
 ```
 
-Because rows are keyed, render runs once per `id`. To update a row's contents,
-drive them with signals the render closes over rather than relying on re-render.
-Reordering the array moves the existing DOM nodes instead of rebuilding them.
+Because rows are keyed, render runs once per `id`. Its item and index arguments
+are accessors: a fresh object with the same key updates `todo()`, and reordering
+updates the index accessor while moving existing DOM instead of rebuilding it.
 
 Use `options.before` on either operator to insert the region before an existing
 child of the parent instead of appending it.

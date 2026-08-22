@@ -154,7 +154,7 @@ a static site point it at URLs:
     },
   });
 
-  runtime.start(document);
+  runtime.scan(document);
 </script>
 ```
 

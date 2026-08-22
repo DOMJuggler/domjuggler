@@ -281,7 +281,7 @@ describe('region lifecycle leaks', () => {
         onCleanup(() => {
           disposed += 1;
         });
-        return el('li', String(item));
+        return el('li', String(item()));
       },
     );
 
@@ -314,7 +314,7 @@ describe('region lifecycle leaks', () => {
         root,
         items,
         (item) => item,
-        (item) => el('li', String(item)),
+        (item) => el('li', String(item())),
       );
 
       expect(root.querySelectorAll('li').length).toBe(3);
@@ -326,7 +326,7 @@ describe('region lifecycle leaks', () => {
 });
 
 describe('islands lifecycle leaks', () => {
-  test('repeated start/destroy cycles balance init and cleanup', async () => {
+  test('repeated scan/destroy cycles balance init and cleanup', async () => {
     setBody('<div data-island="demo"></div>');
     let inits = 0;
     let cleanups = 0;
@@ -344,7 +344,7 @@ describe('islands lifecycle leaks', () => {
         }),
       });
 
-      runtime.start(document);
+      runtime.scan(document);
       await waitFor(() => inits === index + 1);
 
       runtime.destroy();
@@ -369,7 +369,7 @@ describe('islands lifecycle leaks', () => {
     });
 
     for (let index = 0; index < 100; index += 1) {
-      const cleanup = runtime.start(document);
+      const cleanup = runtime.scan(document);
       // Cancel synchronously, before the microtask-scheduled load fires.
       cleanup();
     }
@@ -380,24 +380,19 @@ describe('islands lifecycle leaks', () => {
     runtime.destroy();
   });
 
-  test('disposing mid-load runs the stale cleanup on every cycle', async () => {
+  test('reentrant disposal runs the returned stale cleanup on every cycle', async () => {
     setBody('<div data-island="demo"></div>');
     let staleCleanups = 0;
 
     const rounds = 15;
     for (let index = 0; index < rounds; index += 1) {
-      let initStarted = false;
-      let releaseInit = (): void => {};
-      const initGate = new Promise<void>((resolve) => {
-        releaseInit = resolve;
-      });
+      let runtime!: ReturnType<typeof createIslandRuntime>;
 
-      const runtime = createIslandRuntime({
+      runtime = createIslandRuntime({
         onError: () => {},
         resolve: async () => ({
-          init: async () => {
-            initStarted = true;
-            await initGate;
+          init: () => {
+            runtime.destroy();
             return () => {
               staleCleanups += 1;
             };
@@ -405,14 +400,7 @@ describe('islands lifecycle leaks', () => {
         }),
       });
 
-      runtime.start(document);
-      await waitFor(() => initStarted);
-
-      // Dispose while init is in flight: the resolved cleanup is stale and must
-      // still run rather than being retained as an active island.
-      runtime.destroy();
-      releaseInit();
-
+      runtime.scan(document);
       await waitFor(() => staleCleanups === index + 1);
     }
 
@@ -449,13 +437,13 @@ describe('islands lifecycle leaks', () => {
     // Each failing rescan must retry — not pile up and not block a later
     // success once resolve starts succeeding.
     for (let index = 0; index < 5; index += 1) {
-      runtime.start(document);
+      runtime.scan(document);
       await waitFor(() => attempts === index + 1);
       await waitFor(() => errors.length === index + 1);
     }
 
     fail = false;
-    runtime.start(document);
+    runtime.scan(document);
     await waitFor(() => inits === 1);
 
     expect(attempts).toBe(6);
