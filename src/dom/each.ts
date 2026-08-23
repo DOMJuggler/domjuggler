@@ -68,8 +68,9 @@ const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
  * @param render - Builds a row's content from live item/index accessors; runs
  * once per key.
  * @param options - `before` inserts the region before an existing child.
- * @returns An idempotent, owner-linked cleanup that disposes every row,
- * removes the anchors, and releases its captured references.
+ * @returns An idempotent, owner-linked cleanup that disposes every row and
+ * removes the anchors; after explicit or owner-driven teardown, later calls
+ * are no-ops.
  *
  * @example
  * ```ts

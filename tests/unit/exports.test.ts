@@ -94,10 +94,23 @@ describe('public entry points', () => {
     expect(calls).toEqual(['setup', 'scope']);
   });
 
+  test('DomSetup covers callbacks with or without a returned cleanup', () => {
+    const ownerManaged: dom.DomSetup<ParentNode> = (_root) => {};
+    const withCleanup =
+      (_root: ParentNode): core.Cleanup =>
+      () => {};
+    const setups: Array<dom.DomSetup<ParentNode>> = [ownerManaged, withCleanup];
+
+    expect(setups).toHaveLength(2);
+  });
+
   test('direct Promise-returning lifecycle callbacks are rejected by TypeScript', () => {
     // Compile-only assertions: this function is never called, while tsc
     // verifies each @ts-expect-error remains necessary.
     const assertTypes = (): void => {
+      // @ts-expect-error DomSetup describes a synchronous setup callback.
+      const invalidSetup: dom.DomSetup<ParentNode> = async () => {};
+
       // @ts-expect-error effect callbacks are synchronous.
       core.effect(async () => {});
 
@@ -114,6 +127,8 @@ describe('public entry points', () => {
         // @ts-expect-error island init is synchronous; resolve remains async.
         resolve: async () => ({ init: async () => undefined }),
       });
+
+      void invalidSetup;
     };
 
     expect(assertTypes).toBeTypeOf('function');

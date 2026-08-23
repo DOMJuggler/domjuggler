@@ -40,7 +40,7 @@ import {
  * @param fallback - Optional; builds the falsy branch's content.
  * @param options - `before` inserts the region before an existing child.
  * @returns An idempotent, owner-linked cleanup that tears down the whole
- * region and releases its captured references.
+ * region; after explicit or owner-driven teardown, later calls are no-ops.
  *
  * @example
  * ```ts

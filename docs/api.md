@@ -64,10 +64,9 @@ Behavior:
 - tracks dependencies synchronously; reads after an `await` are not tracked
 - recomputes when needed
 - equal output avoids unnecessary downstream work
-- once disposed it still answers reads with its last cached value, so a
-  retained accessor keeps that value alive; it releases the computation
-  callback and every subscription (reading a memo disposed before its first
-  computation throws)
+- once disposed it still answers reads with its last cached value, but its
+  computation no longer runs and its subscriptions are removed (reading a memo
+  disposed before its first computation throws)
 
 ### `effect(fn)`
 
@@ -148,13 +147,6 @@ One narrow exception: if an `effect()` returns a cleanup but its owner closes
 before that cleanup can be registered, the cleanup runs immediately instead of
 throwing or being dropped. Explicit registration after disposal —
 `onCleanup()`, a nested `root()`, a new effect or memo — still throws.
-
-Once a cleanup has run — directly or through its owner — keeping that cleanup
-function does not itself keep the disposed callback, listener, accessor, or DOM
-target reachable. This holds across `root()`, `enhance()`, `mount()`,
-`effect()`, the bindings, `on()`, the regions, and the island scan handles.
-`memo()` is the deliberate exception noted above: it releases its computation
-but keeps its cached value.
 
 ### `onCleanup(cleanup)`
 
@@ -245,7 +237,8 @@ Behavior:
 
 - clears existing children before setup
 - then behaves like `enhance()`, including its synchronous setup boundary
-- does not restore old children on cleanup
+- cleanup stops owned work and leaves the current children in place but inert;
+  it does not clear the container or restore old children
 - does not restore old children if setup throws
 
 ### `text(node, value)`
@@ -433,8 +426,8 @@ Behavior:
   incoming scope is rolled back, the region stays disposed, and user cleanup
   errors still surface
 - returns an idempotent cleanup that disposes the active branch and removes the
-  anchors; an enclosing owner invokes that same teardown, so a retained handle
-  becomes inert and releases its branch references
+  anchors; an enclosing owner invokes that same teardown, and later calls are
+  no-ops
 
 ### `each(parent, list, key, render, options?)`
 
@@ -485,13 +478,11 @@ Behavior:
 - a failed reactive update stops the controlling effect; dispose and recreate
   the region before retrying
 - returns an idempotent cleanup that disposes every row and removes the anchors;
-  an enclosing owner invokes that same teardown, so a retained handle becomes
-  inert and releases its row and item references
+  an enclosing owner invokes that same teardown, and later calls are no-ops
 
 ### DOM Types
 
 - `DomSetup<T>`
-- `VoidDomSetup<T>`
 - `DomContent`
 - `RegionOptions`
 - `ClassListValue`
@@ -537,11 +528,14 @@ Behavior:
   concrete `Props` type requires `getProps`
 - default strategy comes from `data-client`, falling back to `load`
 - supported strategies are `load`, `idle`, `visible`, and `media`
-- `scan()` returns idempotent cleanup for discovered islands;
-  a retained handle does not keep elements alive after it or `destroy()`
-  disposes their generation
+- `scan()` returns idempotent cleanup for the generations discovered by that
+  call
 - `destroy()` disposes everything tracked by that runtime
 - failed direct `hydrate()` calls can be retried
+- `hydrate()` records the generation synchronously, then starts `getName` and
+  `resolve` on the next microtask; same-element `hydrate()` or `scan()` calls
+  made before resolution reuse that generation, while immediate generation
+  cleanup can cancel before resolver code starts
 - `init()` must return a cleanup function, `null`, or `undefined`; nullish
   values mean no cleanup, while Promises and other values fail hydration
 - returned `init()` cleanup runs without dependency tracking or an active owner,

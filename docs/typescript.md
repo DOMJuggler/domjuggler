@@ -353,7 +353,7 @@ Every public type, by entry point:
 - **`domjuggler/core`** — `Accessor<T>`, `Setter<T>`, `Cleanup`,
   `MaybeCleanup`, `MaybeAccessor<T>`
 - **`domjuggler/dom`** — `ClassListValue`, `StyleValue`, `DomContent`,
-  `RegionOptions`, `DomSetup<T>`, `VoidDomSetup<T>`
+  `RegionOptions`, `DomSetup<T>`
 - **`domjuggler/islands`** — `IslandActivationStrategy`, `IslandInit<Props>`,
   `IslandModule<Props>`, `IslandModuleLike<Props>`, `IslandRuntime`,
   `IslandRuntimeOptions<Props>`

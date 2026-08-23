@@ -13,8 +13,6 @@ next. Read in order: every phase builds on the one before.
 - [Getting Started](./getting-started.md) and the task guides teach you to *use*
   the library.
 - [Technical Reading Path](./technical-tutorial.md) gives a bare file order.
-- [Technical Deep Dive](./technical-deep-dive.md) is a *reference* walkthrough —
-  good to keep open beside this one.
 - **This document is a curriculum.** Each phase runs the same loop: **Read →
   Trace → Experiment → Verify.** You read a file, follow one concrete call path,
   run a small experiment that you *predict the outcome of first*, then open the
@@ -186,9 +184,9 @@ helpers (`src/internal/*`, island scanning, prop parsing) are exported by
 
 *Where it's answered:* the `exports` field in [package.json](../package.json) and
 [src/index.ts](../src/index.ts) directly; written out in
-[Architecture → Package Boundaries](./architecture.md#package-boundaries) and
-[Technical Deep Dive §2](./technical-deep-dive.md). The two build configs explain
-the standalone split: [tsdown.config.ts](../tsdown.config.ts) (code-split, for
+[Architecture → Package Boundaries](./architecture.md#package-boundaries). The
+two build configs explain the standalone split:
+[tsdown.config.ts](../tsdown.config.ts) (code-split, for
 bundlers) vs [tsdown.standalone.config.ts](../tsdown.standalone.config.ts) (one
 self-contained file, `dts: false` so it reuses the main `dist/index.d.ts`).
 
@@ -763,6 +761,18 @@ through five collections ([runtime.ts](../src/islands/runtime.ts)):
 
 The flows worth tracing:
 
+- **Pending-task publication** in `hydrate`
+  ([runtime.ts](../src/islands/runtime.ts)) — the generation and promise are
+  stored before `getName` or `resolve` starts on the next microtask. A resolver
+  that synchronously calls `hydrate` or `scan` for the same element therefore
+  reuses the current generation; synchronous disposal can invalidate it before
+  user resolver code begins.
+- **Scheduling commit guards** in `schedule`
+  ([runtime.ts](../src/islands/runtime.ts)) — `getStrategy` and `getMediaQuery`
+  are user callbacks and may synchronously re-enter or dispose the runtime. A
+  schedule is stored only if its token is still current; otherwise its platform
+  timer, observer, or listener is cancelled. A stale callback error likewise
+  clears only the token owned by that call.
 - **The token guard** in `hydrate` ([runtime.ts](../src/islands/runtime.ts))
   — this is the answer to the async-staleness problem. The function snapshots
   `currentToken`, then re-checks `tokens.get(element) === currentToken`
@@ -938,6 +948,5 @@ scripts/check-no-html-sinks.mjs      (Phase 8)
 
 When you can do the Phase 9 capstones without looking, you understand
 `domjuggler` better than most people understand libraries they ship to
-production. For the matching prose reference, keep
-[Technical Deep Dive](./technical-deep-dive.md) open; for the *why* behind the
-design choices, [Architecture](./architecture.md).
+production. For the *why* behind the design choices, read
+[Architecture](./architecture.md).

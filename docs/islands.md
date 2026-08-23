@@ -233,8 +233,11 @@ const cleanupInserted = runtime.scan(results);
 
 ### `hydrate(element)`
 
-Hydrates one element immediately. If hydration fails, the same element can be
-retried later.
+Starts hydration for one element. The generation is recorded immediately, then
+`getName` and `resolve` start on the next microtask. A same-element `hydrate()`
+or `scan()` call made before resolution reuses that generation; calling
+`destroy()` or its owning scan cleanup first cancels it before resolver code
+starts. If hydration fails, the same element can be retried later.
 
 ```js
 await runtime.hydrate(element);
@@ -453,12 +456,11 @@ Every island that imports the same module URL shares the same signal closure.
 - multiple islands hydrate independently
 - canceling scheduled `load` hydration prevents queued work from running
 - explicit disposal cleans up active island teardown functions
-- retained scan cleanup handles do not keep elements alive after explicit
-  cleanup or `destroy()` disposes their generation
 - `destroy()` is idempotent
 - `null` and `undefined` init cleanups are accepted; other non-functions fail
   during hydration
 - a failed direct `hydrate()` attempt can be retried later
+- same-generation hydration requests deduplicate before resolver code starts
 - cleanup handles cannot dispose a newer generation of the same element
 - stale module resolutions cannot initialize a disposed generation and do not
   block a replacement resolution

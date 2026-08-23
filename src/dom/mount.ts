@@ -11,6 +11,8 @@ type MountRoot = ParentNode & {
  * caller's setup owns the container contents, so existing children are
  * cleared first. Build the structure with `document.createElement` or by
  * cloning a `<template>`, then bind it; register teardown with `onCleanup()`.
+ * Calling the returned cleanup disposes that work but leaves the current
+ * children in place and inert; it does not clear or restore the container.
  * Only a returned function is treated as cleanup; other synchronous return
  * values are ignored.
  * Setup is synchronous and must not return a PromiseLike value.

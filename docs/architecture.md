@@ -11,7 +11,7 @@ The main architectural rule is that `core` knows nothing about the DOM, and `isl
 For the learning path, start with [Docs Home](./README.md).
 For practical cleanup and memory-leak prevention guidance, read
 [Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
-For implementation details, read [Technical Deep Dive](./technical-deep-dive.md).
+For implementation details, follow the [Code Tour](./code-tour.md).
 
 Architectural decisions:
 
@@ -59,6 +59,27 @@ boundary: `enhance()` keeps server-rendered content (and couples to its
 structure), while `mount()` produces a client-only region. Neither path has a
 virtual-DOM hydration-mismatch failure mode. See
 [Choosing `enhance()` vs `mount()`: the SSR boundary](./dom.md#choosing-enhance-vs-mount-the-ssr-boundary).
+
+## Lifecycle State Rules
+
+User callbacks can dispose or re-enter the runtime. Code that invokes setup,
+render, cleanup, island option, resolver, or island initialization callbacks
+must therefore re-check its owner, region, or generation before committing
+later work.
+
+Island hydration records its pending generation before `getName` or `resolve`
+can run on the next microtask. Same-element re-entry observes and reuses that
+task. Token checks after asynchronous resolution and synchronous `init` prevent
+a disposed generation from committing, while allowing a replacement generation
+to proceed without waiting for stale work.
+
+Cleanup handles may outlive the owner or DOM generation they controlled. The
+implementation keeps long-lived closures behind small mutable state shells,
+builds those closures in module-scope factories, and clears the same shell on
+both explicit and owner-driven disposal. This is an internal memory-quality
+invariant, verified in source tests and against built bundles; public behavior
+is expressed in terms of idempotent teardown and stopped work rather than
+garbage-collection timing.
 
 ## Trusted Types and HTML Sinks
 

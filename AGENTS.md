@@ -15,7 +15,7 @@ This file is intentionally brief. For deeper context, also read:
 
 1. [docs/README.md](./docs/README.md)
 2. [docs/technical-tutorial.md](./docs/technical-tutorial.md)
-3. [docs/technical-deep-dive.md](./docs/technical-deep-dive.md)
+3. [docs/code-tour.md](./docs/code-tour.md)
 4. [README.md](./README.md)
 
 ## Project Shape
@@ -202,7 +202,7 @@ The core runtime follows these rules:
 - owner-tree disposal propagation
 
 Do not improvise a different reactive model without a deliberate decision and
-matching tests. `docs/technical-deep-dive.md` explains the rationale.
+matching tests. `docs/code-tour.md` explains the rationale.
 
 ## Agent Workflow and Change Discipline
 
@@ -273,7 +273,7 @@ independently, so audit all of them:
 - implementation comments and public JSDoc next to the affected code
 - `README.md` (intro, quick start, commands)
 - `docs/` (especially `README.md`, `architecture.md`, `dom.md`,
-  `technical-tutorial.md`, `technical-deep-dive.md`, and any per-API guide whose
+  `technical-tutorial.md`, `code-tour.md`, and any per-API guide whose
   behavior changed)
 - `examples/`, including runnable Vite examples, their READMEs, and no-bundler
   demos

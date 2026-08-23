@@ -26,7 +26,6 @@ export type {
   DomSetup,
   RegionOptions,
   StyleValue,
-  VoidDomSetup,
 } from './dom/index.js';
 export {
   attr,

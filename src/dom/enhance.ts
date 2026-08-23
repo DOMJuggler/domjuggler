@@ -10,9 +10,6 @@ import { assertSynchronousResult } from '../internal/utils.js';
  */
 export type DomSetup<T extends ParentNode> = (root: T) => Cleanup | undefined;
 
-/** A setup function that relies entirely on owner-registered cleanups. */
-export type VoidDomSetup<T extends ParentNode> = (root: T) => void;
-
 /**
  * Internal generic constraint shared by `enhance()` and `mount()`. It is
  * exported from this module for reuse, but intentionally omitted from `dom`.

@@ -14,8 +14,8 @@ Read in this order:
 7. [API Reference](./api.md)
 8. [Architecture](./architecture.md)
 
-For maintainers who want the source-tree walkthrough, read
-[Technical Deep Dive](./technical-deep-dive.md).
+For maintainers who want the source-tree walkthrough, follow the
+[Code Tour](./code-tour.md).
 
 ## What To Learn First
 

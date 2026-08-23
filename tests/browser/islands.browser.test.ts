@@ -99,6 +99,46 @@ function installFakeMatchMedia(initialMatches: boolean): {
   };
 }
 
+// A matchMedia stub that tracks every registered change listener. Reentrant
+// scheduling can briefly create more than one platform schedule, so a
+// single-handler stub cannot prove that the stale one was cancelled.
+function installTrackedMatchMedia(): {
+  listeners: Set<(event: { matches: boolean }) => void>;
+  restore: () => void;
+} {
+  const listeners = new Set<(event: { matches: boolean }) => void>();
+  const mql = {
+    matches: false,
+    media: '(stub)',
+    addEventListener: (
+      type: string,
+      handler: (event: { matches: boolean }) => void,
+    ) => {
+      if (type === 'change') {
+        listeners.add(handler);
+      }
+    },
+    removeEventListener: (
+      type: string,
+      handler: (event: { matches: boolean }) => void,
+    ) => {
+      if (type === 'change') {
+        listeners.delete(handler);
+      }
+    },
+  };
+  const original = globalThis.matchMedia;
+  globalThis.matchMedia = (() =>
+    mql) as unknown as typeof globalThis.matchMedia;
+
+  return {
+    listeners,
+    restore: () => {
+      globalThis.matchMedia = original;
+    },
+  };
+}
+
 afterEach(() => {
   window.scrollTo(0, 0);
   document.body.replaceChildren();
@@ -981,6 +1021,286 @@ describe('islands onError (additional cases)', () => {
 });
 
 describe('islands retry and disposal robustness', () => {
+  test('getStrategy re-entering scan preserves replacement schedule ownership', async () => {
+    const media = installTrackedMatchMedia();
+
+    try {
+      setBody('<div data-island="demo"></div>');
+
+      let currentDispose: (() => void) | undefined;
+      let getStrategyCalls = 0;
+      let resolveCalls = 0;
+      let runtime!: ReturnType<typeof createIslandRuntime>;
+
+      runtime = createIslandRuntime({
+        getMediaQuery: () => '(stub)',
+        getStrategy: () => {
+          getStrategyCalls += 1;
+
+          if (getStrategyCalls === 1) {
+            currentDispose = runtime.scan(document);
+          }
+
+          return 'media';
+        },
+        resolve: async () => {
+          resolveCalls += 1;
+
+          return { init: () => undefined };
+        },
+      });
+
+      const staleDispose = runtime.scan(document);
+
+      expect(getStrategyCalls).toBe(2);
+      expect(media.listeners.size).toBe(1);
+
+      if (!currentDispose) {
+        throw new Error('Expected the reentrant scan cleanup.');
+      }
+
+      // The outer call lost generation ownership. Its cleanup is inert, while
+      // the reentrant call still owns and can cancel the one live listener.
+      staleDispose();
+      expect(media.listeners.size).toBe(1);
+
+      currentDispose();
+      expect(media.listeners.size).toBe(0);
+
+      await settle();
+      expect(resolveCalls).toBe(0);
+
+      runtime.destroy();
+    } finally {
+      media.restore();
+    }
+  });
+
+  test('a stale scheduling error does not invalidate a reentrant replacement', () => {
+    const media = installTrackedMatchMedia();
+
+    try {
+      setBody('<div data-island="demo"></div>');
+
+      const errors: unknown[] = [];
+      let currentDispose: (() => void) | undefined;
+      let getStrategyCalls = 0;
+      let runtime!: ReturnType<typeof createIslandRuntime>;
+
+      runtime = createIslandRuntime({
+        getMediaQuery: () => '(stub)',
+        getStrategy: () => {
+          getStrategyCalls += 1;
+
+          if (getStrategyCalls === 1) {
+            currentDispose = runtime.scan(document);
+            throw new Error('stale strategy failed');
+          }
+
+          return 'media';
+        },
+        onError: (error) => {
+          errors.push(error);
+        },
+        resolve: async () => ({ init: () => undefined }),
+      });
+
+      const staleDispose = runtime.scan(document);
+
+      expect(getStrategyCalls).toBe(2);
+      expect(errors).toHaveLength(1);
+      expect(firstError(errors).message).toBe('stale strategy failed');
+      expect(media.listeners.size).toBe(1);
+
+      if (!currentDispose) {
+        throw new Error('Expected the reentrant scan cleanup.');
+      }
+
+      staleDispose();
+      expect(media.listeners.size).toBe(1);
+
+      // The stale outer catch must not delete the replacement token, otherwise
+      // this generation-scoped cleanup cannot reach its listener.
+      currentDispose();
+      expect(media.listeners.size).toBe(0);
+
+      runtime.destroy();
+    } finally {
+      media.restore();
+    }
+  });
+
+  test('resolve re-entering direct hydrate reuses the current generation', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let initCalls = 0;
+    let reentrantHydration: Promise<void> | undefined;
+    let resolveCalls = 0;
+    let runtime!: ReturnType<typeof createIslandRuntime>;
+
+    runtime = createIslandRuntime({
+      resolve: async () => {
+        resolveCalls += 1;
+
+        if (resolveCalls === 1) {
+          reentrantHydration = runtime.hydrate(element);
+        }
+
+        return {
+          init() {
+            initCalls += 1;
+          },
+        };
+      },
+    });
+
+    await runtime.hydrate(element);
+    await reentrantHydration;
+
+    expect(resolveCalls).toBe(1);
+    expect(initCalls).toBe(1);
+
+    runtime.destroy();
+  });
+
+  test('resolve re-entering scan reuses the current generation', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let disposeScan: (() => void) | undefined;
+    let initCalls = 0;
+    let resolveCalls = 0;
+    let runtime!: ReturnType<typeof createIslandRuntime>;
+
+    runtime = createIslandRuntime({
+      resolve: async () => {
+        resolveCalls += 1;
+
+        if (resolveCalls === 1) {
+          disposeScan = runtime.scan(document);
+        }
+
+        return {
+          init() {
+            initCalls += 1;
+          },
+        };
+      },
+    });
+
+    await runtime.hydrate(element);
+
+    expect(resolveCalls).toBe(1);
+    expect(initCalls).toBe(1);
+
+    disposeScan?.();
+    runtime.destroy();
+  });
+
+  test('destroy inside resolve prevents initialization', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let initCalls = 0;
+    let resolveCalls = 0;
+    let runtime!: ReturnType<typeof createIslandRuntime>;
+
+    runtime = createIslandRuntime({
+      resolve: async () => {
+        resolveCalls += 1;
+        runtime.destroy();
+
+        return {
+          init() {
+            initCalls += 1;
+          },
+        };
+      },
+    });
+
+    await runtime.hydrate(element);
+
+    expect(resolveCalls).toBe(1);
+    expect(initCalls).toBe(0);
+  });
+
+  test('immediate destroy cancels direct hydration before resolve starts', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let initCalls = 0;
+    let resolveCalls = 0;
+    const runtime = createIslandRuntime({
+      resolve: async () => {
+        resolveCalls += 1;
+
+        return {
+          init() {
+            initCalls += 1;
+          },
+        };
+      },
+    });
+
+    const hydration = runtime.hydrate(element);
+    runtime.destroy();
+
+    await hydration;
+    expect(resolveCalls).toBe(0);
+    expect(initCalls).toBe(0);
+  });
+
+  test('scan cleanup after activation cancels hydration before resolve starts', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    let initCalls = 0;
+    let resolveCalls = 0;
+    const runtime = createIslandRuntime({
+      resolve: async () => {
+        resolveCalls += 1;
+
+        return {
+          init() {
+            initCalls += 1;
+          },
+        };
+      },
+    });
+
+    const disposeScan = runtime.scan(document);
+
+    // The load activation runs first and creates the hydration task. Cleanup
+    // then invalidates that generation before the task starts user callbacks.
+    queueMicrotask(disposeScan);
+
+    await settle();
+    expect(resolveCalls).toBe(0);
+    expect(initCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
   test('concurrent direct hydration shares one resolve and init attempt', async () => {
     setBody('<div data-island="demo"></div>');
 

@@ -141,45 +141,6 @@ enhance(rowEl, () => {
 });
 ```
 
-### Retained Cleanup Handles
-
-Cleanups are ordinary values, and applications keep them: in a `Map` keyed by
-route, in a registry, in an array of disposers. Once a cleanup has run —
-whether you called it or its owner did — holding the function does not hold
-what it tore down:
-
-- a `root()` disposer releases its setup callback (it has no DOM node of its
-  own to release)
-- `enhance()` and `mount()` handles release both the setup callback and the
-  root element they were given
-- an `effect()` stop handle releases the effect body (a standalone effect has
-  no bound node)
-- binding cleanups (`text()`, `attr()`, `prop()`, `classList()`, `style()`)
-  release the accessor and the bound node
-- `on()` cleanups release the target and the listener
-- `when()` / `each()` handles release their branch, rows, and items
-- island `scan()` handles release their discovered elements
-
-For `each()`, each row stores only its latest same-key item. Superseded objects
-are released from runtime bookkeeping, and the item/index accessors let work
-created by the one-time renderer read current values:
-
-```js
-each(list, items, (item) => item.id, (item) => {
-  const button = document.createElement("button");
-  on(button, "click", () => select(item()));
-  return button;
-});
-```
-
-The deliberate exception is `memo()`. A disposed memo still answers reads with
-its last cached value, so a retained accessor keeps that value alive; it does
-not keep the computation callback or any subscription.
-
-This does not make retained handles free — an application that accumulates
-called cleanups without dropping them still grows. It means each one costs a
-small inert function or state shell, not the object graph it used to control.
-
 ## Enhance Existing HTML
 
 Use `enhance()` when the HTML already exists and should stay visible.
@@ -244,7 +205,9 @@ cleanup();
 ```
 
 `mount()` clears existing children before setup. If setup throws, `mount()` does
-not restore those children.
+not restore those children. Calling its cleanup disposes the mounted scope but
+leaves the current children in place and inert; remove or replace them
+separately when the application no longer needs that DOM.
 
 ## Standalone Bindings
 
@@ -285,8 +248,8 @@ active branch or list row runs inside its own owner scope.
 - inside `enhance()`, `mount()`, or `root()`, the whole region — anchors,
   controlling effect, and any active branch or rows — is torn down when the
   surrounding scope disposes, so you do not need to call the region cleanup;
-  that owner path runs the same idempotent teardown, leaving any retained region
-  handle inert without keeping its former branch or rows alive
+  that owner path runs the same idempotent teardown, so calling the region
+  cleanup later is a no-op
 - outside a scope, keep the cleanup returned by `when()` / `each()` and call it
   before removing the parent
 - teardown is best-effort: if a branch or row cleanup throws, the remaining

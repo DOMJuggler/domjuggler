@@ -798,4 +798,24 @@ describe('DOM bindings', () => {
 
     expect(calls).toEqual(['setup cleanup', 'owner cleanup']);
   });
+
+  test('mount cleanup leaves current DOM in place but inert', () => {
+    const root = document.createElement('main');
+    const label = document.createElement('span');
+    const [count, setCount] = signal(0);
+
+    const cleanup = mount(root, (scope) => {
+      scope.append(label);
+      text(label, count);
+    });
+
+    expect(root.contains(label)).toBe(true);
+    expect(label.textContent).toBe('0');
+
+    cleanup();
+    setCount(1);
+
+    expect(root.contains(label)).toBe(true);
+    expect(label.textContent).toBe('0');
+  });
 });

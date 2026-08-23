@@ -86,7 +86,9 @@ function requireActivationStrategy(value: unknown): IslandActivationStrategy {
  * re-scheduled while its module is resolving, token guards prevent the stale
  * module from initialising. Returned `init()` cleanups run without dependency
  * tracking or an active owner, including when disposal is triggered from
- * reactive code.
+ * reactive code. `hydrate()` records its generation before `getName` or
+ * `resolve` runs on the next microtask, so synchronous same-element re-entry
+ * shares that generation and immediate disposal can cancel before resolution.
  *
  * @param options - Runtime configuration; only `resolve` is required.
  * @returns The runtime handle: `scan`, `hydrate`, and `destroy`.
@@ -252,8 +254,6 @@ export function createIslandRuntime<Props = unknown>(
     scheduled.delete(element);
     cancelScheduled?.();
 
-    let task!: Promise<void>;
-
     const run = async (): Promise<void> => {
       if (tokens.get(element) !== currentToken) {
         return;
@@ -316,23 +316,29 @@ export function createIslandRuntime<Props = unknown>(
       active.set(element, cleanup);
     };
 
-    task = run().finally(() => {
-      if (pending.get(element)?.promise === task) {
-        pending.delete(element);
-      }
+    // Publish the task before any user callback can run. getName() and
+    // resolve() may synchronously re-enter hydrate() or scan(); starting run()
+    // in the next microtask lets those calls observe and reuse this generation
+    // instead of creating a replacement with conflicting bookkeeping.
+    const task = Promise.resolve()
+      .then(run)
+      .finally(() => {
+        if (pending.get(element)?.promise === task) {
+          pending.delete(element);
+        }
 
-      // Reclaim the token when this attempt neither hydrated the element nor was
-      // superseded by a newer one. Otherwise a failed or no-op hydration
-      // (rejected resolve/init, or a missing name/init) leaves the element in
-      // `tokens` until destroy() or an explicit scan/schedule cleanup — a slow
-      // retention of detached elements for a long-lived runtime that scans
-      // failing fragments. The currentToken guard preserves a re-scheduled newer
-      // token; the hydrated guard preserves the token for a live island, which
-      // disposeElement clears on teardown.
-      if (!hydrated.has(element) && tokens.get(element) === currentToken) {
-        tokens.delete(element);
-      }
-    });
+        // Reclaim the token when this attempt neither hydrated the element nor was
+        // superseded by a newer one. Otherwise a failed or no-op hydration
+        // (rejected resolve/init, or a missing name/init) leaves the element in
+        // `tokens` until destroy() or an explicit scan/schedule cleanup — a slow
+        // retention of detached elements for a long-lived runtime that scans
+        // failing fragments. The currentToken guard preserves a re-scheduled newer
+        // token; the hydrated guard preserves the token for a live island, which
+        // disposeElement clears on teardown.
+        if (!hydrated.has(element) && tokens.get(element) === currentToken) {
+          tokens.delete(element);
+        }
+      });
 
     pending.set(element, { promise: task, token: currentToken });
 
@@ -387,8 +393,23 @@ export function createIslandRuntime<Props = unknown>(
         visibleRootMargin: options.visibleRootMargin,
       });
     } catch (error) {
-      tokens.delete(element);
+      // A user strategy callback may have re-entered schedule() and installed a
+      // replacement generation before throwing. Only clear the generation this
+      // call still owns.
+      if (tokens.get(element) === token) {
+        tokens.delete(element);
+      }
+
       reportError(error, element);
+
+      return noop;
+    }
+
+    // getStrategy(), getMediaQuery(), or platform scheduling may synchronously
+    // re-enter or dispose this element. Do not overwrite a newer generation's
+    // cancellation handle; cancel only the stale schedule created by this call.
+    if (tokens.get(element) !== token) {
+      cleanup();
 
       return noop;
     }
