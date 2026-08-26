@@ -402,6 +402,65 @@ updates the index accessor while moving existing DOM instead of rebuilding it.
 Use `options.before` on either operator to insert the region before an existing
 child of the parent instead of appending it.
 
+## Build Nested DOM And Keep References
+
+Client-owned DOM needs two things at once: the structure, and a handle on every
+node you are going to bind. A three-line factory in your own project keeps both
+readable. `Object.assign` writes IDL properties, so `type`, `textContent`,
+`className`, `value`, and the reflected ARIA properties all work.
+
+```js
+function h(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+```
+
+Declare the leaves, compose the tree, then bind — each step stays at one indent
+level.
+
+```js
+import { signal } from "domjuggler/core";
+import { classList, on, text } from "domjuggler/dom";
+
+function createTodoRow(todo, onRemove) {
+  const [done, setDone] = signal(false);
+
+  const checkbox = h("input", { type: "checkbox" });
+  const label = h("span");
+  const remove = h("button", {
+    type: "button",
+    ariaLabel: "Remove",
+    textContent: "×",
+  });
+
+  const field = h("label", null, checkbox, label);
+  const row = h("li", null, field, remove);
+
+  text(label, () => todo().label);
+  classList(row, () => ({ done: done() }));
+  on(checkbox, "change", () => setDone(checkbox.checked));
+  on(remove, "click", () => onRemove(todo().id));
+
+  return row;
+}
+```
+
+Return `row` from an `each()` render callback, append it inside `mount()`, or
+use it anywhere a `Node` is accepted.
+
+Two caveats. `Object.assign` sets properties, not attributes: reflected
+properties like `ariaLabel` cover most cases, but use `setAttribute` for
+anything non-reflected and `node.dataset` for `data-*`. And elements built in
+JavaScript carry no whitespace between them, so space inline children with CSS
+(`display: flex; gap: 0.5ch`) instead of inserting `" "` text nodes.
+
+This helper stays in your project. domjuggler ships no element builder on
+purpose: `when()` and `each()` accept any `Node`, `DocumentFragment`, or array
+of nodes, so your own factory, a third-party builder, or a cloned `<template>`
+all compose the same way.
+
 ## Cancellable Async Work
 
 domjuggler deliberately ships no resource abstraction and never cancels async
