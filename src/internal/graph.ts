@@ -261,6 +261,7 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
   const previousValue = node.value;
   const hadValue = node.hasValue;
   const compute = node.fn;
+  let changed: boolean;
 
   // Disposal nulls `fn`, and ensureMemo() never routes a disposed memo here.
   // Fail closed if that invariant ever breaks: reporting "unchanged" would let
@@ -284,7 +285,7 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
     node.state = 'running';
 
     const nextValue = runComputation(node, node.owner, compute);
-    const changed = !hadValue || !Object.is(previousValue, nextValue);
+    changed = !hadValue || !Object.is(previousValue, nextValue);
 
     node.value = nextValue;
     node.hasValue = true;
@@ -300,10 +301,6 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
     if (node.state === 'running') {
       node.state = 'clean';
     }
-
-    flushIfNeeded();
-
-    return changed;
   } catch (error) {
     cleanupSources(node);
     clearOwnerAfterError(node.owner);
@@ -315,9 +312,21 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
       node.state = 'dirty';
     }
 
-    flushIfNeeded();
+    try {
+      flushIfNeeded();
+    } catch {
+      // Preserve the original computation error over a secondary effect error.
+    }
     throw error;
   }
+
+  // This can flush only for a top-level read (executionDepth === 0), where
+  // there is no active computation for readMemo() to subscribe afterward.
+  // Keep it unguarded so a downstream effect error propagates after the memo
+  // value has committed.
+  flushIfNeeded();
+
+  return changed;
 }
 
 function runEffect(node: EffectNode): void {
@@ -396,7 +405,11 @@ function runEffect(node: EffectNode): void {
   } catch (error) {
     cleanupSources(node);
     disposeOwnerAfterError(node.owner);
-    flushIfNeeded();
+    try {
+      flushIfNeeded();
+    } catch {
+      // Preserve the original effect error over a secondary effect error.
+    }
     throw error;
   }
 }

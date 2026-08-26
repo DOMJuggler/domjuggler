@@ -144,12 +144,6 @@ export function init(element, props) {}
 export default function init(element, props) {}
 ```
 
-```js verify
-export default {
-  init(element, props) {},
-};
-```
-
 A resolved value without one of these `init` shapes is a hydration failure.
 Scheduled hydration reports it through `onError`; a direct `hydrate(element)`
 call rejects to its caller.

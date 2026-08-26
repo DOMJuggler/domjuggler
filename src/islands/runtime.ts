@@ -12,8 +12,8 @@ import type {
   IslandRuntimeOptions,
 } from './types.js';
 
-// Extracts the `init` function from a flexible module shape.
-// Supports: { init }, { default: init }, and { default: { init } }.
+// Extracts the `init` function from a supported module shape.
+// Supports: { init } and { default: init }.
 // Returns null if no valid init function is found.
 function normalizeIslandInit<Props>(
   moduleValue: unknown,
@@ -38,14 +38,6 @@ function normalizeIslandInit<Props>(
 
   if (typeof defaultValue === 'function') {
     return defaultValue as IslandInit<Props>;
-  }
-
-  if (defaultValue && typeof defaultValue === 'object') {
-    const defaultRecord = defaultValue as { init?: unknown };
-
-    if (typeof defaultRecord.init === 'function') {
-      return defaultRecord.init as IslandInit<Props>;
-    }
   }
 
   return null;

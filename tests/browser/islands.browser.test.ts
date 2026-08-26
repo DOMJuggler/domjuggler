@@ -605,37 +605,66 @@ describe('islands defaults and discovery', () => {
     dispose();
   });
 
-  test('accepts default function and default object island modules', async () => {
-    setBody(
-      '<div data-island="default-function"></div>' +
-        '<div data-island="default-object"></div>',
-    );
+  test('accepts default function island modules', async () => {
+    setBody('<div data-island="default-function"></div>');
 
     const initialized: string[] = [];
     const runtime = createIslandRuntime({
-      resolve: async (name) => {
-        if (name === 'default-function') {
-          return {
-            default: (element: Element) => {
-              initialized.push(element.getAttribute('data-island') ?? '');
-            },
-          };
-        }
+      resolve: async () => ({
+        default: (element: Element) => {
+          initialized.push(element.getAttribute('data-island') ?? '');
+        },
+      }),
+    });
 
+    const element = document.querySelector('[data-island]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    await runtime.hydrate(element);
+
+    expect(initialized).toEqual(['default-function']);
+
+    runtime.destroy();
+  });
+
+  test('rejects default object island modules', async () => {
+    setBody('<div data-island="default-object"></div>');
+
+    const element = document.querySelector('[data-island]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let initCalls = 0;
+    let resolveCalls = 0;
+    const runtime = createIslandRuntime({
+      resolve: async () => {
+        resolveCalls += 1;
+
+        // Runtime validation protects JavaScript consumers too; TypeScript
+        // rejects this shape at compile time.
         return {
           default: {
-            init(element: Element) {
-              initialized.push(element.getAttribute('data-island') ?? '');
+            init() {
+              initCalls += 1;
             },
           },
-        };
+        } as never;
       },
     });
 
-    const elements = [...document.querySelectorAll('[data-island]')];
-    await Promise.all(elements.map((element) => runtime.hydrate(element)));
+    const expected =
+      'Island module "default-object" does not export a supported init function.';
 
-    expect(initialized.sort()).toEqual(['default-function', 'default-object']);
+    await expect(runtime.hydrate(element)).rejects.toThrow(expected);
+    await expect(runtime.hydrate(element)).rejects.toThrow(expected);
+
+    expect(resolveCalls).toBe(2);
+    expect(initCalls).toBe(0);
 
     runtime.destroy();
   });

@@ -787,11 +787,10 @@ The flows worth tracing:
   `getStrategy`/`getMediaQuery` is treated as a per-island background failure,
   not a scan-wide crash (handled in `schedule`).
 - **`normalizeIslandInit`** ([runtime.ts](../src/islands/runtime.ts))
-  accepts `{ init }`, `{ default: fn }`, and `{ default: { init } }` — flexible
-  module shapes, so the runtime doesn't care how an island was authored. The
-  resulting synchronous `init` may return cleanup, `null`, or `undefined`;
-  Promises and other values fail hydration through the direct/scheduled error
-  policy above.
+  accepts `{ init }` and `{ default: fn }`, covering named and direct default
+  ESM exports. The resulting synchronous `init` may return cleanup, `null`, or
+  `undefined`; Promises and other values fail hydration through the
+  direct/scheduled error policy above.
 - **`destroy`** ([runtime.ts](../src/islands/runtime.ts)) disposes the
   *union* of every tracked element, best-effort (Phase 1 again).
 

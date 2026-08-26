@@ -14,44 +14,13 @@ npm run examples:dev
 Then open the printed URL and go to `/enhance-basic/`. The live files are
 [`index.html`](./index.html) and [`counter.ts`](./counter.ts).
 
-## HTML
+## How It Works
 
-```html
-<section data-counter>
-  <p>Count: <span data-count>0</span></p>
-  <button type="button" data-increment>+1</button>
-</section>
-
-<script type="module" src="/assets/counter.js"></script>
-```
-
-## Client Module
-
-```js
-import { signal } from "domjuggler/core";
-import { enhance, on, text } from "domjuggler/dom";
-
-const root = document.querySelector("[data-counter]");
-
-if (root) {
-  const [count, setCount] = signal(0);
-
-  const cleanup = enhance(root, (scope) => {
-    const label = scope.querySelector("[data-count]");
-    const button = scope.querySelector("[data-increment]");
-
-    if (!label || !button) {
-      return;
-    }
-
-    text(label, count);
-    on(button, "click", () => setCount((value) => value + 1));
-  });
-
-  // Later, before removing or replacing root:
-  // cleanup();
-}
-```
+[`index.html`](./index.html) owns the counter markup and loads the example's
+TypeScript entry. [`counter.ts`](./counter.ts) selects that existing root,
+creates the count signal, and uses `enhance()` to bind its label and button in
+place. The returned cleanup is what a host calls before removing or replacing
+the root.
 
 ## Why `enhance()`
 

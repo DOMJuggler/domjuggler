@@ -876,6 +876,75 @@ describe('core reactivity', () => {
     expect(runs).toBe(1);
   });
 
+  test('initial effects preserve their error when draining queued effects also fails', () => {
+    const [source, setSource] = signal(0);
+    const [dependency, setDependency] = signal(0);
+    let initialRuns = 0;
+    let queuedRuns = 0;
+
+    effect(() => {
+      if (source() > 0) {
+        queuedRuns += 1;
+        throw new Error('secondary');
+      }
+    });
+
+    expect(() => {
+      effect(() => {
+        dependency();
+        initialRuns += 1;
+        setSource(1);
+        throw new Error('primary');
+      });
+    }).toThrow('primary');
+
+    expect(queuedRuns).toBe(1);
+
+    setDependency(1);
+    expect(initialRuns).toBe(1);
+  });
+
+  test('successful memos stay committed when their queued effect flush fails', () => {
+    const [source, setSource] = signal(0);
+    let memoRuns = 0;
+
+    effect(() => {
+      if (source() > 0) {
+        throw new Error('downstream');
+      }
+    });
+
+    const value = memo(() => {
+      memoRuns += 1;
+      setSource(1);
+      return 42;
+    });
+
+    expect(() => value()).toThrow('downstream');
+    expect(value()).toBe(42);
+    expect(memoRuns).toBe(1);
+  });
+
+  test('failed memos preserve their error when draining queued effects also fails', () => {
+    const [source, setSource] = signal(0);
+    let queuedRuns = 0;
+
+    effect(() => {
+      if (source() > 0) {
+        queuedRuns += 1;
+        throw new Error('secondary');
+      }
+    });
+
+    const value = memo(() => {
+      setSource(1);
+      throw new Error('primary');
+    });
+
+    expect(() => value()).toThrow('primary');
+    expect(queuedRuns).toBe(1);
+  });
+
   test('Promise-returning effect and root callbacks fail and dispose ownership', () => {
     const [count, setCount] = signal(0);
     let effectRuns = 0;

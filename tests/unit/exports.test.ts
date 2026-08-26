@@ -68,6 +68,26 @@ describe('public entry points', () => {
     expect('start' in runtime).toBe(false);
   });
 
+  test('island module types accept only named init or a direct default function', () => {
+    const assertTypes = (): void => {
+      const named: islands.IslandModuleLike = {
+        init: () => undefined,
+      };
+      const directDefault: islands.IslandModuleLike = {
+        default: () => undefined,
+      };
+
+      const nestedDefault: islands.IslandModuleLike = {
+        // @ts-expect-error default objects with init are not supported.
+        default: { init: () => undefined },
+      };
+
+      void [named, directDefault, nestedDefault];
+    };
+
+    expect(assertTypes).toBeTypeOf('function');
+  });
+
   test('signal setter updates the accessor value', () => {
     const [count, setCount] = core.signal(0);
 

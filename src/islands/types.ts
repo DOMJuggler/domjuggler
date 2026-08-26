@@ -28,14 +28,12 @@ export interface IslandModule<Props = unknown> {
 }
 
 /**
- * Flexible module shape a `resolve` implementation may return — a named
- * `init` export, a default export that is the init function, or a default
- * export object with an `init` method.
+ * Module shape a `resolve` implementation may return — either a named `init`
+ * export or a default export that is the init function.
  */
 export type IslandModuleLike<Props = unknown> =
   | IslandModule<Props>
-  | { default: IslandInit<Props> | IslandModule<Props> }
-  | { init: IslandInit<Props> };
+  | { default: IslandInit<Props> };
 
 /**
  * Shared configuration for `createIslandRuntime`.

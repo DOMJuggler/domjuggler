@@ -76,16 +76,16 @@ disabled button that hydration arms:
 
 ## Runtime Bootstrap
 
-```js
+The live implementation is [`islands.ts`](./islands.ts). This smaller,
+self-contained sketch is checked against the public API:
+
+```js verify
 import { createIslandRuntime } from "domjuggler/islands";
 
-// A static resolver map keeps a bundler's dynamic-import analysis happy and
-// mirrors how a real site maps island names to built chunks.
-const modules = {
-  counter: () => import("./islands/counter.js"),
-  flaky: () => import("./islands/flaky.js"),
-  "lazy-panel": () => import("./islands/lazy-panel.js"),
-};
+// Real applications map these names to static dynamic-import expressions.
+const modules = new Map([
+  ["counter", async () => ({ init: () => undefined })],
+]);
 
 const runtime = createIslandRuntime({
   // data-manual islands opt out of scanning and are hydrated explicitly.
@@ -93,7 +93,7 @@ const runtime = createIslandRuntime({
   idleTimeout: 2000,
   visibleRootMargin: "200px 0px",
   resolve: (name) => {
-    const load = modules[name];
+    const load = modules.get(name);
     if (!load) {
       throw new Error(`Unknown island: ${name}`);
     }
@@ -101,21 +101,23 @@ const runtime = createIslandRuntime({
   },
   // Scheduled (load/idle/visible/media) background failures are reported here,
   // defaulting to console.error. Direct hydrate() calls reject to their caller
-  // instead. Report visibly, not only to the console.
+  // instead.
   onError: (error, _element, name) => {
-    reportToPageLog(`Island "${name}" failed`, error);
+    console.error(`Island "${name ?? "unknown"}" failed`, error);
   },
 });
 
 // The returned cleanup disposes exactly the generations this scan observed or
-// created; scan again for fresh generations.
-let cleanup = runtime.scan(document);
+// created. Scan again to create fresh generations.
+const cleanup = runtime.scan(document);
 
-// Explicit disposal and retry:
-// cleanup();                        // dispose this scan's islands
-// cleanup = runtime.scan(document); // hydrate again as new generations
-// runtime.hydrate(element).catch(showError); // direct hydrate; retry by calling again
+// Later, before removing or replacing the scanned document:
+cleanup();
 ```
+
+The live implementation contains the real dynamic-import registry, visible page
+logging, lifecycle controls, explicit hydration, and retry behavior used by
+this example.
 
 ## Island Module
 

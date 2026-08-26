@@ -45,6 +45,8 @@ Behavior:
 - reads inside `memo()` or `effect()` track dependencies
 - writes compare with `Object.is`
 - same-value writes do not notify subscribers
+- writes commit before dependent effects flush; if an effect throws, the setter
+  propagates that error but the new value remains committed
 
 ### `memo<T>(fn)`
 
@@ -583,10 +585,6 @@ export function init(element, props) {}
 
 ```js verify
 export default function init(element, props) {}
-```
-
-```js verify
-export default { init(element, props) {} };
 ```
 
 Any other resolved value is an unsupported module shape and causes hydration to

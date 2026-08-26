@@ -111,6 +111,9 @@ propagates to whoever triggered the run (the initial `effect()` call, or the
 `signal` write that scheduled it). A throwing memo remains directly retryable;
 the failed dependent effect does not recover with it.
 
+A signal write commits before dependent effects flush. If an effect throws,
+the setter propagates that error but the new value remains committed.
+
 The runaway-update depth guard follows the same terminal rule: the effect that
 exceeds the per-flush limit is disposed before the unread queue tail is cleared
 and the error is thrown. Other effects remain live for later writes.

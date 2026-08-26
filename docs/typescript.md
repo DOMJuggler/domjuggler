@@ -340,11 +340,10 @@ const runtime = createIslandRuntime({
 const cleanup = runtime.scan(document);
 ```
 
-`IslandModuleLike` covers the shapes a module can take — a named `init` export, a
-default export that is the init function, or a default export object with an
-`init` method — so any of those resolves without a cast. See
-[Islands](./islands.md#treat-island-names-and-props-as-untrusted) for the full
-untrusted-input rationale.
+`IslandModuleLike` covers the shapes a module can take — a named `init` export
+or a default export that is the init function — so either resolves without a
+cast. See [Islands](./islands.md#treat-island-names-and-props-as-untrusted) for
+the full untrusted-input rationale.
 
 ## Exported Types
 
