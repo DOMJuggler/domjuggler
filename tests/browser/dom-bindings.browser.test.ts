@@ -236,12 +236,13 @@ describe('DOM bindings', () => {
     expect(typeof panel.style.setProperty).toBe('function');
   });
 
-  test('style bindings patch raw strings and kebab-case properties', () => {
+  test('style bindings patch kebab-case properties and stop after cleanup', () => {
     const root = document.createElement('main');
     const panel = document.createElement('section');
-    const [styles, setStyles] = signal<
-      string | Record<string, string | number | null>
-    >('color: red; --state: loading;');
+    const [styles, setStyles] = signal<Record<string, string | number | null>>({
+      '--state': 'loading',
+      color: 'red',
+    });
 
     panel.style.width = '10px';
     root.append(panel);
@@ -266,42 +267,10 @@ describe('DOM bindings', () => {
     expect(panel.style.getPropertyValue('--state')).toBe('');
 
     cleanup();
-    setStyles('color: green; font-size: 16px;');
+    setStyles({ color: 'green', 'font-size': '16px' });
 
     expect(panel.style.color).toBe('blue');
     expect(panel.style.fontSize).toBe('14px');
-  });
-
-  test('style string bindings preserve and update declaration priority', () => {
-    const root = document.createElement('main');
-    const panel = document.createElement('section');
-    const [styles, setStyles] = signal(
-      'color: red !important; font-size: 14px;',
-    );
-
-    root.append(panel);
-
-    enhance(root, () => {
-      style(panel, styles);
-    });
-
-    expect(panel.style.getPropertyValue('color')).toBe('red');
-    expect(panel.style.getPropertyPriority('color')).toBe('important');
-    expect(panel.style.getPropertyPriority('font-size')).toBe('');
-
-    // Same value, demoted priority: the declaration must be reapplied as a
-    // normal declaration, not left important.
-    setStyles('color: red; font-size: 14px;');
-
-    expect(panel.style.getPropertyValue('color')).toBe('red');
-    expect(panel.style.getPropertyPriority('color')).toBe('');
-
-    setStyles('color: red !important; font-size: 14px;');
-    expect(panel.style.getPropertyPriority('color')).toBe('important');
-
-    // Dropping the property clears an important declaration too.
-    setStyles('font-size: 14px;');
-    expect(panel.style.getPropertyValue('color')).toBe('');
   });
 
   test('prop treats direct functions as accessors and () => handler as a value', () => {

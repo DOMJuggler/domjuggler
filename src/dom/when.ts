@@ -26,9 +26,10 @@ import {
  * scope, so swapping disposes the outgoing branch's effects, cleanups, and
  * DOM before the incoming branch renders. If the initial render throws, its
  * scope and the region anchors are removed before the error is rethrown. If a
- * later branch render throws, the outgoing branch is already gone, the failed
- * incoming scope is disposed, and the controlling effect stops; dispose and
- * recreate the region before retrying.
+ * later branch render throws, structural reconciliation is terminal: the
+ * failed incoming scope is disposed and the controlling effect stops. The
+ * outgoing branch was already disposed, so the region remains empty; dispose
+ * and recreate it before retrying.
  *
  * Calling the returned cleanup from a later condition, render, fallback, or
  * outgoing-branch cleanup stops the current swap without a structural DOM

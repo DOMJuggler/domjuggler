@@ -204,6 +204,41 @@ describe('core reactivity', () => {
     expect(runs).toBe(1);
   });
 
+  // A memo's finalizer lives on its own child owner, so disposal must reach it
+  // through disposeChildren() before the enclosing owner's cleanups run. Leave
+  // the memo *dirty* at teardown: a memo that was still live would recompute
+  // against the newer signal value, so the cached answer is what distinguishes
+  // child-first disposal from cleanup-first disposal.
+  test('an enclosing cleanup can read a memo cached by its child owner', () => {
+    const [count, setCount] = signal(1);
+    let disposeRoot!: () => void;
+    let persisted: number | undefined;
+    let runsAtCleanup = 0;
+    let runs = 0;
+
+    root((dispose) => {
+      disposeRoot = dispose;
+      const doubled = memo(() => {
+        runs += 1;
+        return count() * 2;
+      });
+
+      expect(doubled()).toBe(2);
+
+      onCleanup(() => {
+        persisted = doubled();
+        runsAtCleanup = runs;
+      });
+    });
+
+    setCount(5);
+    disposeRoot();
+
+    // A live memo would have recomputed to 10 on this read.
+    expect(persisted).toBe(2);
+    expect(runsAtCleanup).toBe(1);
+  });
+
   test('reading a disposed memo without a cached value throws', () => {
     let disposeRoot!: () => void;
     let readMemo!: () => number;

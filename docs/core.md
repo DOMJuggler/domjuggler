@@ -59,8 +59,9 @@ Behavior:
 - tracks upstream signals and memos
 - avoids waking downstream subscribers when recomputed output is equal by
   `Object.is`
-- reading after its owner is disposed returns the last cached value; it throws
-  only if the memo was disposed before it ever computed
+- after its owner is disposed, answers from its cache so cleanups can still read
+  derived values during teardown; if it never computed, it has no cached value
+  to return and reading it throws
 - dependency collection is synchronous; an async memo only tracks reads before
   its first `await`, so use an explicit async/resource layer instead
 - there is no standalone disposer: a memo created outside any owner stays

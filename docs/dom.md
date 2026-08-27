@@ -261,7 +261,6 @@ Patches controlled inline style properties while preserving unrelated inline
 styles.
 
 ```js
-style(panel, "opacity: 1; --state: open;");
 style(panel, () => ({
   color: "green",
   "font-size": "14px",
@@ -272,7 +271,6 @@ style(panel, () => ({
 
 Supported values:
 
-- CSS declaration string
 - object of property names to string, number, null, or undefined
 
 Notes:
@@ -285,20 +283,8 @@ Notes:
   such as `"14px"` for a length property (unitless properties such as
   `opacity` may use numbers)
 - numeric `0` is set as `"0"`, not cleared
-- string values keep each declaration's priority: `color: red !important`
-  stays important when reapplied (the object form has no priority syntax)
-
-String style values are parsed as CSS declarations on every update, which
-allocates a throwaway element to do the parsing. For styles that change often,
-prefer the object form — it is applied property-by-property with no parse step:
-
-```js
-// Re-parses the CSS string on every change:
-style(panel, () => `opacity: ${open() ? 1 : 0}`);
-
-// No parse; updates only the named properties:
-style(panel, () => ({ opacity: open() ? 1 : 0 }));
-```
+- declaration priority is outside this helper's model; use a stylesheet or
+  `node.style.setProperty(name, value, "important")` when priority is required
 
 ## `on(target, type, handler, options)`
 
@@ -363,16 +349,12 @@ Behavior:
   leaves the condition unchanged keeps the current branch and its state
 - only the region between the anchors is touched; surrounding markup is left
   alone
-- if the initial branch render throws, its scope and both anchors are removed
-  before the error is rethrown
-- if a later branch render throws, the outgoing branch has already been
-  disposed; the failed incoming scope is rolled back, the region remains empty
-  between its anchors, and the controlling effect stops, so use the returned
-  cleanup and recreate the region before retrying
 - calling the returned cleanup from a later condition, render, fallback, or
   outgoing branch-cleanup callback stops that swap without a structural DOM
   error; an in-progress incoming scope is rolled back, the region remains
   disposed, and user cleanup errors still surface
+- a render failure is terminal for the region — see
+  [Region render failures](#region-render-failures)
 - returns a cleanup that disposes the active branch and removes the anchors
 
 Use `options.before` to insert the region before an existing child of `parent`
@@ -421,18 +403,29 @@ Behavior:
   scope's effects, cleanups, and DOM
 - reconciliation uses start/end synchronisation plus a keyed map for the middle;
   it favors correctness and linear common cases over minimal DOM moves
-- row rendering is transactional: an initial failure removes all rows and
-  anchors; a later failure rolls back rows created by that attempt and keeps the
-  previously committed list
 - calling the returned cleanup from a later `list`, `key`, `render`, or outgoing
   row-cleanup callback stops that reconciliation without a structural DOM error;
   any rows created by the interrupted attempt are rolled back, the region
   remains disposed, and user cleanup errors from that rollback still surface
-- an error during a reactive update still stops the controlling effect; use the
-  returned cleanup and recreate the region before retrying
+- a render failure is terminal for the region — see
+  [Region render failures](#region-render-failures)
 - returns a cleanup that disposes every row and removes the anchors
 
 Use `options.before` to insert the list before an existing child of `parent`.
+
+## Region render failures
+
+A render failure is terminal for the region's structural reconciliation. On an
+initial render, the partially created scope and anchors are removed before the
+error is rethrown because no cleanup handle can be returned. During a reactive
+update, the failed incoming scope is disposed, the controlling effect stops,
+and the region must be disposed and recreated before retrying.
+
+Already-committed content is not otherwise touched. `when()` disposes its
+outgoing branch before rendering the incoming branch, so nothing remains after
+a failed swap. `each()` defers row removal until every new row renders, so its
+previous rows remain and their own bindings keep updating until the region is
+disposed.
 
 ## Static Values vs Accessors
 

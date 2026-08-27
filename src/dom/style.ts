@@ -2,31 +2,23 @@ import type { Cleanup, MaybeAccessor } from '../core/types.js';
 import { bindValue } from './bind.js';
 
 /**
- * Accepted shapes for inline styles:
- * - `"color: red; font-size: 14px"` — a raw CSS string
- * - `{ color: 'red', fontSize: '14px' }` — an object of CSS properties
- *   (CSS custom properties like `"--brand"` are also supported)
+ * An object of inline CSS properties. CSS custom properties such as
+ * `"--brand"`, kebab-case names, and camelCase names are supported.
  */
-export type StyleValue =
-  | string
-  | Record<string, string | number | null | undefined>;
+export type StyleValue = Record<string, string | number | null | undefined>;
 
 /**
  * Applies inline styles to an HTMLElement.
- * - String values are parsed as CSS declarations and patched by property
- *   name; declaration priority (`!important`) is preserved.
- * - Object values are applied property-by-property. CSS custom properties
- *   and kebab-case names use `setProperty()`; camelCase properties are
- *   assigned directly to the `CSSStyleDeclaration`. Non-style CSSOM members
- *   such as `cssText` are ignored.
- * - Numeric values are stringified as-is; units are not inferred. Use strings
- *   such as `'14px'` for length-valued properties.
- * Null/undefined property values are cleared (set to empty string). Accepts
- * both static values (one-shot write) and reactive accessors (kept in sync).
+ * CSS custom properties and kebab-case names use `setProperty()`; camelCase
+ * properties are assigned directly to the `CSSStyleDeclaration`. Non-style
+ * CSSOM members such as `cssText` are ignored. Numeric values are stringified
+ * as-is; units are not inferred, so use strings such as `'14px'` for
+ * length-valued properties. Null/undefined property values are cleared (set to
+ * empty string). Accepts both static values (one-shot write) and reactive
+ * accessors (kept in sync).
  *
  * @param node - The element whose inline style is patched.
- * @param value - A `StyleValue` (CSS string or property record), static or
- * reactive.
+ * @param value - A `StyleValue`, static or reactive.
  * @returns A cleanup that stops the binding.
  *
  * @example
@@ -41,77 +33,27 @@ export function style(
   let previousKeys = new Set<string>();
 
   return bindValue(value, (resolved) => {
-    const declarations = normalizeStyleValue(node, resolved);
+    const nextKeys = new Set(Object.keys(resolved));
 
     for (const name of previousKeys) {
-      if (!declarations.has(name)) {
-        applyStyleValue(node, name, '', '');
+      if (!nextKeys.has(name)) {
+        applyStyleValue(node, name, '');
       }
     }
 
-    for (const [name, declaration] of declarations) {
-      applyStyleValue(node, name, declaration.value, declaration.priority);
+    for (const [name, rawValue] of Object.entries(resolved)) {
+      applyStyleValue(node, name, rawValue == null ? '' : String(rawValue));
     }
 
-    previousKeys = new Set(declarations.keys());
+    previousKeys = nextKeys;
   });
 }
 
-interface StyleDeclaration {
-  readonly priority: string;
-  readonly value: string;
-}
-
-function normalizeStyleValue(
-  node: HTMLElement,
-  value: StyleValue,
-): Map<string, StyleDeclaration> {
-  if (typeof value === 'string') {
-    return parseCssText(node, value);
-  }
-
-  const declarations = new Map<string, StyleDeclaration>();
-
-  for (const [name, rawValue] of Object.entries(value)) {
-    declarations.set(name, {
-      priority: '',
-      value: rawValue == null ? '' : String(rawValue),
-    });
-  }
-
-  return declarations;
-}
-
-function parseCssText(
-  node: HTMLElement,
-  cssText: string,
-): Map<string, StyleDeclaration> {
-  const declarations = new Map<string, StyleDeclaration>();
-  const scratch = node.ownerDocument.createElement('div');
-
-  scratch.style.cssText = cssText;
-
-  for (let index = 0; index < scratch.style.length; index += 1) {
-    const name = scratch.style.item(index);
-    declarations.set(name, {
-      priority: scratch.style.getPropertyPriority(name),
-      value: scratch.style.getPropertyValue(name),
-    });
-  }
-
-  return declarations;
-}
-
-function applyStyleValue(
-  node: HTMLElement,
-  name: string,
-  value: string,
-  priority: string,
-): void {
-  // Direct assignment cannot carry a declaration priority, and CSS custom
-  // properties and kebab-case names must use setProperty in any case.
-  if (priority !== '' || name.startsWith('--') || name.includes('-')) {
-    node.style.setProperty(name, value, priority);
+function applyStyleValue(node: HTMLElement, name: string, value: string): void {
+  // CSS custom properties and kebab-case names are not CSSStyleDeclaration
+  // members, so they can only be written through setProperty.
+  if (name.startsWith('--') || name.includes('-')) {
+    node.style.setProperty(name, value);
     return;
   }
 

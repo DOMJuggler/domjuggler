@@ -115,8 +115,7 @@ import map — all three are covered in
 - [Architecture](https://github.com/domjuggler/domjuggler/blob/main/docs/architecture.md)
 - [Lifecycle and cleanup](https://github.com/domjuggler/domjuggler/blob/main/docs/lifecycle-and-cleanup.md)
 - [Islands](https://github.com/domjuggler/domjuggler/blob/main/docs/islands.md)
-- [Technical reading path](https://github.com/domjuggler/domjuggler/blob/main/docs/technical-tutorial.md)
-- [Code tour](https://github.com/domjuggler/domjuggler/blob/main/docs/code-tour.md) — a hands-on, foundation-first curriculum for reading the source
+- [Maintainer code tour](https://github.com/domjuggler/domjuggler/blob/main/docs/code-tour.md) — a hands-on, foundation-first curriculum for reading the source
 
 ## Running the examples
 

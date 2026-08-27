@@ -66,9 +66,10 @@ Behavior:
 - tracks dependencies synchronously; reads after an `await` are not tracked
 - recomputes when needed
 - equal output avoids unnecessary downstream work
-- once disposed it still answers reads with its last cached value, but its
-  computation no longer runs and its subscriptions are removed (reading a memo
-  disposed before its first computation throws)
+- once disposed it answers from its cache, so enclosing cleanups can still read
+  derived values during teardown; its computation no longer runs and its
+  subscriptions are removed. A memo disposed before its first computation has
+  no cached value to return, so reading it throws
 
 ### `effect(fn)`
 
@@ -356,7 +357,6 @@ style(panel, () => ({ "--height": `${height()}px`, opacity: 1 }));
 
 Accepted values:
 
-- CSS declaration string
 - object map of property names to string, number, null, or undefined
 
 Behavior:
@@ -368,7 +368,8 @@ Behavior:
   properties need strings such as `"14px"`
 - camelCase names are assigned directly
 - non-style CSSOM members such as `cssText` are ignored
-- string declarations keep their `!important` priority when reapplied
+- declaration priority is not represented; use a stylesheet or direct
+  `CSSStyleDeclaration.setProperty()` when priority is required
 - `null` and `undefined` clear a property
 
 ### `on(target, type, handler, options?)`
@@ -421,8 +422,10 @@ Behavior:
 - `options.before` inserts the region before an existing child of `parent`
 - an initial render failure disposes its branch scope and removes both anchors
   before rethrowing
-- a later branch-render failure leaves the region empty between its anchors and
-  stops the controlling effect; dispose and recreate the region before retrying
+- a later branch-render failure is terminal for structural reconciliation: the
+  failed scope is disposed and the controlling effect stops. Because the
+  outgoing branch was already disposed, the region remains empty; dispose and
+  recreate it before retrying
 - calling the returned cleanup from a later condition, render, fallback, or
   outgoing branch cleanup stops the swap without a structural DOM error; the
   incoming scope is rolled back, the region stays disposed, and user cleanup
@@ -471,14 +474,15 @@ Behavior:
   replacements update `item()` and reorders update `index()` without re-running
   render
 - `options.before` inserts the list before an existing child of `parent`
-- row-render failures roll back new rows; initial failure also removes the
-  anchors, while update failure preserves the previously committed rows
+- an initial row-render failure rolls back every row and removes the anchors
+- a later row-render failure is terminal for structural reconciliation: new
+  rows are rolled back and the controlling effect stops, while the previously
+  committed rows remain and their own bindings keep updating until disposal;
+  dispose and recreate the region before retrying
 - calling the returned cleanup from a later list, key, render, or outgoing row
   cleanup stops reconciliation without a structural DOM error; new rows are
   rolled back, the region stays disposed, and rollback cleanup errors still
   surface
-- a failed reactive update stops the controlling effect; dispose and recreate
-  the region before retrying
 - returns an idempotent cleanup that disposes every row and removes the anchors;
   an enclosing owner invokes that same teardown, and later calls are no-ops
 

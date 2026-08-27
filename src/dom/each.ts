@@ -49,9 +49,11 @@ const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
  * update the index accessor. Keys must be unique within the current list;
  * duplicates throw before reconciliation.
  *
- * Rendering is transactional: an initial failure removes all rows and anchors,
- * while a later row-render failure disposes only rows created by that attempt
- * and leaves the previously committed list intact.
+ * Rendering is transactional: an initial failure removes all rows and anchors.
+ * A later row-render failure is terminal for structural reconciliation: rows
+ * created by that attempt are disposed and the controlling effect stops, while
+ * the previously committed rows remain and their own bindings keep updating
+ * until the region is disposed. Dispose and recreate the region before retrying.
  * Calling the returned cleanup from a later list, key, render, or row-cleanup
  * callback stops reconciliation without a structural DOM error; rows created
  * earlier in that attempt are rolled back, and user cleanup errors still

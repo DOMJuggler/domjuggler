@@ -12,8 +12,9 @@ next. Read in order: every phase builds on the one before.
 
 - [Getting Started](./getting-started.md) and the task guides teach you to *use*
   the library.
-- [Technical Reading Path](./technical-tutorial.md) gives a bare file order.
-- **This document is a curriculum.** Each phase runs the same loop: **Read →
+- [API Reference](./api.md) and public JSDoc define the exact public contracts;
+  this tour explains how and why the implementation fulfills them.
+- **This document is a maintainer curriculum.** Each phase runs the same loop: **Read →
   Trace → Experiment → Verify.** You read a file, follow one concrete call path,
   run a small experiment that you *predict the outcome of first*, then open the
   test that locks the behaviour in.
@@ -486,9 +487,10 @@ reward a pause:
 - `root()` ([root.ts](../src/core/root.ts)) disposes itself if setup throws — the
   only error path in the core wrappers, and the safety net `enhance` builds on
   in Phase 5.
-- `memo` read-after-dispose: a disposed memo keeps serving its last value, but
-  *throws* if it was disposed before it ever computed
-  ([graph.ts](../src/internal/graph.ts)). Find the test for this.
+- `memo` read-after-dispose: a disposed memo answers from cache so enclosing
+  cleanups can read derived values during teardown. It throws only when it never
+  computed and therefore has no cached value
+  ([graph.ts](../src/internal/graph.ts)). Find the teardown test for this.
 - `types.ts` is the shared vocabulary (`Accessor`, `Setter`, `MaybeAccessor`,
   `Cleanup`) used by *every* layer above — `MaybeAccessor` in particular is the
   type that lets the DOM bindings in Phase 4 accept "static value or reactive
@@ -535,7 +537,7 @@ function:
 | `attr` | `setAttribute` / `removeAttribute` | set or remove | `false`/`null`/`undefined` **remove** (ARIA caveat) |
 | `prop` | `node[name] = v` | raw IDL property assignment | for `value`, `checked`, …; never bind untrusted to sink-like names |
 | `classList` | `classList.toggle`/`remove` | **controlled patch** — touches only its own keys | string / array / record |
-| `style` | `style.setProperty` / direct | **controlled patch** — touches only its own keys | CSS string or object |
+| `style` | `style.setProperty` / direct | **controlled patch** — touches only its own keys | property record |
 
 Two are worth studying closely because they encode the library's philosophy:
 
@@ -544,9 +546,10 @@ Two are worth studying closely because they encode the library's philosophy:
   classes / inline styles already on the server-rendered element survive. That is
   the **enhancement-first** principle showing up at the lowest level — compare
   with `text`, which fully owns and replaces its node's children.
-- `style` ([style.ts](../src/dom/style.ts)) parses a CSS *string* by
-  round-tripping it through a throwaway element's `style.cssText` — letting the
-  browser parse CSS instead of hand-rolling a parser.
+- `style` ([style.ts](../src/dom/style.ts)) uses `setProperty()` for custom and
+  kebab-case names, and direct CSSOM assignment for camelCase names. It ignores
+  non-style members such as `cssText` rather than letting a record replace the
+  element's entire inline declaration block.
 
 **Key question:** which bindings return a *real* cleanup vs `noop`, and when does
 it matter? (Only accessor bindings outside an owner scope — inside `enhance`/`root`
@@ -664,6 +667,10 @@ throwing *outgoing* cleanup normally surfaces *after* the incoming branch
 renders. If that cleanup disposes the region, the state guard stops the swap
 instead (Phase 1's pattern, applied to DOM).
 
+A branch-render failure terminates the controlling effect. Because `when`
+disposes the outgoing scope before it creates the incoming one, rollback leaves
+the anchors empty rather than keeping two branches' effects alive together.
+
 ### `each` — keyed list reconciliation
 
 The densest function in the repo: `reconcile`
@@ -679,12 +686,17 @@ items" into the minimal-ish set of mounts, moves, and disposes. Walk it slowly:
    |---|---|---|
    | only new remain | [each.ts](../src/dom/each.ts) | mount the new rows |
    | only old remain | [each.ts](../src/dom/each.ts) | dispose the leftover rows |
-   | mixed middle | [each.ts](../src/dom/each.ts) | build a `key → newIndex` map, reuse matches, create the unmatched, **place right-to-left** carrying the reference node leftward (`refAfter`, [each.ts](../src/dom/each.ts)), and only then dispose the leftover rows — so a failed render leaves the committed list intact |
+   | mixed middle | [each.ts](../src/dom/each.ts) | build a `key → newIndex` map, reuse matches, create the unmatched, **place right-to-left** carrying the reference node leftward (`refAfter`, [each.ts](../src/dom/each.ts)), and only then dispose the leftover rows |
 
    The right-to-left placement is a deliberate low-level choice: seeding the
    insertion reference once and carrying it leftward keeps placement **linear**
    even when some rows render no nodes, where a per-row forward rescan could
    degrade toward O(n²).
+
+   Deferring removal is also the rollback boundary: if a new row throws, only
+   rows created by that attempt are disposed. The controlling effect terminates,
+   but the previously committed row scopes remain attached to the region owner,
+   so their own bindings continue updating until the region is disposed.
 
 Three design decisions to internalise: there is **no longest-increasing-subsequence
 pass** — correctness and linear common-case behaviour are chosen over strictly
@@ -899,9 +911,11 @@ these:
 - **Module singletons** (`execution-context.ts`: `activeComputation`,
   `activeOwner`; `graph.ts`: `batchDepth`, `executionDepth`, `effectQueue`) →
   **one domjuggler per page**.
-- **Finalizers run before user cleanups** on dispose, so graph nodes leave the
-  network before any cleanup can trigger more reactive work. `clearOwner`
-  (re-run) does **not** run finalizers; `disposeOwner` (permanent) does.
+- **Permanent owner disposal** runs the current owner's finalizers, recursively
+  disposes its child owners, and then runs the current owner's user cleanups.
+  A memo child is therefore finalized before an enclosing cleanup can read its
+  cache. `clearOwner` (re-run) does **not** run finalizers; `disposeOwner`
+  (permanent) does.
 - **Teardown is LIFO and best-effort, first-error-wins**, with a `NO_ERROR`/
   `caught` sentinel so `throw undefined` is never swallowed.
 - **Dependencies are dynamic** — re-collected (`cleanupSources` then re-track)

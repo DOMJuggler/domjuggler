@@ -236,9 +236,10 @@ active branch or list row runs inside its own owner scope.
 
 - swapping a `when()` branch disposes the previous branch's effects, cleanups,
   and DOM before the next branch renders
-- if a new `when()` branch throws while rendering, its partial scope is
-  disposed, the region remains empty, and the controlling effect stops; dispose
-  and recreate the region before retrying
+- if an incoming branch or row throws during a reactive update, its partial
+  scope is disposed and structural reconciliation stops; `when()` remains empty,
+  while `each()` keeps its previously committed rows and their bindings alive.
+  Dispose and recreate the region before retrying
 - if a later `when()` condition, render, fallback, or outgoing branch cleanup
   calls the region's own cleanup, the current swap stops, any in-progress scope
   is rolled back, and the disposed region stays empty

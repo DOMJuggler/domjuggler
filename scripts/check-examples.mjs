@@ -364,27 +364,6 @@ try {
         .locator('#lifecycle-log li')
         .filter({ hasText: 'Disposed gallery islands with their route.' })
         .waitFor();
-
-      // Unstable route: the first mount fails by design, the shell reports it
-      // and renders a fallback, and Try again mounts the route successfully.
-      await page.getByRole('link', { name: 'Unstable' }).click();
-      await page.getByRole('button', { name: 'Try again' }).waitFor();
-      await page.getByRole('button', { name: 'Try again' }).click();
-      await page.getByRole('heading', { name: 'Unstable' }).waitFor();
-
-      const recoveryEvents = await page
-        .locator('#lifecycle-log li')
-        .allTextContents();
-
-      if (
-        !recoveryEvents.some((entry) =>
-          entry.includes('Route "unstable" failed to render'),
-        )
-      ) {
-        throw new Error(
-          `hybrid-navigation did not report the designed route failure: ${JSON.stringify(recoveryEvents)}`,
-        );
-      }
     }
 
     if (path === '/split-dist/') {

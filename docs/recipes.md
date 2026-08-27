@@ -350,9 +350,10 @@ if (panel) {
 The branch re-renders only when the boolean actually flips, so unrelated signal
 changes leave the open panel — and any state inside it — untouched.
 
-If a branch throws during a later flip, `when()` disposes its partial scope and
-leaves the anchored region empty. That failure stops the controlling effect;
-call the returned cleanup and recreate the region before retrying.
+If a branch throws during a later flip, structural reconciliation stops and the
+region must be disposed and recreated. See
+[Region render failures](./dom.md#region-render-failures) for the shared
+`when()` / `each()` failure rule.
 
 ## Render a keyed list with `each()`
 

@@ -159,8 +159,8 @@ prop(input, "value", () => text());   // value must resolve to a string
 ```
 
 `classList()` takes a `ClassListValue` (a class string, a `readonly string[]`,
-or a `Record<string, boolean>` map) and `style()` takes a `StyleValue` (a CSS
-string or a `Record<string, string | number | null | undefined>`):
+or a `Record<string, boolean>` map) and `style()` takes a `StyleValue`
+(`Record<string, string | number | null | undefined>`):
 
 ```ts
 classList(panel, () => ({ "is-open": open(), "is-busy": saving() }));

@@ -532,6 +532,164 @@ describe('each', () => {
     expect(list.created).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
+  test('seeded reconciliation sequences preserve row model invariants', () => {
+    interface ModelItem {
+      readonly key: string;
+      readonly label: string;
+    }
+
+    interface ObservedRow {
+      cleanupCount: number;
+      readonly index: () => number;
+      readonly item: () => ModelItem;
+      readonly key: string;
+      node: HTMLElement | null;
+    }
+
+    const root = el('ul');
+    const keyPool = ['a', 'b', 'empty-a', 'c', 'd', 'empty-b', 'e', 'f'];
+    const emptyKeys = new Set(['empty-a', 'empty-b']);
+    let randomState = 0x5eed1234;
+    let step = 0;
+
+    const nextRandom = (limit: number): number => {
+      randomState = (Math.imul(randomState, 1_664_525) + 1_013_904_223) >>> 0;
+      return randomState % limit;
+    };
+    const makeItems = (keys: readonly string[]): readonly ModelItem[] =>
+      keys.map((key) => ({ key, label: `${key}@${step}` }));
+
+    const [items, setItems] = signal<readonly ModelItem[]>(
+      makeItems(['a', 'empty-a', 'b', 'c']),
+    );
+    const activeRows = new Map<string, ObservedRow>();
+    const observedRows: ObservedRow[] = [];
+
+    const stop = each(
+      root,
+      items,
+      (item) => item.key,
+      (item, index, key) => {
+        const row: ObservedRow = {
+          cleanupCount: 0,
+          index,
+          item,
+          key,
+          node: null,
+        };
+        activeRows.set(key, row);
+        observedRows.push(row);
+
+        onCleanup(() => {
+          row.cleanupCount += 1;
+
+          if (activeRows.get(key) === row) {
+            activeRows.delete(key);
+          }
+        });
+
+        if (emptyKeys.has(key)) {
+          return null;
+        }
+
+        row.node = el('li');
+        row.node.dataset.rowKey = key;
+        text(row.node, () => `${item().label}:${index()}`);
+        return row.node;
+      },
+    );
+
+    const assertModel = (expected: readonly ModelItem[]): void => {
+      const expectedDom: HTMLElement[] = [];
+
+      expected.forEach((modelItem, index) => {
+        const row = activeRows.get(modelItem.key);
+        expect(row).toBeDefined();
+        expect(row?.item()).toBe(modelItem);
+        expect(row?.index()).toBe(index);
+
+        if (row?.node) {
+          expect(row.node.textContent).toBe(`${modelItem.label}:${index}`);
+          expectedDom.push(row.node);
+        }
+      });
+
+      const actualDom = [...root.children];
+      expect(actualDom).toHaveLength(expectedDom.length);
+
+      expectedDom.forEach((node, index) => {
+        expect(actualDom[index]).toBe(node);
+      });
+
+      expect(
+        [...root.querySelectorAll<HTMLElement>('[data-row-key]')].map(
+          (node) => node.dataset.rowKey,
+        ),
+      ).toEqual(
+        expected
+          .filter((item) => !emptyKeys.has(item.key))
+          .map((item) => item.key),
+      );
+    };
+
+    let model = items();
+    assertModel(model);
+
+    for (step = 1; step <= 72; step += 1) {
+      const shuffledKeys = [...keyPool];
+
+      for (let index = shuffledKeys.length - 1; index > 0; index -= 1) {
+        const other = nextRandom(index + 1);
+        const held = shuffledKeys[index] as string;
+        shuffledKeys[index] = shuffledKeys[other] as string;
+        shuffledKeys[other] = held;
+      }
+
+      const nextModel = makeItems(
+        shuffledKeys.slice(0, nextRandom(keyPool.length + 1)),
+      );
+      const previousRows = new Map(activeRows);
+      const previousNodes = new Map(
+        [...previousRows].map(([key, row]) => [key, row.node]),
+      );
+
+      setItems(nextModel);
+
+      const nextKeys = new Set(nextModel.map((item) => item.key));
+
+      for (const [key, row] of previousRows) {
+        if (nextKeys.has(key)) {
+          expect(activeRows.get(key)).toBe(row);
+          expect(row.node).toBe(previousNodes.get(key));
+          expect(row.cleanupCount).toBe(0);
+        } else {
+          expect(row.cleanupCount).toBe(1);
+        }
+      }
+
+      for (const row of observedRows) {
+        expect(row.cleanupCount).toBe(activeRows.get(row.key) === row ? 0 : 1);
+      }
+
+      model = nextModel;
+      assertModel(model);
+    }
+
+    expect(
+      observedRows.filter((row) => row.key === 'empty-a').length,
+    ).toBeGreaterThan(1);
+    expect(observedRows.length).toBeGreaterThan(keyPool.length);
+
+    stop();
+
+    expect(root.childNodes).toHaveLength(0);
+    expect(activeRows.size).toBe(0);
+
+    for (const row of observedRows) {
+      expect(row.cleanupCount).toBe(1);
+    }
+  });
+
   test('replacing all items disposes old rows and creates new ones', () => {
     const list = setupList(['a', 'b']);
 
@@ -1284,6 +1442,7 @@ describe('region render errors', () => {
   test('failed mixed reconciliation preserves rows pending removal', () => {
     const root = el('ul');
     const [items, setItems] = signal<readonly string[]>(['a', 'old']);
+    const [tick, setTick] = signal(0);
     const disposed: string[] = [];
 
     const stop = each(
@@ -1300,7 +1459,9 @@ describe('region render errors', () => {
         onCleanup(() => {
           disposed.push(value);
         });
-        return el('li', value);
+        const li = el('li');
+        text(li, () => `${value}:${tick()}`);
+        return li;
       },
     );
 
@@ -1310,7 +1471,15 @@ describe('region render errors', () => {
 
     expect(
       [...root.querySelectorAll('li')].map((li) => li.textContent),
-    ).toEqual(['a', 'old']);
+    ).toEqual(['a:0', 'old:0']);
+    expect(disposed).toEqual(['b']);
+
+    setTick(1);
+    setItems(['ignored']);
+
+    expect(
+      [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['a:1', 'old:1']);
     expect(disposed).toEqual(['b']);
 
     stop();

@@ -1,9 +1,9 @@
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
-// Minimal ambient typing for the Node `process` global so this config can read
-// an env var without depending on @types/node (which the repo intentionally
-// avoids — see examples/tsconfig.json).
+// This config is type-checked by tsconfig.json, where ambient types are limited
+// to Vitest globals; Node types are scoped to tsconfig.scripts.json. Keep the
+// minimal process declaration needed to read the browser-selection variable.
 declare const process: { env: Record<string, string | undefined> };
 
 // Which browsers the browser-test project runs is selected via
