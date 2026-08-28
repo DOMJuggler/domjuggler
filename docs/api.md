@@ -334,6 +334,10 @@ Accepted values:
 - readonly string array
 - object map of class names to booleans
 
+Every shape splits on whitespace, so an object key may name several classes
+(`{ "is-open is-visible": true }`). When two keys name the same class, the last
+entry wins.
+
 Behavior:
 
 - string and array values are split on whitespace

@@ -7,6 +7,9 @@ import { bindValue } from './bind.js';
  * - `["foo", "bar"]` — an array of class names
  * - `{ foo: true, bar: false }` — an object where truthy values include the
  *   key
+ *
+ * Every shape splits on whitespace, so a key may name several classes:
+ * `{ "foo bar": true }` matches `"foo bar"`.
  */
 export type ClassListValue =
   | string
@@ -69,11 +72,20 @@ function normalizeClassListValue(value: ClassListValue): {
   const keys = new Set<string>();
   const enabled = new Set<string>();
 
+  // Object keys are split like the string and array forms, so `{ "foo bar":
+  // true }` controls two classes instead of reaching DOMTokenList with an
+  // invalid token. Splitting lets two keys name the same class, so a falsy
+  // entry clears an earlier truthy one — last entry wins, matching how a
+  // duplicate literal key already behaves.
   for (const [className, isEnabled] of Object.entries(value)) {
-    keys.add(className);
+    for (const name of splitClassNames(className)) {
+      keys.add(name);
 
-    if (isEnabled) {
-      enabled.add(className);
+      if (isEnabled) {
+        enabled.add(name);
+      } else {
+        enabled.delete(name);
+      }
     }
   }
 

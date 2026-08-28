@@ -250,7 +250,11 @@ Supported values:
 
 - string: split by whitespace
 - array of strings: each string is split by whitespace
-- object map: truthy values add the key, falsy values remove the key
+- object map: each key is split by whitespace; truthy values add its classes,
+  falsy values remove them
+
+Because keys are split, `{ "is-open is-visible": open() }` controls both
+classes. When two keys name the same class, the last entry wins.
 
 Only classes controlled by this binding are removed on later updates. Classes
 that were already on the element from SSR or third-party code are preserved.

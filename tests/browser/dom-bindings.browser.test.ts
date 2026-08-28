@@ -175,6 +175,63 @@ describe('DOM bindings', () => {
     ]);
   });
 
+  test('class object keys split on whitespace like the other shapes', () => {
+    const root = document.createElement('main');
+    const panel = document.createElement('section');
+    const [open, setOpen] = signal(true);
+
+    panel.className = 'ssr';
+    root.append(panel);
+
+    enhance(root, () => {
+      // A multi-token key would reach DOMTokenList.toggle() unsplit and throw
+      // InvalidCharacterError for both truthy and falsy values.
+      classList(panel, () => ({ 'is-open from-object': open() }));
+    });
+
+    expect([...panel.classList].sort()).toEqual([
+      'from-object',
+      'is-open',
+      'ssr',
+    ]);
+
+    // A binding that survives the update proves the effect stayed alive: a
+    // throw here would kill it and freeze the element at its last classes.
+    setOpen(false);
+
+    expect([...panel.classList].sort()).toEqual(['ssr']);
+
+    setOpen(true);
+
+    expect([...panel.classList].sort()).toEqual([
+      'from-object',
+      'is-open',
+      'ssr',
+    ]);
+  });
+
+  test('class object keys tolerate empty and padded tokens', () => {
+    const panel = document.createElement('section');
+
+    panel.className = 'ssr';
+
+    classList(panel, { '': true, '  spaced   out  ': true });
+
+    expect([...panel.classList].sort()).toEqual(['out', 'spaced', 'ssr']);
+  });
+
+  test('a later class object key overrides an earlier split key', () => {
+    const panel = document.createElement('section');
+
+    classList(panel, { 'btn btn-primary': true, 'btn-primary': false });
+
+    expect([...panel.classList].sort()).toEqual(['btn']);
+
+    classList(panel, { 'btn-primary': false, 'btn btn-primary': true });
+
+    expect([...panel.classList].sort()).toEqual(['btn', 'btn-primary']);
+  });
+
   test('style object bindings update controlled properties', () => {
     const root = document.createElement('main');
     const panel = document.createElement('section');
