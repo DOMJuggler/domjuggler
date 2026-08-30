@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { effect, onCleanup, signal } from '../../src/core/index.js';
-import { createIslandRuntime } from '../../src/islands/index.js';
+import { mount } from '../../src/dom/index.js';
+import {
+  createIslandRuntime,
+  type IslandModuleLike,
+} from '../../src/islands/index.js';
 import { setBody } from './helpers.js';
 
 // Polls until `predicate` is true or the timeout elapses. Used because
@@ -2044,5 +2048,633 @@ describe('islands strategy validation and fallbacks', () => {
     );
 
     dispose();
+  });
+});
+
+// A scheduled island can lose its host before the module arrives: a parent
+// island takes over its own contents with mount(), a route view is swapped, or
+// the element is simply removed. Hydration must stop rather than initialise an
+// element that is no longer on the page. The mirror case matters just as much:
+// scanning a DocumentFragment is supported, so "not connected" alone cannot be
+// the test either. These tests cover activation, not retention — a scheduled
+// visible/media generation is still tracked until it activates or its cleanup
+// runs.
+describe('islands placement guard', () => {
+  test('an idle island removed before activation never hydrates', async () => {
+    setBody('<div data-island="demo" data-client="idle" id="host"></div>');
+    const host = document.querySelector('#host');
+
+    // The idle callback is driven explicitly rather than waited on. Left to
+    // real timing this test would pass even if activation never fired at all,
+    // which is the one outcome it must not be able to confuse with a pass.
+    let fireIdle: (() => void) | undefined;
+    const restoreRequest = replaceGlobal(
+      'requestIdleCallback',
+      (callback: () => void) => {
+        fireIdle = callback;
+        return 1;
+      },
+    );
+    const restoreCancel = replaceGlobal('cancelIdleCallback', () => {
+      fireIdle = undefined;
+    });
+
+    try {
+      let initCalls = 0;
+      let resolveCalls = 0;
+      const errors: unknown[] = [];
+      const runtime = createIslandRuntime({
+        onError: (error) => {
+          errors.push(error);
+        },
+        resolve: async () => {
+          resolveCalls += 1;
+          return {
+            init() {
+              initCalls += 1;
+            },
+          };
+        },
+      });
+
+      const dispose = runtime.scan(document);
+      expect(fireIdle).toBeTypeOf('function');
+
+      host?.remove();
+      fireIdle?.();
+      await settle();
+
+      // Cancelled before the module was even requested, and silently: a removed
+      // island is an ordinary outcome, not a failure to report.
+      expect(resolveCalls).toBe(0);
+      expect(initCalls).toBe(0);
+      expect(errors).toEqual([]);
+
+      dispose();
+    } finally {
+      restoreRequest();
+      restoreCancel();
+    }
+  });
+
+  test('removing the whole scanned root cancels its islands', async () => {
+    setBody('<div id="route"><div data-island="demo"></div></div>');
+    const route = document.querySelector('#route');
+
+    let resolveCalls = 0;
+    let initCalls = 0;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => {
+        resolveCalls += 1;
+        return {
+          init() {
+            initCalls += 1;
+          },
+        };
+      },
+    });
+
+    const dispose = runtime.scan(route as Element);
+    // A removed subtree still contains its descendants, so containment alone
+    // would keep this island hydrating. The root was connected at scan time,
+    // so being connected is what it is held to.
+    route?.remove();
+    await settle();
+
+    expect(resolveCalls).toBe(0);
+    expect(initCalls).toBe(0);
+    expect(errors).toEqual([]);
+
+    dispose();
+  });
+
+  test('a child island removed by its parent mount() never hydrates', async () => {
+    setBody(
+      '<div data-island="parent"><div data-island="child" id="child"></div></div>',
+    );
+    const child = document.querySelector('#child');
+
+    let parentInits = 0;
+    let childInits = 0;
+    let releaseChild: (() => void) | undefined;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: (name) => {
+        if (name === 'parent') {
+          return Promise.resolve({
+            init(element: Element) {
+              parentInits += 1;
+              // The parent owns its contents, so mount() clears them — taking
+              // the child island's host with them. Returning the mount cleanup
+              // is the island contract: the scope is torn down with the island.
+              return mount(element as HTMLElement, (scope) => {
+                scope.append(document.createTextNode('parent owns this'));
+              });
+            },
+          });
+        }
+
+        // Held open deliberately: the test releases it after the parent has
+        // taken over, so the child's module lands when its host is already
+        // gone. Timing is driven, not waited on.
+        return new Promise<IslandModuleLike>((resolveModule) => {
+          releaseChild = () => {
+            resolveModule({
+              init() {
+                childInits += 1;
+              },
+            });
+          };
+        });
+      },
+    });
+
+    const dispose = runtime.scan(document);
+    await waitFor(() => parentInits === 1 && releaseChild !== undefined);
+
+    // The parent has already cleared its contents; now let the child's module
+    // arrive for a host that is no longer in the document.
+    releaseChild?.();
+    await settle();
+
+    expect(parentInits).toBe(1);
+    expect(childInits).toBe(0);
+    expect(child?.isConnected).toBe(false);
+    expect(errors).toEqual([]);
+    expect(document.body.textContent).toContain('parent owns this');
+
+    dispose();
+  });
+
+  test('an element removed while its module loads never initialises', async () => {
+    setBody('<div data-island="demo" id="host"></div>');
+    const host = document.querySelector('#host');
+
+    let initCalls = 0;
+    let releaseModule: (() => void) | undefined;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: () =>
+        new Promise<IslandModuleLike>((resolveModule) => {
+          releaseModule = () => {
+            resolveModule({
+              init() {
+                initCalls += 1;
+              },
+            });
+          };
+        }),
+    });
+
+    const dispose = runtime.scan(document);
+    await waitFor(() => releaseModule !== undefined);
+
+    // The request is already in flight; the host leaves before it settles.
+    host?.remove();
+    releaseModule?.();
+    await settle();
+
+    expect(initCalls).toBe(0);
+    expect(errors).toEqual([]);
+
+    dispose();
+  });
+
+  test('a scanned fragment hydrates while still detached', async () => {
+    const fragment = document.createDocumentFragment();
+    const host = document.createElement('div');
+    host.setAttribute('data-island', 'demo');
+    fragment.append(host);
+
+    const hosts: Element[] = [];
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init(element: Element) {
+          hosts.push(element);
+        },
+      }),
+    });
+
+    const dispose = runtime.scan(fragment);
+    await waitFor(() => hosts.length === 1);
+
+    // Still inside the root it was scanned in, so it hydrates even though it
+    // has never been connected to the document.
+    expect(hosts).toEqual([host]);
+    expect(host.isConnected).toBe(false);
+
+    dispose();
+  });
+
+  test('a scanned fragment inserted before activation still hydrates', async () => {
+    setBody('<div id="app"></div>');
+    const app = document.querySelector('#app');
+
+    const fragment = document.createDocumentFragment();
+    const host = document.createElement('div');
+    host.setAttribute('data-island', 'demo');
+    fragment.append(host);
+
+    let initCalls = 0;
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+        },
+      }),
+    });
+
+    const dispose = runtime.scan(fragment);
+    // Inserted synchronously, before the load strategy's microtask activates
+    // it. Moving out of the scanning root is fine: it is connected now.
+    app?.append(fragment);
+
+    await waitFor(() => initCalls === 1);
+    expect(host.isConnected).toBe(true);
+
+    dispose();
+  });
+
+  test('a getName that removes the host skips the module request', async () => {
+    setBody('<div data-island="demo" id="host"></div>');
+    const host = document.querySelector('#host');
+
+    let resolveCalls = 0;
+    let initCalls = 0;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      getName: (element) => {
+        // User code between the first guard and resolve(): the host can be
+        // gone by the time the name is known.
+        host?.remove();
+        return element.getAttribute('data-island');
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => {
+        resolveCalls += 1;
+        return {
+          init() {
+            initCalls += 1;
+          },
+        };
+      },
+    });
+
+    const dispose = runtime.scan(document);
+    await settle();
+
+    expect(resolveCalls).toBe(0);
+    expect(initCalls).toBe(0);
+    expect(errors).toEqual([]);
+
+    dispose();
+  });
+
+  test('a getProps that removes the host never reaches init()', async () => {
+    setBody('<div data-island="demo" id="host"></div>');
+    const host = document.querySelector('#host');
+
+    let initCalls = 0;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      getProps: (element) => {
+        // getProps() is the last callback before init(); removing the host
+        // here must still cancel rather than initialise off-DOM.
+        host?.remove();
+        return element.getAttribute('data-props');
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+        },
+      }),
+    });
+
+    const dispose = runtime.scan(document);
+    await settle();
+
+    expect(initCalls).toBe(0);
+    expect(errors).toEqual([]);
+
+    dispose();
+  });
+
+  test('a getProps that calls destroy() never reaches init()', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    let initCalls = 0;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      getProps: (element) => {
+        // Invalidates the generation rather than the placement — the token
+        // recheck has to sit after getProps() for this to be caught.
+        runtime.destroy();
+        return element.getAttribute('data-props');
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+        },
+      }),
+    });
+
+    const dispose = runtime.scan(document);
+    await settle();
+
+    expect(initCalls).toBe(0);
+    expect(errors).toEqual([]);
+
+    dispose();
+  });
+
+  test('a getName that removes the host is silent, not a missing-name error', async () => {
+    setBody('<div data-island="demo" id="host"></div>');
+    const host = document.querySelector('#host');
+
+    const errors: unknown[] = [];
+    let resolveCalls = 0;
+    const runtime = createIslandRuntime({
+      getName: () => {
+        // Removes the host and reports no name. The placement recheck has to
+        // run ahead of the missing-name validation, or this surfaces as an
+        // error about a name nobody is waiting on.
+        host?.remove();
+        return null;
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => {
+        resolveCalls += 1;
+        return { init() {} };
+      },
+    });
+
+    const dispose = runtime.scan(document);
+    await settle();
+
+    expect(errors).toEqual([]);
+    expect(resolveCalls).toBe(0);
+
+    dispose();
+  });
+
+  test('a rejected resolve still reports even after the host is removed', async () => {
+    setBody('<div data-island="demo" id="host"></div>');
+    const host = document.querySelector('#host');
+
+    let rejectModule: (() => void) | undefined;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: () =>
+        new Promise<IslandModuleLike>((_resolveModule, reject) => {
+          rejectModule = () => {
+            reject(new Error('resolve failed'));
+          };
+        }),
+    });
+
+    const dispose = runtime.scan(document);
+    await waitFor(() => rejectModule !== undefined);
+
+    host?.remove();
+    rejectModule?.();
+    await settle();
+
+    // Silence is for cancellation, not for failure: the placement guard sits
+    // after a *successful* resolution, so a rejection still reaches onError.
+    expect(errors).toHaveLength(1);
+    expect(firstError(errors).message).toBe('resolve failed');
+
+    dispose();
+  });
+
+  test('a shadow root is not covered by the fragment exception', async () => {
+    setBody('<div id="app"></div>');
+    const app = document.querySelector('#app');
+
+    // Host starts detached, so the shadow root is disconnected at scan time —
+    // the shape that a plain "was it detached when scanned?" rule would wave
+    // through. Unlike an ordinary fragment, a shadow root never empties, so it
+    // would go on vouching for this island forever.
+    const shadowHost = document.createElement('div');
+    const shadow = shadowHost.attachShadow({ mode: 'open' });
+    const island = document.createElement('div');
+    island.setAttribute('data-island', 'demo');
+    shadow.append(island);
+
+    let releaseModule: (() => void) | undefined;
+    let initCalls = 0;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: () =>
+        new Promise<IslandModuleLike>((resolveModule) => {
+          releaseModule = () => {
+            resolveModule({
+              init() {
+                initCalls += 1;
+              },
+            });
+          };
+        }),
+    });
+
+    const dispose = runtime.scan(shadow);
+    app?.append(shadowHost);
+    await waitFor(() => releaseModule !== undefined);
+
+    // Inserting the host did not move the shadow children out.
+    expect(shadow.contains(island)).toBe(true);
+
+    shadowHost.remove();
+    releaseModule?.();
+    await settle();
+
+    expect(initCalls).toBe(0);
+    expect(errors).toEqual([]);
+
+    dispose();
+  });
+
+  test('an island in an attached shadow root still hydrates', async () => {
+    setBody('<div id="app"></div>');
+    const app = document.querySelector('#app');
+
+    const shadowHost = document.createElement('div');
+    app?.append(shadowHost);
+    const shadow = shadowHost.attachShadow({ mode: 'open' });
+    const island = document.createElement('div');
+    island.setAttribute('data-island', 'demo');
+    shadow.append(island);
+
+    let initCalls = 0;
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+        },
+      }),
+    });
+
+    const dispose = runtime.scan(shadow);
+    // Excluding shadow roots from the exception must not exclude them from
+    // hydration: an island inside an attached shadow root is connected.
+    await waitFor(() => initCalls === 1);
+    expect(island.isConnected).toBe(true);
+
+    dispose();
+  });
+
+  test('a removed host resolving to an unsupported module reports nothing', async () => {
+    setBody('<div data-island="demo" id="host"></div>');
+    const host = document.querySelector('#host');
+
+    let releaseModule: (() => void) | undefined;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: () =>
+        new Promise<IslandModuleLike>((resolveModule) => {
+          releaseModule = () => {
+            resolveModule({} as never);
+          };
+        }),
+    });
+
+    const dispose = runtime.scan(document);
+    await waitFor(() => releaseModule !== undefined);
+
+    host?.remove();
+    releaseModule?.();
+    await settle();
+
+    // Module-shape validation is one of the runtime's own checks, and those are
+    // skipped once the host is gone. Contrast the rejected-resolve test above:
+    // a failure the callback already produced still reports.
+    expect(errors).toEqual([]);
+
+    dispose();
+  });
+
+  test('a detached plain element root is not covered by the fragment exception', async () => {
+    // The exception is scoped to DocumentFragment. An off-DOM element tree is
+    // not covered: insert it first, or hydrate() its islands directly.
+    const container = document.createElement('div');
+    const host = document.createElement('div');
+    host.setAttribute('data-island', 'demo');
+    container.append(host);
+
+    let initCalls = 0;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+        },
+      }),
+    });
+
+    const dispose = runtime.scan(container);
+    await settle();
+
+    expect(initCalls).toBe(0);
+    expect(errors).toEqual([]);
+
+    dispose();
+  });
+
+  test('hydrate() joining a scan generation inherits its placement rule', async () => {
+    setBody('<div data-island="demo" id="host"></div>');
+    const host = document.querySelector('#host');
+
+    let releaseModule: (() => void) | undefined;
+    let initCalls = 0;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: () =>
+        new Promise<IslandModuleLike>((resolveModule) => {
+          releaseModule = () => {
+            resolveModule({
+              init() {
+                initCalls += 1;
+              },
+            });
+          };
+        }),
+    });
+
+    const dispose = runtime.scan(document);
+    // Wait until scan() has published its generation and the module request is
+    // in flight, so the direct call joins it rather than starting its own.
+    await waitFor(() => releaseModule !== undefined);
+
+    const joined = runtime.hydrate(host as Element);
+
+    host?.remove();
+    releaseModule?.();
+    await joined;
+    await settle();
+
+    // Skipping placement is a property of the generation, not of the call: this
+    // hydrate() adopted scan()'s generation, so it adopted scan()'s rule.
+    expect(initCalls).toBe(0);
+    expect(errors).toEqual([]);
+
+    dispose();
+  });
+
+  test('direct hydrate() stays caller-owned and ignores placement', async () => {
+    // No scan root, so the caller named this element deliberately: building it
+    // off-DOM and inserting it after hydration is a supported flow.
+    const host = document.createElement('div');
+    host.setAttribute('data-island', 'demo');
+
+    const hosts: Element[] = [];
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init(element: Element) {
+          hosts.push(element);
+        },
+      }),
+    });
+
+    await runtime.hydrate(host);
+
+    expect(hosts).toEqual([host]);
+    expect(host.isConnected).toBe(false);
+
+    runtime.destroy();
   });
 });

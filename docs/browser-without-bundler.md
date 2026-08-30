@@ -14,7 +14,7 @@ All three load the **same public API**. The self-hosted and import-map paths use
 one file — `domjuggler.js` — that contains the entire surface
 (`signal`, `memo`, `effect`, `batch`, `root`, `onCleanup`, `untrack`, `attr`,
 `classList`, `style`, `prop`, `text`, `on`, `enhance`, `mount`, `when`, `each`,
-`createIslandRuntime`). It is about 5 KB gzipped.
+`createIslandRuntime`). It is about 6 KB gzipped.
 
 ## 1. CDN (esm.sh)
 

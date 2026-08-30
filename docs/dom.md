@@ -308,13 +308,24 @@ For many buttons, prefer event delegation:
 // The [data-toolbar] element is passed in; scope is that same node.
 enhance(document.querySelector("[data-toolbar]"), (scope) => {
   on(scope, "click", (event) => {
-    const button = event.target.closest("button[data-action]"); // clicked <button>
+    // event.target is an EventTarget — narrow it before using Element APIs.
+    const target = event.target;
 
-    if (!button || !scope.contains(button)) {
+    if (!(target instanceof Element)) {
       return;
     }
 
-    runAction(button.dataset.action);
+    const button = target.closest("button[data-action]"); // clicked <button>
+
+    if (!(button instanceof HTMLElement) || !scope.contains(button)) {
+      return;
+    }
+
+    const action = button.dataset.action;
+
+    if (action) {
+      runAction(action);
+    }
   });
 });
 ```

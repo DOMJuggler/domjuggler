@@ -127,21 +127,37 @@ if (form) {
 </div>
 ```
 
-```js
+```ts verify
 import { enhance, on } from "domjuggler/dom";
+
+function runAction(action: string): void {
+  console.log(action);
+}
 
 const toolbar = document.querySelector("[data-toolbar]"); // the <div> you pass in
 
 if (toolbar) {
   enhance(toolbar, (scope) => {
     on(scope, "click", (event) => {
-      const button = event.target.closest("button[data-action]"); // clicked <button>
+      // event.target is an EventTarget — narrow it before reaching for
+      // Element APIs. It is not always the element you attached to.
+      const target = event.target;
 
-      if (!button || !scope.contains(button)) {
+      if (!(target instanceof Element)) {
         return;
       }
 
-      runAction(button.dataset.action);
+      const button = target.closest("button[data-action]"); // clicked <button>
+
+      if (!(button instanceof HTMLElement) || !scope.contains(button)) {
+        return;
+      }
+
+      const action = button.dataset.action;
+
+      if (action) {
+        runAction(action);
+      }
     });
   });
 }

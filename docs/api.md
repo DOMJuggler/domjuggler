@@ -553,15 +553,39 @@ Behavior:
 - scan cleanup handles cannot dispose a newer island generation
 - stale async module resolutions cannot initialize a disposed generation and
   do not block a replacement resolution
+- a generation started by `scan()` is placement-guarded: the host is checked
+  before `getName()`, before `resolve()`, after a successful resolution, and
+  immediately before `init()`
+- cancellation is silent, but failures are not. A failure a callback has already
+  produced still reaches `onError` even when the host is gone — a rejected
+  `resolve()`, or a throwing `getName()` / `getProps()` / `init()`. Only the
+  runtime's own checks are skipped once the host is disconnected, so a host
+  removed during an otherwise successful resolution is cancelled *before*
+  module-shape validation and reports no unsupported-module error
+- containment in the scanning root substitutes for being connected only when
+  that root is an ordinary `DocumentFragment` — a scanned fragment stays
+  hydratable before it is inserted, while a route root that was connected when
+  scanned and removed afterwards does not. A `ShadowRoot` does not qualify (it
+  keeps containing its children after its host is removed), and neither does a
+  detached plain element: insert it first, or `hydrate()` its islands directly
+- when a direct `hydrate()` joins a generation `scan()` started, the generation's
+  origin still decides background reporting — a rejection reaches `onError` —
+  while every caller holding the shared promise observes the rejection too
+- a generation started by direct `hydrate(element)` skips placement checking, so
+  an element may be built off-DOM, hydrated, and inserted afterwards; a
+  `hydrate()` call that joins a generation already started by `scan()` inherits
+  that generation's placement rule
 - a missing `data-client` defaults to `load`; an empty or unrecognized value is
   reported through `onError` and leaves the island inactive (fail closed)
 - an invalid value returned by a custom `getStrategy` follows the same
   fail-closed path
 - malformed default `data-props` (including an empty attribute) and `media`
   without a non-empty query follow the same scheduled `onError` path
-- a missing or empty island name is a hydration failure; scheduled paths report
-  it through `onError`, while direct `hydrate(element)` calls reject
-- a resolved module without a supported `init` export fails in the same way
+- for a host that remains placed, a missing or empty island name is a hydration
+  failure; scheduled paths report it through `onError`, while direct
+  `hydrate(element)` calls reject
+- a resolved module without a supported `init` export fails in the same way, and
+  is likewise subject to the placement rule above
 
 ### Runtime Options
 
@@ -595,8 +619,10 @@ export function init(element, props) {}
 export default function init(element, props) {}
 ```
 
-Any other resolved value is an unsupported module shape and causes hydration to
-fail visibly rather than leaving the island silently inactive.
+For a host that remains placed, any other resolved value is an unsupported
+module shape and causes hydration to fail visibly rather than leaving the island
+silently inactive. A host removed while its module was resolving is cancelled
+before the shape is validated, and reports nothing.
 
 ### Islands Types
 

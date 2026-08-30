@@ -118,6 +118,22 @@ export type IslandRuntimeOptions<Props = unknown> =
  * - `hydrate(element)` — publish a hydration generation immediately, then
  *   begin resolving it on the next microtask
  * - `destroy()` — tear down every current island generation
+ *
+ * @remarks
+ * Generations started by `scan()` are placement-guarded: hydration is cancelled
+ * silently once the host is disconnected, so a swapped route or a parent
+ * island's `mount()` cannot leave an island initialising off-DOM. Silence
+ * applies to cancellation only — a rejected `resolve()` or a throwing callback
+ * still reports through `onError`, while a host removed during an otherwise
+ * successful resolution is cancelled before module-shape validation and reports
+ * nothing. Containment in the scanning root substitutes for being connected
+ * only when that root is an ordinary `DocumentFragment`, which keeps a scanned
+ * fragment hydratable before insertion; a `ShadowRoot` does not qualify.
+ *
+ * A generation started by direct `hydrate(element)` skips that check, so an
+ * element may be built off-DOM, hydrated, and inserted afterwards. A
+ * `hydrate()` that joins a generation `scan()` already started inherits that
+ * generation's rule.
  */
 export interface IslandRuntime {
   destroy: () => void;

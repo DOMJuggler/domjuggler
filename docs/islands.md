@@ -144,9 +144,12 @@ export function init(element, props) {}
 export default function init(element, props) {}
 ```
 
-A resolved value without one of these `init` shapes is a hydration failure.
-Scheduled hydration reports it through `onError`; a direct `hydrate(element)`
-call rejects to its caller.
+For a host that remains placed, a resolved value without one of these `init`
+shapes is a hydration failure: scheduled hydration reports it through `onError`,
+and a direct `hydrate(element)` call rejects to its caller. If the host was
+removed while the module was resolving, the generation is cancelled before the
+shape is validated and nothing is reported — see
+[Lifecycle Guarantees](#lifecycle-guarantees).
 
 ## Activation Strategies
 
@@ -458,6 +461,39 @@ Every island that imports the same module URL shares the same signal closure.
 - cleanup handles cannot dispose a newer generation of the same element
 - stale module resolutions cannot initialize a disposed generation and do not
   block a replacement resolution
+- a generation started by `scan()` is placement-guarded. The host is checked
+  before `getName()`, before `resolve()`, after a successful resolution, and
+  immediately before `init()` — every point at which a user callback could have
+  disconnected it. A parent island that takes over its contents with `mount()`,
+  a swapped route, or a plain `remove()` therefore cannot leave a child
+  initializing off-DOM
+- **cancellation is silent, failures are not.** Disconnection on an otherwise
+  successful path reports nothing: a removed island is an ordinary lifecycle
+  outcome. A failure a callback has already produced still reaches `onError`
+  even when the host is gone — a rejected `resolve()`, or a throwing
+  `getName()` / `getProps()` / `init()`. Only the runtime's own checks are
+  skipped once the host is disconnected, so a host removed during an otherwise
+  successful resolution is cancelled *before* module-shape validation and
+  reports no unsupported-module error
+- containment in the scanning root substitutes for being connected only when
+  that root is an ordinary `DocumentFragment`. That keeps a scanned fragment
+  hydratable before it is inserted, and it closes itself: inserting a fragment
+  moves its children out, so it stops vouching for them. Containment alone could
+  not be the test — a removed subtree still contains its descendants, so a route
+  root that was connected when scanned and removed afterwards is held to the
+  connected test instead. A `ShadowRoot` does not qualify either, because
+  inserting a shadow host leaves its shadow children in place and the root would
+  go on vouching for them. Scanning a detached plain element is not covered —
+  insert it first, or call `hydrate()` on its islands directly
+- when a direct `hydrate()` joins a generation `scan()` started, the generation's
+  origin still decides background reporting: a rejection reaches `onError`, and
+  every caller holding the shared promise observes the rejection as well
+- an element moved elsewhere on the page still hydrates, because it stays
+  connected
+- a generation started by direct `hydrate(element)` skips placement checking:
+  the caller named the element, so building it off-DOM and inserting it after
+  hydration is supported. A `hydrate()` call that joins a generation already
+  started by `scan()` inherits that generation's placement rule
 - scheduled background failures are reported through `onError`, while direct
   `hydrate()` failures reject to the caller
 - `load`, `idle`, `visible`, and `media` strategies have browser-driven coverage,

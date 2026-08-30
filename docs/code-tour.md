@@ -787,12 +787,30 @@ The flows worth tracing:
   clears only the token owned by that call.
 - **The token guard** in `hydrate` ([runtime.ts](../src/islands/runtime.ts))
   — this is the answer to the async-staleness problem. The function snapshots
-  `currentToken`, then re-checks `tokens.get(element) === currentToken`
-  **twice** — after async `resolve` and after synchronous `init` (which may
-  dispose reentrantly). A moved token after resolve prevents `init`; a moved
-  token during init disposes the returned cleanup. The `finally` block reclaims
-  tokens so failed/no-op hydrations don't slowly retain detached elements. A
-  replacement resolve proceeds without waiting for a stale one.
+  `currentToken`, then re-checks `tokens.get(element) === currentToken` at every
+  point where control could have left it: on entry, after `getName`, after async
+  `resolve`, after `getProps`, and after synchronous `init` (which may dispose
+  reentrantly). A moved token prevents `init`; a moved token *during* init
+  disposes the returned cleanup instead. The rule behind the list: **every user
+  callback is a re-entry point**, so each one is followed by a recheck rather
+  than only the `await`s. The `finally` block reclaims tokens so failed/no-op
+  hydrations don't slowly retain detached elements. A replacement resolve
+  proceeds without waiting for a stale one.
+- **The placement guard** in `hydrate`, interleaved with the token checks — the
+  answer to the *staleness of the DOM itself*. A generation started by `scan()`
+  carries a `ScanPlacement`, and `isStillPlaced` runs at the same four points
+  before `init`. A host that has been disconnected — by a swapped route, a
+  parent island's `mount()`, or a plain `remove()` — cancels **silently**,
+  because a removed island is an ordinary lifecycle outcome rather than a
+  failure. Containment in the scanning root substitutes for being connected only
+  when that root is an **ordinary `DocumentFragment`, excluding `ShadowRoot`** —
+  a type-based test, with no connectivity sampled and no history inferred. That
+  narrowness is what makes it safe: an ordinary fragment empties when inserted,
+  so it stops vouching for its children, whereas a shadow root never empties and
+  would vouch for an island long after its host was removed. Containment alone
+  could never be the test either, since a removed subtree still contains its
+  descendants. A generation started by direct `hydrate()` carries no placement
+  and skips the check entirely.
 - **The error policy.** Scheduled `scan` failures route to `onError`
   (default `console.error`); a **direct `hydrate()` call rejects to its caller**
   instead ([runtime.ts](../src/islands/runtime.ts)). A throwing

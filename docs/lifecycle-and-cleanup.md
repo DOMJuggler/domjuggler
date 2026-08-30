@@ -293,13 +293,24 @@ clean up than one listener per button.
 ```js
 const cleanup = enhance(document.querySelector("#toolbar"), (root) => {
   on(root, "click", (event) => {
-    const button = event.target.closest("button[data-action]");
+    // event.target is an EventTarget — narrow it before using Element APIs.
+    const target = event.target;
 
-    if (!button || !root.contains(button)) {
+    if (!(target instanceof Element)) {
       return;
     }
 
-    runAction(button.dataset.action);
+    const button = target.closest("button[data-action]");
+
+    if (!(button instanceof HTMLElement) || !root.contains(button)) {
+      return;
+    }
+
+    const action = button.dataset.action;
+
+    if (action) {
+      runAction(action);
+    }
   });
 });
 
