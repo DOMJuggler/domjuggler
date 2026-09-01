@@ -145,17 +145,28 @@ enhance(rowEl, () => {
 
 Use `enhance()` when the HTML already exists and should stay visible.
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { attr, classList, enhance, on, prop, style, text } from "domjuggler/dom";
 
 const [open, setOpen] = signal(false);
 const [saving] = signal(false);
 
+const demo = document.querySelector("#demo");
+
+if (!demo) {
+  throw new Error("Expected the #demo element.");
+}
+
 // #demo is the existing element you pass in; root is that same element.
-const cleanup = enhance(document.querySelector("#demo"), (root) => {
+const cleanup = enhance(demo, (root) => {
   const button = root.querySelector("button"); // <button>
   const panel = root.querySelector(".panel"); // .panel element
+
+  // style() writes inline CSS, so the panel has to be an HTMLElement.
+  if (!button || !(panel instanceof HTMLElement)) {
+    return;
+  }
 
   text(button, () => (open() ? "Close" : "Open"));
   attr(button, "aria-expanded", () => (open() ? "true" : "false"));
@@ -183,13 +194,19 @@ remains safe and does not run setup cleanup twice.
 
 Use `mount()` when JavaScript owns the container contents.
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { mount, on, text } from "domjuggler/dom";
 
 const [count, setCount] = signal(0);
 
-const cleanup = mount(document.querySelector("#app"), (root) => {
+const app = document.querySelector("#app");
+
+if (!app) {
+  throw new Error("Expected the #app container.");
+}
+
+const cleanup = mount(app, (root) => {
   const button = document.createElement("button");
   const label = document.createElement("span");
 
@@ -261,12 +278,16 @@ active branch or list row runs inside its own owner scope.
 <ul data-todos></ul>
 ```
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { each, enhance, text } from "domjuggler/dom";
 
 const list = document.querySelector("[data-todos]"); // the <ul> you pass in
 const [items] = signal([{ id: 1, label: "First" }]);
+
+if (!list) {
+  throw new Error("Expected the todo list.");
+}
 
 const cleanup = enhance(list, (scope) => {
   each(
@@ -369,7 +390,7 @@ cleanup();
 
 The island runtime owns cleanup returned by each island module.
 
-```js
+```js verify
 import { createIslandRuntime } from "domjuggler/islands";
 
 const runtime = createIslandRuntime({
@@ -387,7 +408,7 @@ const cleanup = runtime.scan(document);
 // Later, dispose islands discovered by this scan() call:
 cleanup();
 
-// Or dispose everything tracked by this runtime:
+// Or invalidate every generation this runtime tracks:
 runtime.destroy();
 ```
 
@@ -395,7 +416,7 @@ Island modules should return cleanup from `mount()` or `enhance()`. Cleanup
 handles returned by `scan()` are generation-aware: an old handle
 cannot dispose a later hydration of the same element.
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { mount, on, text } from "domjuggler/dom";
 
@@ -455,6 +476,42 @@ Do this instead:
 const stop = text(label, count);
 stop();
 ```
+
+### Removing Island DOM Without Releasing Its Generation
+
+```js
+// Bad: the runtime still owns this element.
+routeContainer.replaceChildren();
+```
+
+Do this instead:
+
+```js
+const cleanup = runtime.scan(routeContainer);
+
+// Later, when the route is replaced:
+cleanup();
+routeContainer.replaceChildren();
+```
+
+The island runtime tracks its generations strongly, so it can enumerate them in
+`destroy()`. A generation you never dispose keeps its host reachable for the
+runtime's lifetime, even after you remove that host from the document:
+scheduling machinery can retain the host until activation or disposal, and an
+active generation still holds its cleanup.
+
+Disposal cancels the schedule, tears down the active island, and invalidates
+the generation so nothing stale can initialize. A module request already in
+flight is invalidated rather than aborted: it releases its bookkeeping once it
+settles, and a `resolve()` promise that never settles can keep its captured
+state reachable indefinitely — behaviorally inert after invalidation, although
+that state does remain reachable.
+
+A `scan()` cleanup acts on only the generations that scan discovered;
+`destroy()` acts on every current generation. An island brought up by
+`hydrate(element)` has no cleanup handle of its own, so its cleanup runs
+through `destroy()` — or through a later `scan()` cleanup that discovered the
+same live generation.
 
 ### Creating Timers Without `onCleanup()`
 

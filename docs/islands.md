@@ -242,8 +242,10 @@ await runtime.hydrate(element);
 
 ### `destroy()`
 
-Disposes everything tracked by the runtime: scheduled, pending, and active
-islands.
+Invalidates every generation the runtime tracks: cancels scheduled
+activations, tears down active islands, and marks in-flight requests stale so
+a module that resolves later cannot initialize. See
+[Cleanup](#cleanup) for what an invalidated in-flight request still holds.
 
 ```js
 runtime.destroy();
@@ -413,6 +415,34 @@ cleanupFragment();
 ```js
 runtime.destroy();
 ```
+
+The two differ only in reach. A `scan()` cleanup acts on only the generations
+that call discovered; `destroy()` acts on every current generation. Both
+invalidate in-flight work, cancel schedules, and tear down active islands, but
+neither can abort a module request that is already running.
+
+`hydrate(element)` returns a promise, not a cleanup handle. A successfully
+active island created that way therefore has no handle of its own: its cleanup
+normally runs through `destroy()`, or through a later `scan()` cleanup that
+discovers the same generation.
+
+Disposal matters because the runtime tracks its generations strongly, and what
+it does is narrower than "frees everything". An in-flight module request is
+invalidated rather than aborted. If it settles, the runtime removes its pending
+bookkeeping. If it never settles — a `resolve()` implementation is free to
+return a promise that does not — its captured state can stay reachable along
+with the request. Invalidation still guarantees it cannot initialize, so what
+remains is inert rather than a stale island.
+
+Skipping disposal is another avoidable open-ended retention case. Scheduling
+machinery can retain the host until activation or disposal, and an already
+active generation holds its cleanup — either way for the runtime's lifetime,
+whether or not the host is still in the document. A `visible` island that never
+scrolls into view or a `media` island whose query never matches simply waits,
+forever, holding its host. So in a long-lived app that swaps routes or
+re-renders lists, dispose the generation first, then remove the DOM. An attempt
+that failed or was cancelled before initializing reclaims its own tracking when
+it settles.
 
 Island modules should return cleanup from `init()`. A cleanup returned by
 `scan()` is generation-aware: after that generation is disposed and the same

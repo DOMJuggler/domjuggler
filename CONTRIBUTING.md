@@ -78,28 +78,35 @@ Three documentation gates run inside `npm run check`:
 ## Releasing
 
 `prepublishOnly` runs the full gate, so every publish is built fresh and
-verified. Releases use a standard, manually maintained [CHANGELOG.md](./CHANGELOG.md):
-keep upcoming user-visible changes under `[Unreleased]`. When cutting a
-release, move those entries into a dated version section and leave a fresh
-`[Unreleased]` section above it.
+verified. Releases use a standard, manually maintained
+[CHANGELOG.md](./CHANGELOG.md).
 
-Until 0.1.0 publishes, `[Unreleased]` deliberately stays empty: every change so
-far is part of the initial release, so there is nothing to itemize and nothing
-to move. The 0.1.0 section is written fresh at release cut; the "move the
-accumulated entries" step above applies from the second release onward.
+Until 0.1.0 publishes, that file has one section — `## [0.1.0] - Unreleased` —
+and pre-release changes are folded into it by condensing the existing wording,
+not accumulated under a separate `[Unreleased]` heading and not accompanied by
+a version bump. It describes the surface as it will ship. Expect that to hold
+across several review and iteration cycles. See
+[AGENTS.md](./AGENTS.md) § Changelog Policy for the full rule.
+
+From 0.1.0 onward the normal flow applies: itemize user-visible changes under
+`[Unreleased]` as they land, then move them into a dated section at the next
+release cut.
 
 Publishing does not use npm `--provenance` for now. The release owner should:
 
 1. start from the intended release commit with a clean working tree;
 2. synchronize the version in `package.json` and `package-lock.json` (when a
    change is needed, use `npm version <version> --no-git-tag-version`);
-3. move the accumulated changelog entries into
-   `## [<version>] - YYYY-MM-DD` and recreate an empty `[Unreleased]` section
-   above it;
+3. date the changelog section. For 0.1.0 that means replacing `Unreleased` in
+   the `## [0.1.0] - Unreleased` heading with the release date; from the second
+   release onward it means moving the accumulated `[Unreleased]` entries into
+   `## [<version>] - YYYY-MM-DD` and recreating an empty `[Unreleased]` above
+   it;
 4. run `npm run check` (also enforced by `prepublishOnly`);
 5. review the final release diff and commit it;
 6. publish normally with `npm publish`;
-7. tag the exact release commit and create the GitHub release from the
+7. tag the exact release commit as `v<version>` — the changelog's link
+   definitions assume that form — and create the GitHub release from the
    changelog notes.
 
 Preparing release files does not authorize committing, tagging, publishing, or

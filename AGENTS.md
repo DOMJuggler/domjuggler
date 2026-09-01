@@ -235,28 +235,35 @@ prepare a release does not by itself authorize publishing it.
 
 ### Changelog Policy
 
-`CHANGELOG.md` is maintained manually. Add a concise entry under
-`[Unreleased]` for user-visible additions, behavior changes, deprecations,
-removals, fixes, and security changes. Use the standard `Added`, `Changed`,
-`Deprecated`, `Removed`, `Fixed`, and `Security` headings, creating only
-the headings needed.
+`CHANGELOG.md` is maintained manually. Record user-visible additions, behavior
+changes, deprecations, removals, fixes, and security changes under the standard
+`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, and `Security` headings,
+creating only the headings needed.
 
 Do not add changelog noise for tests, internal refactors, wording-only
 documentation, or development dependency/tooling updates unless they change
-the supported package, contributor workflow, or user-visible behavior. During
-ordinary development, edit only `[Unreleased]`; never rewrite a released
-section.
+the supported package, contributor workflow, or user-visible behavior.
 
-**Before the first npm release, `[Unreleased]` stays empty.** Nothing is
-published yet, so no change corrects released behavior — everything so far is
-part of the initial release, and the 0.1.0 notes are written fresh at release
-cut rather than accumulated. Do not add entries for pre-0.1.0 work, and do not
-flag the empty section as an omission in reviews. Normal keep-a-changelog flow
-starts once 0.1.0 ships.
+**Before 0.1.0 publishes, the `## [0.1.0] - Unreleased` section is the only
+section, and it is the one you edit.** Nothing has shipped, so there is no
+released behavior to correct and no version to bump. Fold a user-visible change
+into the existing entry by **condensing its wording** — rewrite the bullet that
+covers that area so it describes the surface as it will ship. Do not:
 
-Cutting a release requires an explicit request. Move the accumulated entries
-into `## [x.y.z] - YYYY-MM-DD`, leave a fresh `## [Unreleased]` above it, and
-keep the versions in `package.json` and `package-lock.json` synchronized.
+- add an `[Unreleased]` section above it — that would imply 0.1.0 already shipped;
+- bump the version in `package.json` for pre-release work;
+- append a running log of how the initial release was developed. A reader of
+  0.1.0 wants the shipped surface, not the iterations behind it.
+
+This regime holds for as long as it takes — several review cycles is expected,
+and the section is rewritten in place each time. At the cut, replace
+`Unreleased` in the heading with the release date. Entry-by-entry
+keep-a-changelog flow starts only after 0.1.0 is on npm: from then on, add to a
+fresh `[Unreleased]`, move it into `## [x.y.z] - YYYY-MM-DD` at each release,
+and never rewrite a released section.
+
+Cutting a release requires an explicit request, and keeps the versions in
+`package.json` and `package-lock.json` synchronized.
 
 ## Docs and Examples Rules
 

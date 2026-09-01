@@ -3,13 +3,48 @@
 All notable changes to domjuggler are recorded here. This file follows the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) structure and uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is maintained
-manually: keep upcoming user-visible changes under `Unreleased`. When
-publishing, move those entries into a dated version section and leave a fresh
-`Unreleased` section above it.
+manually.
 
-domjuggler has not been published yet, so `Unreleased` is intentionally empty:
-everything built so far belongs to the initial release, and the 0.1.0 notes
-will be written fresh at release cut. Normal entry-by-entry flow starts after
-0.1.0 ships.
+domjuggler has not been published yet. Until 0.1.0 ships there is one section,
+below, and it describes the release as it will ship rather than the path taken
+to get there: further user-visible changes are folded into it — condensing the
+existing wording — instead of accumulating under a separate `Unreleased`
+heading or bumping the version. Entry-by-entry flow starts once 0.1.0 is on
+npm.
 
-## [Unreleased]
+## [0.1.0] - Unreleased
+
+Initial release.
+
+### Added
+
+- Reactive core: `signal()` with `Object.is` write equality, lazy cached
+  `memo()`, `effect()` with automatic reruns and per-run cleanup, `batch()`,
+  `untrack()`, `onCleanup()`, and `root()` as a disposable ownership boundary.
+  Effects and roots are synchronous by contract; a Promise-returning callback
+  is rejected rather than silently losing tracking and cleanup ownership.
+- DOM bindings that accept either a static value or an accessor and return a
+  cleanup: `text()`, `attr()`, `prop()`, `classList()`, and `style()`.
+- `on()` for event listeners, registering removal with the current owner scope.
+- `enhance()` for behavior over existing server-rendered HTML, and `mount()`
+  for containers the client runtime owns (children are cleared before setup).
+- Anchored regions between paired comment anchors: `when()` for conditionals
+  and keyed `each()` for lists, each with one owner scope per branch or row.
+  `each()` passes live item and index accessors to `render` and uses native
+  `moveBefore()` where available, so reordering preserves focus and media
+  state; `insertBefore()` remains the fallback.
+- Islands runtime via `createIslandRuntime()`: `scan()`, `hydrate()`, and
+  `destroy()`, with `load` / `idle` / `visible` / `media` activation
+  strategies, `idleTimeout` and `visibleRootMargin` options, an `onError`
+  channel for scheduled background failures, and placement guards that cancel
+  scan-started hydration for a host that left the DOM. Direct `hydrate()` is
+  caller-owned and skips that check, so an element can be built off-DOM,
+  hydrated, and inserted afterwards.
+- Four API entry points — `domjuggler`, `domjuggler/core`, `domjuggler/dom`,
+  and `domjuggler/islands` — plus a `domjuggler/standalone` subpath: the same
+  public surface built as one self-contained, import-free file for no-bundler
+  use.
+- TypeScript definitions for the whole public surface, shipped with the
+  package.
+
+[0.1.0]: https://github.com/domjuggler/domjuggler/releases/tag/v0.1.0

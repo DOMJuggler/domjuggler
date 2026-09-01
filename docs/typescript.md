@@ -246,7 +246,7 @@ satisfy. It may return a cleanup function, `null`, or `undefined`. Start async
 work inside `init()` and cancel it from that cleanup. Leaving `Props` as its
 default means `props` is `unknown`:
 
-```ts
+```ts verify
 import { enhance, signal, text, on } from "domjuggler";
 import type { IslandInit } from "domjuggler";
 

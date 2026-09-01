@@ -606,9 +606,13 @@ export function createIslandRuntime<Props = unknown>(
     runAll(elements.map((element) => () => disposeElement(element)));
   }
 
+  // Only the element is public. Returning the internal implementation directly
+  // would expose its token and placement parameters to JavaScript callers,
+  // where a stray second argument fails the token guard and silently skips
+  // hydration instead of starting one.
   return {
     destroy,
-    hydrate,
+    hydrate: (element: Element) => hydrate(element),
     scan,
   };
 }

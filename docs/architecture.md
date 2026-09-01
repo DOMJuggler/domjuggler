@@ -77,9 +77,15 @@ Cleanup handles may outlive the owner or DOM generation they controlled. The
 implementation keeps long-lived closures behind small mutable state shells,
 builds those closures in module-scope factories, and clears the same shell on
 both explicit and owner-driven disposal. This is an internal memory-quality
-invariant, verified in source tests and against built bundles; public behavior
-is expressed in terms of idempotent teardown and stopped work rather than
-garbage-collection timing.
+invariant, verified in source tests and — because a minifier that inlined those
+factories would restore the retention while every source test still passed —
+against the built bundles as well.
+
+Both checks run on Node/V8, so that is the scope of the verification. Closure
+environments are an engine implementation detail, and other engines are free to
+allocate them differently; the cross-browser matrix covers behavior, not
+reachability. Public behavior is expressed in terms of idempotent teardown and
+stopped work rather than garbage-collection timing.
 
 ## Trusted Types and HTML Sinks
 

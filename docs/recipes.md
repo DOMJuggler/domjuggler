@@ -12,7 +12,7 @@ Common user-facing patterns, each using the public API.
 </section>
 ```
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { enhance, on, text } from "domjuggler/dom";
 
@@ -46,7 +46,7 @@ if (root) {
 </section>
 ```
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { attr, classList, enhance, on, style, text } from "domjuggler/dom";
 
@@ -57,9 +57,10 @@ if (root) {
 
   enhance(root, (scope) => {
     const button = scope.querySelector("button");
+    // style() writes inline CSS, so the panel has to be an HTMLElement.
     const panel = scope.querySelector(".panel");
 
-    if (!button || !panel) {
+    if (!button || !(panel instanceof HTMLElement)) {
       return;
     }
 
@@ -83,9 +84,13 @@ Use `prop()` for live disabled state.
 </form>
 ```
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { enhance, on, prop, text } from "domjuggler/dom";
+
+async function saveForm() {
+  // Your request goes here.
+}
 
 const form = document.querySelector("[data-save-form]"); // the <form> you pass in
 
@@ -94,9 +99,10 @@ if (form) {
 
   enhance(form, (scope) => {
     // scope is the same <form>; query its children from it.
-    const button = scope.querySelector("button[type='submit']"); // <button type=submit>
+    const button = scope.querySelector("button[type='submit']");
 
-    if (!button) {
+    // prop() writes an IDL property, so narrow to the concrete element type.
+    if (!(button instanceof HTMLButtonElement)) {
       return;
     }
 
@@ -167,7 +173,7 @@ This creates one listener instead of one listener per button.
 
 ## Standalone Binding Outside A Scope
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { on, text } from "domjuggler/dom";
 
@@ -226,7 +232,7 @@ widgets.
 
 Create one module that owns the signal.
 
-```js
+```js verify
 // counter-store.js
 import { signal } from "domjuggler/core";
 
@@ -331,7 +337,7 @@ on each swap.
 </section>
 ```
 
-```js
+```js verify
 import { signal } from "domjuggler/core";
 import { enhance, on, text, when } from "domjuggler/dom";
 

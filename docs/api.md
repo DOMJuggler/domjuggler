@@ -540,7 +540,9 @@ Behavior:
 - supported strategies are `load`, `idle`, `visible`, and `media`
 - `scan()` returns idempotent cleanup for the generations discovered by that
   call
-- `destroy()` disposes everything tracked by that runtime
+- `destroy()` invalidates every generation that runtime tracks: schedules are
+  cancelled and active islands torn down, while an in-flight request is
+  invalidated rather than aborted
 - failed direct `hydrate()` calls can be retried
 - `hydrate()` records the generation synchronously, then starts `getName` and
   `resolve` on the next microtask; same-element `hydrate()` or `scan()` calls
