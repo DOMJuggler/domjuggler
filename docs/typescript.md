@@ -350,7 +350,7 @@ the full untrusted-input rationale.
 Every public type, by entry point:
 
 - **`domjuggler/core`** — `Accessor<T>`, `Setter<T>`, `Cleanup`,
-  `MaybeCleanup`, `MaybeAccessor<T>`
+  `MaybeAccessor<T>`
 - **`domjuggler/dom`** — `ClassListValue`, `StyleValue`, `DomContent`,
   `RegionOptions`, `DomSetup<T>`
 - **`domjuggler/islands`** — `IslandActivationStrategy`, `IslandInit<Props>`,

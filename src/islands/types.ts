@@ -116,7 +116,9 @@ export type IslandRuntimeOptions<Props = unknown> =
  * - `scan(root)` — find and schedule all islands under root;
  *   each cleanup handle applies only to the generations it discovered
  * - `hydrate(element)` — publish a hydration generation immediately, then
- *   begin resolving it on the next microtask
+ *   begin resolving it on the next microtask. Calling it for an element whose
+ *   island is already active is a no-op: it neither reinitialises the island
+ *   nor registers a second cleanup
  * - `destroy()` — tear down every current island generation
  *
  * @remarks

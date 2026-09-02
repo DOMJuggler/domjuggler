@@ -13,16 +13,23 @@ function islandElement(): Element {
 }
 
 function countingRuntime(): {
+  cleanupCalls: () => number;
   initCalls: () => number;
   runtime: ReturnType<typeof createIslandRuntime>;
 } {
-  let calls = 0;
-  const init = (): void => {
-    calls += 1;
+  let inits = 0;
+  let cleanups = 0;
+  const init = (): (() => void) => {
+    inits += 1;
+
+    return () => {
+      cleanups += 1;
+    };
   };
 
   return {
-    initCalls: () => calls,
+    cleanupCalls: () => cleanups,
+    initCalls: () => inits,
     runtime: createIslandRuntime({
       resolve: async () => ({ init }) as unknown as IslandModule,
     }),
@@ -72,5 +79,24 @@ describe('public hydrate() argument boundary', () => {
     await runtime.hydrate(islandElement());
 
     expect(initCalls()).toBe(1);
+  });
+});
+
+describe('hydrate() on an already-active island', () => {
+  test('repeated hydration initializes once and cleans up once', async () => {
+    const { cleanupCalls, initCalls, runtime } = countingRuntime();
+    const element = islandElement();
+
+    await runtime.hydrate(element);
+    await runtime.hydrate(element);
+    await runtime.hydrate(element);
+
+    expect(initCalls()).toBe(1);
+    expect(cleanupCalls()).toBe(0);
+
+    // One live generation means one cleanup, not one per hydrate() call.
+    runtime.destroy();
+
+    expect(cleanupCalls()).toBe(1);
   });
 });

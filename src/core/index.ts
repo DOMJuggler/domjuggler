@@ -9,7 +9,6 @@ export type {
   Accessor,
   Cleanup,
   MaybeAccessor,
-  MaybeCleanup,
   Setter,
 } from './types.js';
 export { untrack } from './untrack.js';

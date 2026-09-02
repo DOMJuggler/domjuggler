@@ -477,7 +477,7 @@ const stop = text(label, count);
 stop();
 ```
 
-### Removing Island DOM Without Releasing Its Generation
+### Removing Island DOM Without Disposing Its Generation
 
 ```js
 // Bad: the runtime still owns this element.
@@ -502,10 +502,10 @@ active generation still holds its cleanup.
 
 Disposal cancels the schedule, tears down the active island, and invalidates
 the generation so nothing stale can initialize. A module request already in
-flight is invalidated rather than aborted: it releases its bookkeeping once it
-settles, and a `resolve()` promise that never settles can keep its captured
-state reachable indefinitely — behaviorally inert after invalidation, although
-that state does remain reachable.
+flight is invalidated rather than aborted: the runtime removes that request's
+bookkeeping once it settles, and a `resolve()` promise that never settles can
+keep its captured state reachable indefinitely — behaviorally inert after
+invalidation, although that state does remain reachable.
 
 A `scan()` cleanup acts on only the generations that scan discovered;
 `destroy()` acts on every current generation. An island brought up by

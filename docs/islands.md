@@ -157,8 +157,8 @@ Supported values:
 
 - `load`: activate after a queued task once `scan()` has seen the
   island — near-immediate, not literally "on page load"
-- `idle`: activate through `requestIdleCallback`; `idleTimeout` can bound
-  the wait
+- `idle`: activate through `requestIdleCallback`, which enforces no deadline of
+  its own; set `idleTimeout` to bound the wait
 - `visible`: activate when `IntersectionObserver` reports visibility;
   `visibleRootMargin` can begin work before the element enters the viewport
 - `media`: activate when the `data-media` query matches
@@ -234,7 +234,9 @@ Starts hydration for one element. The generation is recorded immediately, then
 `getName` and `resolve` start on the next microtask. A same-element `hydrate()`
 or `scan()` call made before resolution reuses that generation; calling
 `destroy()` or its owning scan cleanup first cancels it before resolver code
-starts. If hydration fails, the same element can be retried later.
+starts. Hydrating an element whose island is already active is a no-op: it
+neither reinitializes the island nor registers a second cleanup. If hydration
+fails, the same element can be retried later.
 
 ```js
 await runtime.hydrate(element);
@@ -437,12 +439,14 @@ remains is inert rather than a stale island.
 Skipping disposal is another avoidable open-ended retention case. Scheduling
 machinery can retain the host until activation or disposal, and an already
 active generation holds its cleanup — either way for the runtime's lifetime,
-whether or not the host is still in the document. A `visible` island that never
-scrolls into view or a `media` island whose query never matches simply waits,
-forever, holding its host. So in a long-lived app that swaps routes or
-re-renders lists, dispose the generation first, then remove the DOM. An attempt
-that failed or was cancelled before initializing reclaims its own tracking when
-it settles.
+whether or not the host is still in the document. No deferred strategy carries
+a deadline of its own: a `visible` island that never scrolls into view, a
+`media` island whose query never matches, and — because native
+`requestIdleCallback` enforces no deadline without one — an `idle` island with
+no `idleTimeout` on a page that never goes idle all simply wait, holding their
+hosts. So in a long-lived app that swaps routes or re-renders lists, dispose the
+generation first, then remove the DOM. An attempt that failed or was cancelled
+before initializing reclaims its own tracking when it settles.
 
 Island modules should return cleanup from `init()`. A cleanup returned by
 `scan()` is generation-aware: after that generation is disposed and the same

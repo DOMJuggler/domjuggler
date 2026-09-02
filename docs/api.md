@@ -173,7 +173,6 @@ ambient computations and nested `onCleanup()` calls are dropped.
 ### Core Types
 
 - `Cleanup = () => void`
-- `MaybeCleanup = Cleanup | undefined`
 - `Accessor<T> = () => T`
 - `Setter<T>`
 - `MaybeAccessor<T> = T | Accessor<T>`
@@ -548,6 +547,8 @@ Behavior:
   `resolve` on the next microtask; same-element `hydrate()` or `scan()` calls
   made before resolution reuse that generation, while immediate generation
   cleanup can cancel before resolver code starts
+- `hydrate()` on an element whose island is already active is a no-op: it
+  neither reinitializes the island nor registers a second cleanup
 - `init()` must return a cleanup function, `null`, or `undefined`; nullish
   values mean no cleanup, while Promises and other values fail hydration
 - returned `init()` cleanup runs without dependency tracking or an active owner,

@@ -1,12 +1,6 @@
 /** A teardown function that releases resources or undoes a side effect. */
 export type Cleanup = () => void;
 
-/**
- * A cleanup that may or may not exist (effect callbacks can optionally
- * return one).
- */
-export type MaybeCleanup = Cleanup | undefined;
-
 /** A zero-argument getter that returns the current value of a reactive signal. */
 export type Accessor<T> = () => T;
 

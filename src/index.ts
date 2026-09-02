@@ -8,7 +8,6 @@ export type {
   Accessor,
   Cleanup,
   MaybeAccessor,
-  MaybeCleanup,
   Setter,
 } from './core/index.js';
 export {
