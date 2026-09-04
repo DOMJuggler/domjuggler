@@ -1108,6 +1108,35 @@ describe('core reactivity', () => {
     expect(values).toEqual([0, 1]);
   });
 
+  test('batch propagates a failing effect from its final flush and keeps the write', () => {
+    const [count, setCount] = signal(0);
+    let effectRuns = 0;
+
+    effect(() => {
+      effectRuns += 1;
+
+      if (count() > 0) {
+        throw new Error('effect failed');
+      }
+    });
+
+    // The batch body itself succeeds, so the only error comes from the flush
+    // that runs as the outermost batch exits. Swallowing it there would let
+    // batch() return normally and lose the failure entirely; the sibling test
+    // below only covers the case where the body throws too, which takes the
+    // opposite branch of the same capture.
+    expect(() => {
+      batch(() => {
+        setCount(1);
+      });
+    }).toThrow('effect failed');
+
+    // The write commits before dependent effects flush, so the propagated
+    // error does not roll it back.
+    expect(count()).toBe(1);
+    expect(effectRuns).toBe(2);
+  });
+
   test('batch preserves its callback error when the final flush also fails', () => {
     const [count, setCount] = signal(0);
     let effectRuns = 0;

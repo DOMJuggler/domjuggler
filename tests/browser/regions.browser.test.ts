@@ -1521,6 +1521,61 @@ describe('region teardown errors', () => {
     expect(root.childNodes.length).toBe(0);
   });
 
+  // Two accumulators implement "keep the first error": the per-owner one in
+  // src/internal/owner.ts (captureFirstError, reached through runCleanupList)
+  // and the shared sink in src/internal/error-sink.ts that each()'s teardown
+  // runs every row through. Throwing from one cleanup per row would only
+  // exercise the sink, because a row contributes exactly one error to it. Row
+  // 'a' therefore throws twice so both are pinned by the same assertion.
+  test('each teardown keeps the first error within a row and across rows', () => {
+    const root = el('ul');
+    const [items] = signal<readonly string[]>(['a', 'b']);
+    const ran: string[] = [];
+
+    const stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        const value = item();
+        const li = el('li', value);
+
+        if (value === 'a') {
+          // Cleanups run last-registered first, and renderScope registers its
+          // node removal after render returns — so within this row the order is
+          // node removal, then 'a-second', then 'a-first'. The first error the
+          // owner captures is therefore the one registered last.
+          onCleanup(() => {
+            ran.push('a-first');
+            throw new Error('cleanup a-first failed');
+          });
+          onCleanup(() => {
+            ran.push('a-second');
+            throw new Error('cleanup a-second failed');
+          });
+        } else {
+          onCleanup(() => {
+            ran.push('b');
+            throw new Error('cleanup b failed');
+          });
+        }
+
+        return li;
+      },
+    );
+
+    expect(root.querySelectorAll('li').length).toBe(2);
+
+    // 'a-second' beats 'a-first' in the owner accumulator, and row 'a' beats
+    // row 'b' in the sink. Losing either rule surfaces a different message.
+    expect(() => stop()).toThrow('cleanup a-second failed');
+
+    // Every cleanup still ran and the region is fully detached, anchors
+    // included, despite three throws.
+    expect(ran.sort()).toEqual(['a-first', 'a-second', 'b']);
+    expect(root.childNodes.length).toBe(0);
+  });
+
   test('removing a single row is best-effort when its cleanup throws', () => {
     const root = el('ul');
     const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
