@@ -95,6 +95,8 @@ Behavior:
 - an error from the body or an upstream memo disposes the effect and its cleanup
 - exceeding the runaway-update depth limit disposes the offending effect;
   unrelated effects stay live for later writes
+- a rerun is abandoned rather than run again if the previous run's cleanup
+  closed the effect's owner
 
 ### `batch(fn)`
 

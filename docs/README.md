@@ -30,9 +30,10 @@ JavaScript-owned single-page app when you want one.
 - [Architecture](./architecture.md) explains package boundaries and internal
   design choices.
 
-Public JSDoc and the [API Reference](./api.md) are canonical for exact API
-contracts. [Architecture](./architecture.md) covers the internal design and the
-invariants the implementation relies on.
+The [API Reference](./api.md) is canonical for exact API contracts; the public
+JSDoc summarises the same surface more tightly for editor hover.
+[Architecture](./architecture.md) covers the internal design and the invariants
+the implementation relies on.
 
 ## What's Included
 

@@ -153,10 +153,9 @@ syncs the standalone demo, browser-smokes the built examples in Chromium under
 the Trusted Types CSP (including a path-prefix deployment pass), verifies that
 already-run cleanup handles no longer retain what they tore down — against the
 built bundles, where a minifier could undo it (`check:retention`) — and
-enforces per-entry gzip size budgets
-(`check:size`), lints, runs the HTML-sink source guard (`check:sinks`),
-validates Markdown links/anchors (`check:links`), type-checks opted-in doc
-snippets (`check:snippets`),
+enforces per-entry gzip size budgets (`check:size`), lints, runs the HTML-sink
+source guard (`check:sinks`), validates Markdown links/anchors (`check:links`),
+type-checks opted-in doc snippets (`check:snippets`),
 typechecks the library, example sources, and Node-side tooling scripts
 (`typecheck:scripts`), runs the full Chromium + Firefox + WebKit test matrix,
 validates package/type exports, and verifies publish contents. GitHub Actions
