@@ -18,26 +18,18 @@ type EventHandler<Target extends EventTarget, EventType> = (
 ) => unknown;
 
 /**
- * Attaches a DOM event listener and returns a cleanup function that removes
- * it. Inside an owner scope such as `enhance()`, removal is registered
- * automatically. Outside a scope, keep and call the returned cleanup
- * yourself.
+ * Attaches a DOM event listener and returns a cleanup that removes it. Inside
+ * an owner scope such as `enhance()`, that removal is registered automatically;
+ * outside one, keep and call the cleanup yourself.
+ *
  * Native event names infer their DOM event type and listener `this` target;
- * arbitrary event names and generic `EventTarget` instances receive the base
- * `Event` type.
+ * arbitrary names and generic `EventTarget` instances get the base `Event`.
  *
  * @param target - The event target to listen on.
  * @param type - The event type, e.g. `'click'`.
  * @param handler - The listener invoked for matching events.
  * @param options - Standard `addEventListener` options.
  * @returns A cleanup that removes the listener.
- *
- * @example
- * ```ts
- * enhance(form, (scope) => {
- *   on(scope, 'submit', (event) => event.preventDefault());
- * });
- * ```
  */
 export function on<
   Target extends EventTarget,
@@ -65,10 +57,9 @@ export function on(
   assertCurrentOwnerActive();
   target.addEventListener(type, listener, options);
 
-  // Hold the removal arguments in a mutable shell that the cleanup empties on
-  // its first run. Capturing them directly would leave a retained handle
-  // pinning the target element and the listener (and everything the listener
-  // closed over) long after the listener itself was removed.
+  // Removal arguments live in a mutable shell the cleanup empties on first run.
+  // Captured directly, a retained handle would pin the target element and the
+  // listener — plus everything it closed over — after removal.
   const cleanup = removeListenerFor({
     capture:
       typeof options === 'boolean' ? options : (options?.capture ?? false),

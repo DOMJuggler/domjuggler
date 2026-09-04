@@ -1,15 +1,13 @@
-// Size-reporting script for domjuggler.
+// Size measurement for domjuggler's published entries, in two modes:
 //
-// Prints the raw and gzipped production size of each public entry. The
-// published split ESM is readable, so those entries are rebuilt with
-// minification into a temporary directory for measurement. The
-// already-minified standalone entry is measured directly from `dist/`.
+//   node scripts/size.mjs           report only, never exits non-zero
+//   node scripts/size.mjs --check   gate: fail if an entry exceeds its budget
 //
-// Important: this script REPORTS, it never GATES. It never exits non-zero
-// because an entry is large. The only failure mode is an operational one:
-// `dist/` is missing or the temporary measurement build fails. The gating size
-// budgets live in `check-size.mjs`, which imports this file's measurement so
-// both always agree on what is measured.
+// One script so the report and the gate can never disagree about what is being
+// measured. The published split ESM is readable, so those entries are rebuilt
+// with minification into a temporary directory; the already-minified standalone
+// entry is measured directly from `dist/`. In report mode the only failure is
+// operational — `dist/` missing, or the temporary build failing.
 //
 // Each public entry is a tiny re-export shim that imports one or more shared
 // chunks, and those chunks import each other, so a consumer importing
@@ -102,8 +100,8 @@ function padStart(text, width) {
   return text.padStart(width);
 }
 
-// Measures every entry's production-minified import closure; shared by the
-// report below and by the check-size gate. Exits when dist/ is stale.
+// Measures every entry's production-minified import closure; shared by both
+// modes below. Exits when dist/ is stale.
 export async function measureEntries() {
   if (!existsSync(distDir)) {
     console.error('size: dist/ not found. Run `npm run build` first.');
@@ -156,6 +154,54 @@ export async function measureEntries() {
   }
 }
 
+// Gzipped budget per entry, in bytes, with deliberate headroom over the
+// measured production-minified size. Smallness is a core product claim, so
+// `--check` fails the gate: raising a budget is a reviewed product decision,
+// not a way to silence CI. Reset 2026-08-22 after making each() item/index
+// accessors reactive; measured then at 7.06 / 2.49 / 5.13 / 2.27 / 5.75 KB.
+const budgets = new Map([
+  ['domjuggler', 8192],
+  ['domjuggler/core', 3072],
+  ['domjuggler/dom', 6144],
+  ['domjuggler/islands', 2560],
+  ['domjuggler/standalone', 6656],
+]);
+
+/** @param {{ entry: { name: string }, gzip: number }[]} rows */
+function checkBudgets(rows) {
+  let failed = false;
+
+  console.log('\nsize budget check (production-minified gzip closure)');
+
+  for (const { entry, gzip } of rows) {
+    const budget = budgets.get(entry.name);
+
+    if (budget === undefined) {
+      console.error(`  ✗ ${entry.name}: no budget defined — add one here.`);
+      failed = true;
+      continue;
+    }
+
+    if (gzip > budget) {
+      console.error(
+        `  ✗ ${entry.name}: ${kb(gzip)} exceeds its ${kb(budget)} budget`,
+      );
+      failed = true;
+    } else {
+      console.log(`  ✓ ${entry.name}: ${kb(gzip)} within ${kb(budget)}`);
+    }
+  }
+
+  for (const name of budgets.keys()) {
+    if (!rows.some((row) => row.entry.name === name)) {
+      console.error(`  ✗ budget for unknown entry ${name} — remove or fix it.`);
+      failed = true;
+    }
+  }
+
+  return !failed;
+}
+
 // --- Run -------------------------------------------------------------------
 
 const isMain =
@@ -164,6 +210,10 @@ const isMain =
 
 if (isMain) {
   const rows = await measureEntries();
+
+  if (process.argv.includes('--check')) {
+    process.exit(checkBudgets(rows) ? 0 : 1);
+  }
 
   const nameWidth = Math.max(
     ...rows.map((row) => row.entry.name.length),

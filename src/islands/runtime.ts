@@ -53,48 +53,43 @@ function neutralCleanupFor(cleanup: Cleanup): Cleanup {
 
 const DOCUMENT_FRAGMENT_NODE = 11;
 
-// True only for an ordinary DocumentFragment, never a ShadowRoot.
+// True only for an ordinary DocumentFragment, never a ShadowRoot — and the
+// distinction is the whole point. An ordinary fragment empties on insertion, so
+// it stops containing its children and cannot go on vouching for them. A
+// ShadowRoot never empties: inserting the host leaves the shadow children in
+// place, so it would keep vouching for an island long after the host left the
+// document.
 //
-// The distinction is the whole point. An ordinary fragment empties when it is
-// inserted — its children move out — so it stops containing them and cannot go
-// on vouching for them. A ShadowRoot never empties: inserting the shadow host
-// leaves the shadow children exactly where they are, so the root would keep
-// vouching for an island long after the host was removed from the document.
-//
-// Detected by the `host` property rather than `instanceof ShadowRoot`, which is
-// realm-bound (it would miss a shadow root from another window) and undefined
-// in the non-DOM environments the unit tests run in.
+// Detected by `host` rather than `instanceof ShadowRoot`, which is realm-bound
+// (missing a shadow root from another window) and undefined in the non-DOM
+// environments the unit tests run in.
 function isPlainDocumentFragment(root: ParentNode): boolean {
   return root.nodeType === DOCUMENT_FRAGMENT_NODE && !('host' in root);
 }
 
-// The placement rule for one scanned generation.
+// The placement rule for one scanned generation. `root` is the subtree scan()
+// found the element in. Containment alone cannot be the test: a removed subtree
+// still contains its descendants, so a route root connected at scan time and
+// since removed would keep hydrating its islands off-DOM.
 //
-// `root` is the subtree scan() discovered the element in. Containment alone
-// cannot be the test: a removed subtree still contains its descendants, so a
-// route root that was connected when scanned and has since been removed would
-// keep hydrating its islands off-DOM.
-//
-// `allowDetached` narrows the exception to the one case that needs it and can
-// be trusted to close itself: an ordinary DocumentFragment. No state is sampled
-// and no history is inferred — such a fragment is never connected, and once
-// inserted it no longer contains anything, so the connected test takes over on
-// its own. Scanning a detached plain element or a shadow root is not covered:
-// insert it first, or hydrate() its islands directly.
+// `allowDetached` narrows the exception to the one case that closes itself — an
+// ordinary DocumentFragment, which is never connected and contains nothing once
+// inserted, so the connected test takes over unaided. Detached plain elements
+// and shadow roots are not covered: insert first, or hydrate() directly.
 interface ScanPlacement {
   allowDetached: boolean;
   root: ParentNode;
 }
 
-// A scheduled host can leave the DOM before its module resolves: a parent
-// island calling mount(), a route swap, or a plain remove(). Hydration is
-// cancelled unless the element is still placed.
+// A scheduled host can leave the DOM before its module resolves — a parent
+// island's mount(), a route swap, a plain remove() — so hydration is cancelled
+// unless the element is still placed.
 //
-// Connected is the general test — it also covers an island moved elsewhere in
+// Connected is the general test: it also covers an island moved elsewhere in
 // the page, and one inside an attached shadow root that document.contains()
-// would not see. Containment within the scanning root is accepted only for an
-// ordinary DocumentFragment (see isPlainDocumentFragment above), which is what
-// keeps a scanned fragment hydratable before it is inserted.
+// would miss. Containment in the scanning root is accepted only for an ordinary
+// DocumentFragment (see isPlainDocumentFragment), which keeps a scanned
+// fragment hydratable before insertion.
 //
 // A generation with no placement is caller-owned and unconditionally placed:
 // direct hydrate() names its element, so building it off-DOM and inserting it
@@ -126,47 +121,39 @@ function requireActivationStrategy(value: unknown): IslandActivationStrategy {
 
 /**
  * Creates an island runtime that discovers, schedules, and hydrates island
- * components in the DOM. The runtime manages the full lifecycle:
- * 1. `scan()` — find island elements via a CSS selector
- * 2. schedule — defer hydration according to each island's activation
- *    strategy
- * 3. hydrate — ask the configured `resolve` function for the island module,
- *    call `init()`, and store the cleanup
- * 4. `destroy()` — tear down active islands, cancel schedules, and invalidate
- *    pending hydrations
+ * components: `scan()` finds elements by CSS selector, each one's activation
+ * strategy decides when to hydrate, hydration asks `resolve` for the module and
+ * calls `init()`, and `destroy()` tears down active islands, cancels schedules,
+ * and invalidates pending hydrations.
  *
  * @remarks
- * Cleanup handles are generation-scoped. If an island is disposed and
- * re-scheduled while its module is resolving, token guards prevent the stale
- * module from initialising. Returned `init()` cleanups run without dependency
- * tracking or an active owner, including when disposal is triggered from
- * reactive code. `hydrate()` records its generation before `getName` or
- * `resolve` runs on the next microtask, so synchronous same-element re-entry
- * shares that generation and immediate disposal can cancel before resolution.
+ * Cleanup handles are generation-scoped: if an island is disposed and
+ * re-scheduled while its module resolves, token guards stop the stale module
+ * from initialising. `init()` cleanups run without tracking or an active owner,
+ * including when reactive code triggers the disposal. `hydrate()` records its
+ * generation before `getName` or `resolve` runs on the next microtask, so
+ * synchronous same-element re-entry shares it and immediate disposal can cancel
+ * before resolution.
  *
- * A generation started by `scan()` is also placement-guarded: before the module
- * is requested, and again after each user callback that could invalidate it
- * (`getName`, then `getProps` immediately before `init`). Hydration is
- * cancelled silently once the host is disconnected — by a parent island's
- * `mount()`, a swapped route, or a plain `remove()`. Containment in the
- * scanning root only substitutes for being connected when that root is an
- * ordinary `DocumentFragment`, which keeps a scanned fragment hydratable before
- * it is inserted without also excusing a route root that was removed after it
- * was scanned. A `ShadowRoot` does not qualify, and neither does a detached
- * plain element: insert it first, or `hydrate()` its islands directly.
+ * Generations started by `scan()` are placement-guarded — checked before the
+ * module is requested and again after `getName` and `getProps`. Once the host
+ * is disconnected (a parent island's `mount()`, a swapped route, a plain
+ * `remove()`) hydration is cancelled silently. Containment in the scanning root
+ * substitutes for being connected only when that root is an ordinary
+ * `DocumentFragment`, which keeps a scanned fragment hydratable before
+ * insertion without also excusing a route root removed after it was scanned. A
+ * `ShadowRoot` does not qualify, nor does a detached plain element: insert it
+ * first, or `hydrate()` its islands directly.
  *
- * Cancellation is silent, but failures are not. Anything a callback has already
- * thrown or rejected still reaches `onError` — a rejected `resolve()`, a
- * throwing `getName` / `getProps` / `init`. Only checks the runtime performs
- * itself are skipped once the host is gone, so a host removed during an
- * otherwise successful resolution is cancelled *before* module-shape
- * validation and never reports an unsupported-module error.
+ * Cancellation is silent; failures are not. Anything a callback already threw
+ * or rejected still reaches `onError`. Only the runtime's own checks are
+ * skipped once the host is gone, so a host removed mid-resolution is cancelled
+ * *before* module-shape validation and never reports an unsupported module.
  *
- * A generation started by direct `hydrate(element)` skips placement checking
- * entirely, so an element may be built off-DOM, hydrated, and inserted
- * afterwards. That is a property of the generation, not of the call: a
- * `hydrate()` that joins a live generation already started by `scan()` inherits
- * that generation's placement rule.
+ * Direct `hydrate(element)` skips placement checking entirely, so an element may
+ * be built off-DOM, hydrated, then inserted. That is a property of the
+ * generation, not the call: a `hydrate()` joining a live `scan()` generation
+ * inherits that generation's placement rule.
  *
  * @param options - Runtime configuration; only `resolve` is required.
  * @returns The runtime handle: `scan`, `hydrate`, and `destroy`.
@@ -391,9 +378,8 @@ export function createIslandRuntime<Props = unknown>(
       const props = getProps(element);
 
       // getProps() is the last user callback before init(), and it can remove
-      // the host or call destroy(). Read it into a local, then recheck both
-      // guards, so init() cannot run against a generation or a placement that
-      // its own props reader invalidated.
+      // the host or call destroy() — so recheck both guards, or init() could run
+      // against a generation its own props reader invalidated.
       if (
         tokens.get(element) !== currentToken ||
         !isStillPlaced(element, placement)
@@ -403,11 +389,10 @@ export function createIslandRuntime<Props = unknown>(
 
       const maybeCleanup: unknown = init(element, props);
 
-      // TypeScript rejects PromiseLike-returning init functions. If plain
-      // JavaScript still supplies one, observe an eventual rejection before
-      // reporting the synchronous contract violation.
-      // Duck typing keeps this correct for cross-realm promises and callable
-      // thenables as well as native promises from this window.
+      // TypeScript rejects PromiseLike-returning init functions; if plain JS
+      // supplies one anyway, observe its eventual rejection before reporting the
+      // contract violation. Duck typing covers cross-realm promises and callable
+      // thenables, not just native ones from this window.
       if (observePromiseLikeResult(maybeCleanup)) {
         throw new TypeError(
           `Island ${JSON.stringify(name)} init() must be synchronous and must not return a PromiseLike value.`,
@@ -438,10 +423,10 @@ export function createIslandRuntime<Props = unknown>(
       active.set(element, cleanup);
     };
 
-    // Publish the task before any user callback can run. getName() and
-    // resolve() may synchronously re-enter hydrate() or scan(); starting run()
-    // in the next microtask lets those calls observe and reuse this generation
-    // instead of creating a replacement with conflicting bookkeeping.
+    // Publish the task before any user callback runs. getName() and resolve()
+    // may synchronously re-enter hydrate() or scan(); deferring run() to the
+    // next microtask lets those calls reuse this generation instead of creating
+    // a replacement with conflicting bookkeeping.
     const task = Promise.resolve()
       .then(run)
       .finally(() => {
@@ -449,14 +434,12 @@ export function createIslandRuntime<Props = unknown>(
           pending.delete(element);
         }
 
-        // Reclaim the token when this attempt neither hydrated the element nor was
-        // superseded by a newer one. Otherwise a failed or no-op hydration
-        // (rejected resolve/init, or a missing name/init) leaves the element in
-        // `tokens` until destroy() or an explicit scan/schedule cleanup — a slow
-        // retention of detached elements for a long-lived runtime that scans
-        // failing fragments. The currentToken guard preserves a re-scheduled newer
-        // token; the hydrated guard preserves the token for a live island, which
-        // disposeElement clears on teardown.
+        // Reclaim the token when this attempt neither hydrated the element nor
+        // was superseded. Otherwise a failed or no-op hydration leaves it in
+        // `tokens` until destroy() — a slow retention of detached elements for a
+        // long-lived runtime scanning failing fragments. The currentToken guard
+        // preserves a re-scheduled newer token; the hydrated guard preserves a
+        // live island's, which disposeElement clears on teardown.
         if (!hydrated.has(element) && tokens.get(element) === currentToken) {
           tokens.delete(element);
         }
@@ -467,11 +450,10 @@ export function createIslandRuntime<Props = unknown>(
     return task;
   }
 
-  // Schedules an island for deferred hydration according to its activation
-  // strategy. The returned cleanup only controls the generation observed or
-  // created by this call. `root` is the subtree scan() found the element in;
-  // it travels with the deferred activation so hydration can tell a host that
-  // is still placed from one that has since been removed.
+  // Schedules an island for deferred hydration per its activation strategy. The
+  // returned cleanup controls only the generation this call observed or created.
+  // `placement` travels with the deferred activation so hydration can tell a
+  // still-placed host from one that has since been removed.
   function schedule(element: Element, placement?: ScanPlacement): Cleanup {
     if (hydrated.has(element)) {
       const token = tokens.get(element);
@@ -543,14 +525,12 @@ export function createIslandRuntime<Props = unknown>(
     return generationCleanup(element, token);
   }
 
-  // Scheduling is kept out of scan()'s scope deliberately. `root` must not be
-  // referenced by any closure created inside scan(): V8 context-allocates only
-  // captured variables, so a closure over `root` there would be a sibling of
-  // the returned disposeScan handle and share its context — and a retained
-  // handle would then pin the whole scanned subtree, including every element
-  // it discovered. The loop body below is not a closure, so `root` stays
-  // stack-allocated. Same discipline as the module-scope factories in
-  // src/core/root.ts.
+  // Scheduling is kept out of scan()'s scope deliberately: no closure created
+  // inside scan() may capture `root`. V8 context-allocates captured variables,
+  // so such a closure would share a context with the returned disposeScan
+  // handle, and a retained handle would pin the whole scanned subtree. The loop
+  // below is not a closure, so `root` stays stack-allocated. Same discipline as
+  // the module-scope factories in src/core/root.ts.
   function scheduleIslands(root: ParentNode): Cleanup[] {
     const cleanups: Cleanup[] = [];
 

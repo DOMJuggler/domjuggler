@@ -57,19 +57,15 @@ interface IslandRuntimeBaseOptions<Props> {
    */
   idleTimeout?: number;
   /**
-   * Reports background hydration failures from scheduled `scan()`
-   * paths: a missing or empty island name, rejected `resolve`, a resolved
-   * module without a supported `init`, thrown `init`, an invalid init cleanup
-   * return, malformed default `data-props`, throwing `getName` / `getProps` /
-   * `getStrategy` / `getMediaQuery`, an invalid value returned by
-   * `getStrategy`, a media island without a query, and cleanup that throws
-   * after reentrant disposal. Receives the thrown value, host element, and
-   * resolved island name when it could be determined.
-   * Direct `hydrate(element)` calls are caller-owned and reject instead of
-   * invoking this. Defaults to `console.error`. The handler itself must not
-   * throw: depending on the failure it may run synchronously during
-   * scheduling (a throwing `getStrategy` / `getMediaQuery`) or from a promise
-   * continuation, and an exception from it is not caught.
+   * Reports background hydration failures from scheduled `scan()` paths — a
+   * bad island name or strategy, a rejected `resolve`, an unsupported module
+   * shape, malformed `data-props`, a throwing user callback or cleanup — with
+   * the thrown value, host element, and island name where one was resolved.
+   * Direct `hydrate(element)` calls are caller-owned and reject instead.
+   *
+   * Defaults to `console.error`. The handler must not throw: it may run
+   * synchronously during scheduling or from a promise continuation, and an
+   * exception from it is not caught.
    */
   onError?: (error: unknown, element: Element, name: string | null) => void;
   /**
@@ -113,29 +109,15 @@ export type IslandRuntimeOptions<Props = unknown> =
 
 /**
  * The public API returned by `createIslandRuntime`:
- * - `scan(root)` — find and schedule all islands under root;
- *   each cleanup handle applies only to the generations it discovered
+ * - `scan(root)` — find and schedule all islands under root; each cleanup
+ *   handle applies only to the generations it discovered
  * - `hydrate(element)` — publish a hydration generation immediately, then
- *   begin resolving it on the next microtask. Calling it for an element whose
- *   island is already active is a no-op: it neither reinitialises the island
- *   nor registers a second cleanup
+ *   resolve it on the next microtask. A no-op for an element whose island is
+ *   already active: it neither reinitialises nor registers a second cleanup
  * - `destroy()` — tear down every current island generation
  *
- * @remarks
- * Generations started by `scan()` are placement-guarded: hydration is cancelled
- * silently once the host is disconnected, so a swapped route or a parent
- * island's `mount()` cannot leave an island initialising off-DOM. Silence
- * applies to cancellation only — a rejected `resolve()` or a throwing callback
- * still reports through `onError`, while a host removed during an otherwise
- * successful resolution is cancelled before module-shape validation and reports
- * nothing. Containment in the scanning root substitutes for being connected
- * only when that root is an ordinary `DocumentFragment`, which keeps a scanned
- * fragment hydratable before insertion; a `ShadowRoot` does not qualify.
- *
- * A generation started by direct `hydrate(element)` skips that check, so an
- * element may be built off-DOM, hydrated, and inserted afterwards. A
- * `hydrate()` that joins a generation `scan()` already started inherits that
- * generation's rule.
+ * `scan()` generations are placement-guarded and `hydrate()` generations are
+ * not; see `createIslandRuntime` for the cancellation and error semantics.
  */
 export interface IslandRuntime {
   destroy: () => void;

@@ -49,20 +49,19 @@ const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
  * update the index accessor. Keys must be unique within the current list;
  * duplicates throw before reconciliation.
  *
- * Rendering is transactional: an initial failure removes all rows and anchors.
+ * Rendering is transactional. An initial failure removes all rows and anchors.
  * A later row-render failure is terminal for structural reconciliation: rows
- * created by that attempt are disposed and the controlling effect stops, while
- * the previously committed rows remain and their own bindings keep updating
- * until the region is disposed. Dispose and recreate the region before retrying.
- * Calling the returned cleanup from a later list, key, render, or row-cleanup
- * callback stops reconciliation without a structural DOM error; rows created
- * earlier in that attempt are rolled back, and user cleanup errors still
- * surface.
+ * from that attempt are disposed and the controlling effect stops, while
+ * already-committed rows remain and keep updating their own bindings until the
+ * region is disposed — recreate the region before retrying. Calling the
+ * returned cleanup from a list, key, render, or row-cleanup callback stops
+ * reconciliation without a structural DOM error, rolling back rows created
+ * earlier in that attempt; user cleanup errors still surface.
  *
- * `render` may return a Node, a DocumentFragment, a readonly array of nodes,
- * or nothing. Row construction runs untracked. Reactive data read directly
- * while building a node is not tracked; connect it through a DOM binding or
- * explicit `effect()`.
+ * Row construction runs untracked and may return a Node, a DocumentFragment, a
+ * readonly array of nodes, or nothing. Reactive data read while building a node
+ * is *not* tracked — connect it through a DOM binding or an explicit
+ * `effect()`.
  *
  * @param parent - The node the region's comment anchors are inserted into.
  * @param list - A static array or an accessor of items to render.

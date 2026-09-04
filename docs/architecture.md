@@ -11,7 +11,6 @@ The main architectural rule is that `core` knows nothing about the DOM, and `isl
 For the learning path, start with [Docs Home](./README.md).
 For practical cleanup and memory-leak prevention guidance, read
 [Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
-For implementation details, follow the [Code Tour](./code-tour.md).
 
 Architectural decisions:
 
@@ -87,6 +86,36 @@ allocate them differently; the cross-browser matrix covers behavior, not
 reachability. Public behavior is expressed in terms of idempotent teardown and
 stopped work rather than garbage-collection timing.
 
+## Internal Invariants
+
+The rules the implementation relies on. Changing any of them is an
+architectural decision, not a refactor:
+
+- **Module-singleton state** (`activeComputation` and `activeOwner` in
+  `execution-context.ts`; `batchDepth`, `executionDepth`, and `effectQueue` in
+  `graph.ts`) — hence one domjuggler per page.
+- **`clearOwner` (re-run) does not run finalizers; `disposeOwner` (permanent)
+  does.** Permanent disposal runs finalizers, recursively disposes child
+  owners, then runs user cleanups — so a memo child is finalized before an
+  enclosing cleanup can read its cache.
+- **Teardown is LIFO, best-effort, first-error-wins**, using an explicit caught
+  flag so a thrown `undefined` is never swallowed.
+- **Dependencies are dynamic** — dropped and re-collected on every run.
+- **Two-colour propagation** (`dirty` for direct subscribers, `check`
+  downstream) plus per-source version snapshots gives glitch-free diamonds with
+  minimal recompute. A memo bumps its version only when its output changes.
+- **Flush happens only at `batchDepth === 0 && executionDepth === 0`** —
+  synchronous outside computations, queued and deduplicated inside them. Event
+  handlers are not auto-batched.
+- **Binding writes are untracked**, so a write's own reads never become
+  dependencies.
+- **Region branch and row scopes parent to the region owner, not to the
+  controlling effect**, so they survive effect re-runs.
+- **`each()` renders once per key.** Identity is the key; per-row reactivity
+  comes from signals, not from re-running `render`.
+- **Island async work is token-guarded.** Stale results are discarded and
+  disposed; scheduled failures go to `onError`, direct `hydrate()` rejects.
+
 ## Trusted Types and HTML Sinks
 
 domjuggler's internals use no HTML sink and no script sink: `text()` writes
@@ -126,8 +155,8 @@ already-run cleanup handles no longer retain what they tore down — against the
 built bundles, where a minifier could undo it (`check:retention`) — and
 enforces per-entry gzip size budgets
 (`check:size`), lints, runs the HTML-sink source guard (`check:sinks`),
-validates Markdown links/anchors (`check:links`), type-checks the no-bundler
-inline scripts (`check:inline`) and opted-in doc snippets (`check:snippets`),
+validates Markdown links/anchors (`check:links`), type-checks opted-in doc
+snippets (`check:snippets`),
 typechecks the library, example sources, and Node-side tooling scripts
 (`typecheck:scripts`), runs the full Chromium + Firefox + WebKit test matrix,
 validates package/type exports, and verifies publish contents. GitHub Actions

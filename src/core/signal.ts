@@ -6,19 +6,8 @@ import type { Accessor, Setter } from './types.js';
  *
  * @param initial - The signal's starting value.
  * @returns A `[read, write]` tuple. `read()` returns the current value and
- * subscribes the running effect/memo to future changes. `write()` sets a new
- * value — either a raw value or an updater function `(current) => next` (the
- * `Setter` convention) — and returns the updated value.
- *
- * @example
- * ```ts
- * const [count, setCount] = signal(0);
- *
- * effect(() => console.log(count()));
- *
- * setCount(1); // logs 1
- * setCount((current) => current + 1); // logs 2
- * ```
+ * subscribes the running effect/memo to it. `write()` takes a value or an
+ * updater `(current) => next`, and returns the updated value.
  */
 export function signal<T>(initial: T): [Accessor<T>, Setter<T>] {
   return createSignal(initial);

@@ -10,31 +10,20 @@ type SynchronousEffect<Result> = (() => Result) &
 
 /**
  * Runs a side-effect immediately, tracks every signal/memo read it makes, and
- * reruns it when any of those sources change. The cleanup returned by `fn`
- * runs before each rerun and on dispose. The effect body is synchronous:
- * Promise-returning callbacks are rejected because reads and cleanup ownership
- * after an `await` cannot belong to the effect run.
+ * reruns it when any of those sources change. The body must be synchronous:
+ * after an `await`, reads and cleanup ownership cannot belong to the run, so
+ * Promise-returning callbacks are rejected.
  *
- * If an effect returns a cleanup but its owner closes before that cleanup can
- * be registered, the cleanup runs immediately rather than throwing or being
- * dropped — there is no live scope left to attach it to. A rerun whose owner
- * was closed by the previous run's cleanup is abandoned instead of running the
- * body again. Registering work explicitly after disposal — `onCleanup()`, a
- * nested scope, another effect or memo — still throws.
+ * Disposal edge cases: a cleanup returned after its owner already closed runs
+ * immediately, since no live scope is left to attach it to; a rerun whose owner
+ * was closed by the previous cleanup is abandoned rather than run again. Only
+ * explicit registration after disposal — `onCleanup()`, a nested scope, another
+ * effect or memo — throws.
  *
- * @param fn - The effect body; the cleanup it returns is tied to that run.
+ * @param fn - The effect body; the cleanup it returns runs before each rerun
+ * and on dispose.
  * @returns A cleanup that disposes the effect: subscriptions, owned child
  * scopes, and the latest `onCleanup()` registrations.
- *
- * @example
- * ```ts
- * const [delay, setDelay] = signal(1000);
- *
- * const stop = effect(() => {
- *   const id = setInterval(tick, delay());
- *   return () => clearInterval(id); // runs before each rerun and on stop()
- * });
- * ```
  */
 export function effect<Result>(fn: SynchronousEffect<Result>): Cleanup {
   return createEffect(fn);

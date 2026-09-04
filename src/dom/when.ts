@@ -19,21 +19,21 @@ import {
  * is falsy, swapping the DOM between paired comment anchors as the boolean
  * flips.
  *
- * `render`/`fallback` may return a Node, a DocumentFragment, a readonly array
- * of nodes, or nothing. Branch builders run untracked. Reactive data read
- * directly while building a node is not tracked; connect it through a DOM
- * binding or explicit `effect()`. The active branch runs inside its own owner
- * scope, so swapping disposes the outgoing branch's effects, cleanups, and
- * DOM before the incoming branch renders. If the initial render throws, its
- * scope and the region anchors are removed before the error is rethrown. If a
- * later branch render throws, structural reconciliation is terminal: the
- * failed incoming scope is disposed and the controlling effect stops. The
- * outgoing branch was already disposed, so the region remains empty; dispose
- * and recreate it before retrying.
+ * Branch builders run untracked and may return a Node, a DocumentFragment, a
+ * readonly array of nodes, or nothing. Reactive data read while building a node
+ * is *not* tracked — connect it through a DOM binding or an explicit
+ * `effect()`. Each active branch gets its own owner scope, so a swap disposes
+ * the outgoing branch's effects, cleanups, and DOM before the incoming branch
+ * renders.
  *
- * Calling the returned cleanup from a later condition, render, fallback, or
- * outgoing-branch cleanup stops the current swap without a structural DOM
- * error; any in-progress incoming scope is rolled back.
+ * Render failures are terminal. An initial render that throws removes its scope
+ * and the anchors before rethrowing. A later one disposes the failed incoming
+ * scope and stops the controlling effect; the outgoing branch is already gone,
+ * so the region stays empty — dispose and recreate it before retrying.
+ *
+ * Calling the returned cleanup from a condition, render, fallback, or outgoing
+ * cleanup stops the current swap without a structural DOM error, rolling back
+ * any in-progress incoming scope.
  *
  * @param parent - The node the region's comment anchors are inserted into.
  * @param condition - A static value or accessor; coerced to boolean.
@@ -42,15 +42,6 @@ import {
  * @param options - `before` inserts the region before an existing child.
  * @returns An idempotent, owner-linked cleanup that tears down the whole
  * region; after explicit or owner-driven teardown, later calls are no-ops.
- *
- * @example
- * ```ts
- * when(scope, open, () => {
- *   const note = document.createElement('p');
- *   text(note, message);
- *   return note;
- * });
- * ```
  */
 export function when(
   parent: Node,

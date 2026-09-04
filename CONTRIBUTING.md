@@ -29,26 +29,63 @@ are affected.
 
 ## Key Commands
 
+`npm run check` green is the bar for every change. The rest are for focused
+work while iterating.
+
 ```bash
-npm run check          # full build, example smoke, lint, types, browser matrix, package checks
-npm run check:examples # smoke prepared examples in Chromium under Trusted Types CSP
-npm test               # unit + browser tests on all three engines
-npm run precommit      # what the pre-commit hook runs
+# Build and run
+npm run build                 # build dist/
+npm run dev                   # rebuild dist/ on change
+npm run examples:dev          # the eight Vite examples, live reload
+npm run examples:dropin:sync  # copy the standalone build into the no-bundler demo
+npm run examples:static       # serve the no-bundler demos over HTTP (file:// won't work)
+
+# Test
+npm test                # unit + browser on Chromium, Firefox, and WebKit
+npm run test:unit       # unit only (Node) — focused core/public-surface work
+npm run test:browser    # browser only, Chromium — DOM and islands behavior
+npm run test:watch      # unit tests in watch mode
+npm run test:coverage   # whole-src coverage, unit + Chromium (never gates)
+
+# Types and lint
+npm run typecheck            # the library
+npm run typecheck:examples   # anything under examples/
+npm run typecheck:scripts    # scripts/*.mjs and examples/vite.config.ts
+npm run lint                 # Biome check
+npm run lint:fix             # Biome check --write
+
+# Gates (all run inside `npm run check`)
+npm run check:examples    # smoke built examples in Chromium under Trusted Types CSP
+npm run check:standalone  # verify the single-file no-bundler build's shape
+npm run check:retention   # cleanup handles must not retain what they tore down
+npm run check:sinks       # ban HTML-string sinks from source and teaching material
+npm run check:links       # Markdown links and heading anchors
+npm run check:snippets    # type-check opted-in docs snippets
+npm run check:size        # per-entry gzip budgets
+npm run check:pack        # publish-contents verification
+
+# Package validation
+npm run lint:package   # publint
+npm run lint:types     # attw
+
+# Aggregate
+npm run precommit   # what the pre-commit hook runs
+npm run check       # the full gate, same as CI
+npm run size        # gzip size report (never gates)
+npm run bench       # benchmark harness (never gates)
 ```
 
-For focused work, `AGENTS.md` § Testing Expectations lists the per-area
-commands (`test:unit`, `test:browser`, `typecheck`, `check:sinks`, …).
-`npm run check` green is the bar for every change.
+Run `check:size` and `check:retention` after `npm run build` — they measure
+built output.
 
 ## Documentation Checks
 
-Three documentation gates run inside `npm run check`:
+Two documentation gates run inside `npm run check`:
 
 - `npm run check:links` validates local Markdown links plus canonical GitHub
-  links back to this repository, including heading anchors.
-- `npm run check:inline` extracts the inline `<script type="module">` blocks
-  from the no-bundler example pages and type-checks them against the public
-  surface.
+  links back to this repository, including heading anchors. It resolves them
+  offline, which matters because the README must use absolute GitHub URLs to
+  render on npm.
 - `npm run check:snippets` type-checks **opted-in** documentation snippets.
   Open a fence as ` ```ts verify ` or ` ```js verify ` to opt in. A verified
   fence must be a self-contained module: every import written out, no ambient
@@ -61,7 +98,8 @@ Three documentation gates run inside `npm run check`:
 
 - **Size gates.** `npm run check:size` fails when an entry's
   production-minified gzip closure exceeds its budget (set in
-  `scripts/check-size.mjs` with headroom over the current size). Split entries
+  `scripts/size.mjs` with headroom over the current size, and shared with the
+  `npm run size` report so the two can never disagree). Split entries
   use a temporary minified build; the minified standalone artifact is measured
   from `dist/`. Smallness is a core product claim, so raise a budget only as a
   deliberate, reviewed decision.

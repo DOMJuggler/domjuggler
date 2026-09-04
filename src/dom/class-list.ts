@@ -17,20 +17,14 @@ export type ClassListValue =
   | Record<string, boolean | null | undefined>;
 
 /**
- * Patches classes based on a flexible class-list value. Every input shape
- * controls only its named classes so unrelated existing classes survive
- * enhancement. Accepts both static values (one-shot write) and reactive
- * accessors (kept in sync).
+ * Patches classes from a `ClassListValue`. Every shape controls only the
+ * classes it names, so unrelated existing classes survive enhancement. Takes a
+ * static value (one-shot write) or an accessor (kept in sync).
  *
  * @param node - The element whose `classList` is patched.
  * @param value - A `ClassListValue` (string, array, or record), static or
  * reactive.
  * @returns A cleanup that stops the binding.
- *
- * @example
- * ```ts
- * classList(panel, () => ({ open: open(), busy: loading() }));
- * ```
  */
 export function classList(
   node: Element,
@@ -72,10 +66,9 @@ function normalizeClassListValue(value: ClassListValue): {
   const keys = new Set<string>();
   const enabled = new Set<string>();
 
-  // Object keys are split like the string and array forms, so `{ "foo bar":
-  // true }` controls two classes instead of reaching DOMTokenList with an
-  // invalid token. Splitting lets two keys name the same class, so a falsy
-  // entry clears an earlier truthy one — last entry wins, matching how a
+  // Split like the string and array forms, so `{ "foo bar": true }` controls
+  // two classes instead of handing DOMTokenList an invalid token. Splitting
+  // lets two keys name the same class: last entry wins, matching how a
   // duplicate literal key already behaves.
   for (const [className, isEnabled] of Object.entries(value)) {
     for (const name of splitClassNames(className)) {

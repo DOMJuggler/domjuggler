@@ -1,16 +1,12 @@
 import type { Cleanup } from '../core/types.js';
 
-// Best-effort error aggregation shared across teardown paths.
+// Best-effort error aggregation for teardown paths where every step must run
+// even if one throws: run them all, keep the FIRST error, rethrow it at the end
+// so callers still observe the failure. src/internal/owner.ts keeps its own
+// accumulator-style variant of this on the hot dispose path.
 //
-// One idea, reused wherever several teardown/cleanup steps must all run even if
-// one throws: run every step, keep the FIRST error, and rethrow it once the
-// rest have been attempted, so callers still observe the failure. This mirrors
-// the best-effort owner cleanup model in src/internal/owner.ts, which keeps its
-// own accumulator-style variant on the hot dispose path.
-//
-// A boolean `caught` flag — not a `value !== undefined` check — distinguishes
-// "no error yet" from a captured `undefined`, so a step that does
-// `throw undefined` still rethrows instead of being read as success.
+// A boolean `caught` flag — not a `value !== undefined` check — separates "no
+// error yet" from a captured `undefined`, so `throw undefined` still rethrows.
 export interface ErrorSink {
   // Runs `step`, capturing the first error instead of letting it propagate.
   run: (step: () => void) => void;

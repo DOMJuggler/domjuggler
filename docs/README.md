@@ -30,15 +30,9 @@ JavaScript-owned single-page app when you want one.
 - [Architecture](./architecture.md) explains package boundaries and internal
   design choices.
 
-## Maintainer Documentation
-
-- [Code Tour](./code-tour.md) is a hands-on, foundation-first curriculum for
-  reading the whole source — each phase pairs a file with a trace, an
-  experiment, and the test that locks it in.
-
 Public JSDoc and the [API Reference](./api.md) are canonical for exact API
-contracts. The code tour explains the implementation mechanics and their
-rationale.
+contracts. [Architecture](./architecture.md) covers the internal design and the
+invariants the implementation relies on.
 
 ## What's Included
 

@@ -6,15 +6,6 @@ import { runUntracked } from '../internal/graph.js';
  *
  * @param fn - The function to run untracked.
  * @returns Whatever `fn` returns.
- *
- * @example
- * ```ts
- * effect(() => {
- *   const id = userId(); // tracked — the effect reruns when userId changes
- *   const verbose = untrack(debugFlag); // read without subscribing
- *   render(id, verbose);
- * });
- * ```
  */
 export function untrack<T>(fn: () => T): T {
   return runUntracked(fn);
