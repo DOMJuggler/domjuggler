@@ -417,6 +417,9 @@ const cleanup = when(panel, isOpen, renderOpen, renderClosed);
 Behavior:
 
 - inserts paired comment anchors into `parent`
+- `parent` must be a stable container; an ordinary `DocumentFragment` throws,
+  because inserting it would move the region out and leave the fragment empty
+  (see [Region parents](#region-parents))
 - renders `render` while `condition` is truthy, `fallback` while falsy
 - `render`/`fallback` return a node, fragment, readonly node array, or nothing
 - branch builders run untracked; reactive data read directly while building a
@@ -466,6 +469,9 @@ const cleanup = each(
 Behavior:
 
 - inserts paired comment anchors into `parent`
+- `parent` must be a stable container; an ordinary `DocumentFragment` throws,
+  because inserting it would move the region out and leave the fragment empty
+  (see [Region parents](#region-parents))
 - renders one scope per item; `render(item, index, key)` receives live item and
   index accessors plus the stable key, and returns a node, fragment, readonly
   node array, or nothing
@@ -490,6 +496,40 @@ Behavior:
   surface
 - returns an idempotent cleanup that disposes every row and removes the anchors;
   an enclosing owner invokes that same teardown, and later calls are no-ops
+
+### Region parents
+
+`when()` and `each()` keep a reference to `parent` for as long as the region
+lives, so `parent` has to stay the region's real container.
+
+An ordinary `DocumentFragment` does not qualify. Inserting a fragment moves its
+children out and leaves it empty, so the region's anchors end up in the
+destination while the region still points at the fragment. Both operators
+therefore reject a `DocumentFragment` parent with an error rather than letting a
+region silently break on its first swap.
+
+```js
+// ✗ throws: the region would be stranded when the fragment is inserted
+const row = document.createDocumentFragment();
+when(row, open, renderDetail);
+
+// ✓ anchor to an element inside the fragment
+const row = document.createDocumentFragment();
+const slot = document.createElement("div");
+row.append(slot);
+when(slot, open, renderDetail);
+
+// ✓ or insert first, then anchor to the live parent
+host.append(row);
+when(host, open, renderDetail);
+```
+
+This restricts the region *parent* only. Returning a `DocumentFragment` **from**
+a `render` or `fallback` callback is fully supported: its children are adopted
+and tracked individually, and the emptied fragment is never referenced again.
+
+A `ShadowRoot` is a valid parent — it never empties, because inserting the host
+leaves the shadow children in place.
 
 ### DOM Types
 

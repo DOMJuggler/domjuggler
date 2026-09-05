@@ -1666,3 +1666,84 @@ describe('large keyed list disposal', () => {
     expect(root.childNodes.length).toBe(0);
   });
 });
+
+// A region keeps a reference to its parent for its whole life, so an ordinary
+// DocumentFragment cannot be one: inserting it moves the anchors into the
+// destination and empties the fragment, after which the region is pointing at a
+// container that no longer holds it. Left unguarded this corrupted silently and
+// permanently — insertion threw NotFoundError, and reordering rows replayed a
+// stale node snapshot that reattached DOM a disposed scope had already removed.
+describe('region parents', () => {
+  test('when() rejects a DocumentFragment parent', () => {
+    const [open] = signal(true);
+
+    expect(() => {
+      enhance(el('main'), () => {
+        when(document.createDocumentFragment(), open, () => el('p', 'x'));
+      });
+    }).toThrow(/when\(\) cannot anchor to a DocumentFragment/);
+  });
+
+  test('each() rejects a DocumentFragment parent', () => {
+    const [items] = signal<readonly number[]>([1]);
+
+    expect(() => {
+      enhance(el('main'), () => {
+        each(
+          document.createDocumentFragment(),
+          items,
+          (item) => item,
+          (item) => el('li', String(item())),
+        );
+      });
+    }).toThrow(/each\(\) cannot anchor to a DocumentFragment/);
+  });
+
+  test('a row builder may still assemble content in a fragment', () => {
+    const root = el('main');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b']);
+    const [open, setOpen] = signal(false);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item) => {
+          // The supported shape: build the row in a fragment, but anchor the
+          // nested region to an element inside it, which travels with the row.
+          const fragment = document.createDocumentFragment();
+          const slot = el('span', `row${item()}`);
+          fragment.append(slot);
+          when(slot, open, () => el('b', `detail${item()}`));
+          return fragment;
+        },
+      );
+    });
+
+    // One entry per row, in document order, each carrying its nested content.
+    const rows = (): string[] =>
+      [...root.querySelectorAll('span')].map((node) => node.textContent ?? '');
+
+    expect(rows()).toEqual(['rowa', 'rowb']);
+
+    // Toggle on, then reorder: the nested content moves with its row.
+    setOpen(true);
+    expect(rows()).toEqual(['rowadetaila', 'rowbdetailb']);
+
+    setItems(['b', 'a']);
+    expect(rows()).toEqual(['rowbdetailb', 'rowadetaila']);
+
+    // Toggle off, then reorder again: disposed nested DOM must not come back.
+    setOpen(false);
+    expect(rows()).toEqual(['rowb', 'rowa']);
+
+    setItems(['a', 'b']);
+    expect(rows()).toEqual(['rowa', 'rowb']);
+    expect(root.querySelectorAll('b').length).toBe(0);
+
+    // And removal still tears the rows down cleanly.
+    setItems([]);
+    expect(rows()).toEqual([]);
+  });
+});

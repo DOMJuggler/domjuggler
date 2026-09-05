@@ -35,7 +35,11 @@ import {
  * cleanup stops the current swap without a structural DOM error, rolling back
  * any in-progress incoming scope.
  *
- * @param parent - The node the region's comment anchors are inserted into.
+ * @param parent - The node the region's comment anchors are inserted into. It
+ * must be a stable container: an ordinary `DocumentFragment` empties when it is
+ * inserted, so it is rejected with an error rather than leaving the region
+ * pointing at an empty parent. Fragments returned *from* `render`/`fallback`
+ * are unaffected.
  * @param condition - A static value or accessor; coerced to boolean.
  * @param render - Builds the truthy branch's content.
  * @param fallback - Optional; builds the falsy branch's content.

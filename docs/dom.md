@@ -337,6 +337,8 @@ An anchored conditional region. `when()` inserts a pair of comment anchors into
 given) while it is falsy, swapping the DOM between the anchors as the boolean
 flips.
 
+`parent` must be a stable container — see [Region parents](#region-parents).
+
 ```js
 when(
   panel, // parent element the region is written into
@@ -381,6 +383,8 @@ An anchored keyed list region. `each()` renders one scope per item of `list`
 between comment anchors, then reconciles on every change: rows whose `key`
 persists keep their DOM (moved when needed), new keys mount, and removed keys
 dispose.
+
+`parent` must be a stable container — see [Region parents](#region-parents).
 
 ```js
 each(
@@ -427,6 +431,35 @@ Behavior:
 - returns a cleanup that disposes every row and removes the anchors
 
 Use `options.before` to insert the list before an existing child of `parent`.
+
+## Region parents
+
+A region holds on to its `parent` for as long as it lives, so `parent` has to
+stay the container that actually holds the anchors.
+
+An ordinary `DocumentFragment` does not qualify: inserting a fragment moves its
+children out and leaves it empty, so the anchors end up in the destination while
+the region still points at the fragment. `when()` and `each()` therefore reject
+a `DocumentFragment` parent with an error, instead of letting the region break
+on its first swap.
+
+```js
+// ✗ throws: the region would be stranded once the fragment is inserted
+const row = document.createDocumentFragment();
+when(row, open, renderDetail);
+
+// ✓ anchor to an element inside the fragment — it travels with the row
+const row = document.createDocumentFragment();
+const slot = document.createElement("div");
+row.append(slot);
+when(slot, open, renderDetail);
+```
+
+This constrains the region *parent* only. Returning a `DocumentFragment` **from**
+a `render` or `fallback` callback stays fully supported: its children are adopted
+and tracked individually, so building a row in a fragment and handing it to
+`each()` works as before. A `ShadowRoot` is also a valid parent, because it never
+empties.
 
 ## Region render failures
 

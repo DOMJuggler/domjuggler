@@ -1,6 +1,7 @@
 import type { Cleanup } from '../core/types.js';
 import { runAll } from '../internal/error-sink.js';
 import { runInNeutralContext } from '../internal/execution-context.js';
+import { isPlainDocumentFragment } from '../internal/fragment.js';
 import { noop, observePromiseLikeResult } from '../internal/utils.js';
 import { parseJsonAttribute } from './props.js';
 import { collectIslands } from './scan.js';
@@ -49,22 +50,6 @@ function normalizeIslandInit<Props>(
 // owner context.
 function neutralCleanupFor(cleanup: Cleanup): Cleanup {
   return () => runInNeutralContext(cleanup);
-}
-
-const DOCUMENT_FRAGMENT_NODE = 11;
-
-// True only for an ordinary DocumentFragment, never a ShadowRoot — and the
-// distinction is the whole point. An ordinary fragment empties on insertion, so
-// it stops containing its children and cannot go on vouching for them. A
-// ShadowRoot never empties: inserting the host leaves the shadow children in
-// place, so it would keep vouching for an island long after the host left the
-// document.
-//
-// Detected by `host` rather than `instanceof ShadowRoot`, which is realm-bound
-// (missing a shadow root from another window) and undefined in the non-DOM
-// environments the unit tests run in.
-function isPlainDocumentFragment(root: ParentNode): boolean {
-  return root.nodeType === DOCUMENT_FRAGMENT_NODE && !('host' in root);
 }
 
 // The placement rule for one scanned generation. `root` is the subtree scan()
@@ -182,11 +167,19 @@ export function createIslandRuntime<Props = unknown>(
     token: number;
   }
 
+  // A deferred activation: how to cancel it, and the placement rule its
+  // generation was scanned under. The two travel together because a direct
+  // `hydrate()` that activates this schedule early must inherit both — taking
+  // the token without the placement rule would let a removed host hydrate.
+  interface ScheduledActivation {
+    cancel: Cleanup;
+    placement: ScanPlacement | undefined;
+  }
+
   const selector = options.selector ?? '[data-island]';
-  const hydrated = new Set<Element>(); // Elements that have been fully initialised
   const active = new Map<Element, Cleanup>(); // Cleanup functions for hydrated islands
   const pending = new Map<Element, HydrationTask>(); // Latest in-flight hydration per element
-  const scheduled = new Map<Element, Cleanup>(); // Cancellation functions for deferred activations
+  const scheduled = new Map<Element, ScheduledActivation>(); // Deferred activations
   const tokens = new Map<Element, number>(); // Monotonic tokens to detect stale operations
   let nextToken = 0;
 
@@ -262,13 +255,11 @@ export function createIslandRuntime<Props = unknown>(
 
     tokens.delete(element);
 
-    const cancelScheduled = scheduled.get(element);
+    const cancelScheduled = scheduled.get(element)?.cancel;
     scheduled.delete(element);
 
     const cleanup = active.get(element);
     active.delete(element);
-
-    hydrated.delete(element);
 
     runAll([cancelScheduled, cleanup]);
   }
@@ -305,7 +296,7 @@ export function createIslandRuntime<Props = unknown>(
       return;
     }
 
-    if (hydrated.has(element)) {
+    if (active.has(element)) {
       return;
     }
 
@@ -315,12 +306,22 @@ export function createIslandRuntime<Props = unknown>(
       return existing.promise;
     }
 
-    const currentToken = token ?? nextToken++;
+    // A direct `hydrate()` (no token) activates a deferred generation in place
+    // rather than replacing it: it adopts the scheduled token so the `scan()`
+    // handle that created it keeps ownership, and the scheduled placement rule
+    // so a host removed mid-resolution is still cancelled. Minting a fresh
+    // token here would orphan the scan handle, whose cleanup would then no-op
+    // forever and leave the island's own cleanup unreachable.
+    const adopted = token === undefined ? scheduled.get(element) : undefined;
+    const adoptedToken = adopted && tokens.get(element);
+    const currentToken = adoptedToken ?? token ?? nextToken++;
+    const currentPlacement = adopted ? adopted.placement : placement;
+
     tokens.set(element, currentToken);
 
     // Clear the scheduled entry before cancelling it, matching disposeElement's
     // clear-first policy so a throwing cancel cannot leave a stale entry.
-    const cancelScheduled = scheduled.get(element);
+    const cancelScheduled = scheduled.get(element)?.cancel;
     scheduled.delete(element);
     cancelScheduled?.();
 
@@ -332,7 +333,7 @@ export function createIslandRuntime<Props = unknown>(
       // Before loading: skip the module request entirely for a host that is
       // already gone. Cancellation is silent — a removed island is an ordinary
       // outcome of a route swap or a list rerender, not a failure to report.
-      if (!isStillPlaced(element, placement)) {
+      if (!isStillPlaced(element, currentPlacement)) {
         return;
       }
 
@@ -344,7 +345,7 @@ export function createIslandRuntime<Props = unknown>(
       // reported for a name nobody is waiting on.
       if (
         tokens.get(element) !== currentToken ||
-        !isStillPlaced(element, placement)
+        !isStillPlaced(element, currentPlacement)
       ) {
         return;
       }
@@ -363,7 +364,7 @@ export function createIslandRuntime<Props = unknown>(
       // flight. Checked ahead of the module-shape validation so a removed
       // island reports nothing at all, rather than a TypeError about a module
       // whose init() was never going to run.
-      if (!isStillPlaced(element, placement)) {
+      if (!isStillPlaced(element, currentPlacement)) {
         return;
       }
 
@@ -382,7 +383,7 @@ export function createIslandRuntime<Props = unknown>(
       // against a generation its own props reader invalidated.
       if (
         tokens.get(element) !== currentToken ||
-        !isStillPlaced(element, placement)
+        !isStillPlaced(element, currentPlacement)
       ) {
         return;
       }
@@ -419,7 +420,6 @@ export function createIslandRuntime<Props = unknown>(
         return;
       }
 
-      hydrated.add(element);
       active.set(element, cleanup);
     };
 
@@ -434,18 +434,29 @@ export function createIslandRuntime<Props = unknown>(
           pending.delete(element);
         }
 
-        // Reclaim the token when this attempt neither hydrated the element nor
-        // was superseded. Otherwise a failed or no-op hydration leaves it in
+        // Reclaim the generation when this attempt neither hydrated the element
+        // nor was superseded. Otherwise a failed or no-op hydration leaves it in
         // `tokens` until destroy() — a slow retention of detached elements for a
         // long-lived runtime scanning failing fragments. The currentToken guard
-        // preserves a re-scheduled newer token; the hydrated guard preserves a
-        // live island's, which disposeElement clears on teardown.
-        if (!hydrated.has(element) && tokens.get(element) === currentToken) {
+        // preserves a re-scheduled newer generation; the active guard preserves
+        // a live island's, which disposeElement clears on teardown.
+        if (!active.has(element) && tokens.get(element) === currentToken) {
           tokens.delete(element);
         }
       });
 
     pending.set(element, { promise: task, token: currentToken });
+
+    // Activating a scheduled generation early cancels the `load` callback that
+    // would have routed its failure to onError, but the generation is still
+    // scan-owned: its origin decides background reporting, not the call that
+    // happened to start it. Report on a separate branch so this fires exactly
+    // once and the caller still observes the rejection on the returned promise.
+    if (adopted) {
+      void task.catch((error) => {
+        reportError(error, element);
+      });
+    }
 
     return task;
   }
@@ -455,13 +466,12 @@ export function createIslandRuntime<Props = unknown>(
   // `placement` travels with the deferred activation so hydration can tell a
   // still-placed host from one that has since been removed.
   function schedule(element: Element, placement?: ScanPlacement): Cleanup {
-    if (hydrated.has(element)) {
-      const token = tokens.get(element);
+    const existingToken = tokens.get(element);
 
-      return generationCleanup(element, token);
+    if (active.has(element)) {
+      return generationCleanup(element, existingToken);
     }
 
-    const existingToken = tokens.get(element);
     const existingPending = pending.get(element);
 
     if (
@@ -520,7 +530,7 @@ export function createIslandRuntime<Props = unknown>(
       return noop;
     }
 
-    scheduled.set(element, cleanup);
+    scheduled.set(element, { cancel: cleanup, placement });
 
     return generationCleanup(element, token);
   }

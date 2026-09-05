@@ -234,7 +234,15 @@ Starts hydration for one element. The generation is recorded immediately, then
 `getName` and `resolve` start on the next microtask. A same-element `hydrate()`
 or `scan()` call made before resolution reuses that generation; calling
 `destroy()` or its owning scan cleanup first cancels it before resolver code
-starts. Hydrating an element whose island is already active is a no-op: it
+starts.
+
+Calling it on an element a `scan()` is still waiting to activate — one deferred
+by `idle`, `visible`, or `media` — activates that pending generation early
+rather than starting a competing one. The scan's cleanup handle keeps ownership
+of the resulting island, and the scan's placement rule still applies, so a host
+removed before the module resolves is cancelled as usual.
+
+Hydrating an element whose island is already active is a no-op: it
 neither reinitializes the island nor registers a second cleanup. If hydration
 fails, the same element can be retried later.
 

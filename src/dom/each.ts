@@ -63,7 +63,11 @@ const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
  * is *not* tracked — connect it through a DOM binding or an explicit
  * `effect()`.
  *
- * @param parent - The node the region's comment anchors are inserted into.
+ * @param parent - The node the region's comment anchors are inserted into. It
+ * must be a stable container: an ordinary `DocumentFragment` empties when it is
+ * inserted, so it is rejected with an error rather than leaving the region
+ * pointing at an empty parent. Fragments returned *from* `render` are
+ * unaffected.
  * @param list - A static array or an accessor of items to render.
  * @param key - Returns a stable identity for an item.
  * @param render - Builds a row's content from live item/index accessors; runs

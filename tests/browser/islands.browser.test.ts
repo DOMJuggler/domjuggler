@@ -2678,3 +2678,262 @@ describe('islands placement guard', () => {
     runtime.destroy();
   });
 });
+
+// A direct hydrate() on an island a scan() has already scheduled must activate
+// that generation in place, not replace it. Minting a fresh token here used to
+// orphan the scan handle: its cleanup then matched nothing, so the island's own
+// cleanup became unreachable and the scan's placement rule stopped applying.
+describe('islands manual hydration of a scheduled generation', () => {
+  test('the scan handle still owns the island after hydrate()', async () => {
+    setBody('<div data-island="demo" data-client="idle"></div>');
+    const element = document.querySelector('[data-island]') as Element;
+
+    let cleanupCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          return () => {
+            cleanupCalls += 1;
+          };
+        },
+      }),
+    });
+
+    const disposeScan = runtime.scan(document);
+
+    await runtime.hydrate(element);
+    expect(cleanupCalls).toBe(0);
+
+    disposeScan();
+    expect(cleanupCalls).toBe(1);
+
+    runtime.destroy();
+    expect(cleanupCalls).toBe(1);
+  });
+
+  test('the scan cleanup cancels an adopted hydration in place', async () => {
+    setBody('<div data-island="demo" data-client="idle"></div>');
+    const element = document.querySelector('[data-island]') as Element;
+
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => {
+        await Promise.resolve();
+
+        return {
+          init() {
+            initCalls += 1;
+            return undefined;
+          },
+        };
+      },
+    });
+
+    const disposeScan = runtime.scan(document);
+    const hydration = runtime.hydrate(element);
+
+    // The host stays connected, so only token invalidation can stop this.
+    disposeScan();
+    expect(element.isConnected).toBe(true);
+
+    await hydration;
+    await settle();
+
+    expect(initCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
+  test('hydrate() inherits the scan placement rule', async () => {
+    setBody('<div data-island="demo" data-client="idle"></div>');
+    const element = document.querySelector('[data-island]') as Element;
+
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => {
+        await Promise.resolve();
+
+        return {
+          init() {
+            initCalls += 1;
+            return undefined;
+          },
+        };
+      },
+    });
+
+    // The scan handle is never disposed, so the token stays valid throughout:
+    // only the adopted placement rule can cancel this hydration.
+    runtime.scan(document);
+    const hydration = runtime.hydrate(element);
+
+    element.remove();
+
+    await hydration;
+    await settle();
+
+    expect(initCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
+  test('placement is checked while module resolution is pending', async () => {
+    setBody('<div data-island="demo" data-client="idle"></div>');
+    const element = document.querySelector('[data-island]') as Element;
+
+    let initCalls = 0;
+    let releaseModule: (() => void) | undefined;
+    const moduleGate = new Promise<void>((resolve) => {
+      releaseModule = resolve;
+    });
+
+    const runtime = createIslandRuntime({
+      resolve: async () => {
+        await moduleGate;
+
+        return {
+          init() {
+            initCalls += 1;
+            return undefined;
+          },
+        };
+      },
+    });
+
+    runtime.scan(document);
+    const hydration = runtime.hydrate(element);
+
+    // Let hydration reach the resolver, then remove the host mid-flight. The
+    // post-load placement check is the only thing that can cancel it here.
+    await settle();
+    element.remove();
+    releaseModule?.();
+
+    await hydration;
+    await settle();
+
+    expect(initCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
+  test('an adopted generation still reports failures to onError', async () => {
+    setBody('<div data-island="demo" data-client="idle"></div>');
+    const element = document.querySelector('[data-island]') as Element;
+
+    const errors: unknown[] = [];
+
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => {
+        await Promise.resolve();
+        throw new Error('resolve failed');
+      },
+    });
+
+    runtime.scan(document);
+
+    // Activating early cancels the scheduled load callback, but the generation
+    // is still scan-owned: its origin decides background reporting, so the
+    // failure reaches onError exactly once *and* rejects to this caller.
+    await expect(runtime.hydrate(element)).rejects.toThrow('resolve failed');
+    await settle();
+
+    expect(errors.length).toBe(1);
+    expect(firstError(errors).message).toBe('resolve failed');
+
+    runtime.destroy();
+  });
+  test('a queued visibility callback cannot double-report an adopted failure', async () => {
+    setBody('<div data-island="demo" data-client="visible" id="host"></div>');
+    const element = document.querySelector('#host') as Element;
+
+    // A fake observer that keeps its callback invokable after disconnect(),
+    // reproducing the queued-entry delivery Firefox and WebKit allow: per spec
+    // disconnect() empties the observation targets, not the pending queue.
+    let deliver: (() => void) | undefined;
+    let disconnected = false;
+    const FakeIntersectionObserver = class {
+      constructor(callback: IntersectionObserverCallback) {
+        deliver = () => {
+          callback(
+            [{ isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+        };
+      }
+
+      disconnect(): void {
+        disconnected = true;
+      }
+
+      observe(): void {}
+    };
+    const restoreObserver = replaceGlobal(
+      'IntersectionObserver',
+      FakeIntersectionObserver as unknown as typeof IntersectionObserver,
+    );
+
+    try {
+      const errors: unknown[] = [];
+      const runtime = createIslandRuntime({
+        onError: (error) => {
+          errors.push(error);
+        },
+        resolve: async () => {
+          await Promise.resolve();
+          throw new Error('resolve failed');
+        },
+      });
+
+      runtime.scan(document);
+
+      // The application activates the island itself; adoption disconnects the
+      // observer and takes over background reporting.
+      const hydration = runtime.hydrate(element);
+      expect(disconnected).toBe(true);
+
+      // The already-queued callback is delivered anyway.
+      deliver?.();
+
+      await expect(hydration).rejects.toThrow('resolve failed');
+      await settle();
+
+      expect(errors.length).toBe(1);
+
+      runtime.destroy();
+    } finally {
+      restoreObserver();
+    }
+  });
+
+  test('a caller-owned hydrate() is still unguarded by placement', async () => {
+    const element = document.createElement('div');
+    element.setAttribute('data-island', 'demo');
+
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return undefined;
+        },
+      }),
+    });
+
+    // No scan() ever saw this element, so building it off-DOM and hydrating it
+    // before insertion stays the caller's business.
+    await runtime.hydrate(element);
+
+    expect(initCalls).toBe(1);
+    expect(element.isConnected).toBe(false);
+
+    runtime.destroy();
+  });
+});

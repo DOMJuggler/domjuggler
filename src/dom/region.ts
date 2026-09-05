@@ -2,6 +2,7 @@ import { onCleanup } from '../core/cleanup.js';
 import { root } from '../core/root.js';
 import type { Cleanup } from '../core/types.js';
 import { untrack } from '../core/untrack.js';
+import { isPlainDocumentFragment } from '../internal/fragment.js';
 import {
   assertCurrentOwnerActive,
   type Owner,
@@ -76,6 +77,22 @@ export function createAnchors(
   label: string,
   before?: Node | null,
 ): RegionAnchors {
+  // A region tracks its parent and its rendered nodes for as long as it lives,
+  // so the parent has to stay the real container. An ordinary DocumentFragment
+  // does not: inserting it moves the anchors out and leaves the fragment empty,
+  // after which every later swap targets a container that no longer holds them.
+  // Rejecting it here turns a silent, permanent corruption — an opaque
+  // NotFoundError, or reordered rows resurrecting disposed nodes — into one
+  // error at the call site. A ShadowRoot never empties, so it stays valid.
+  if (isPlainDocumentFragment(parent)) {
+    throw new Error(
+      `${label}() cannot anchor to a DocumentFragment: inserting the fragment ` +
+        'moves the region out of it, leaving the region pointing at an empty ' +
+        'container. Insert the fragment first and anchor to its parent, or ' +
+        'anchor to an element inside it.',
+    );
+  }
+
   const start = document.createComment(label);
   const end = document.createComment(`/${label}`);
   const reference = before ?? null;

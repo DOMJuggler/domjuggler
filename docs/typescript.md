@@ -141,9 +141,15 @@ The bindings split into two groups by how strict their value type is.
 you give them, so they are deliberately permissive:
 
 ```ts
-text(node, () => count());                 // any value; coerced to a string
-attr(node, "aria-expanded", () => open()); // any value; coerced
+text(node, () => count());                     // any value; coerced to a string
+attr(node, "aria-expanded", () => String(open())); // any value; coerced
 ```
+
+That permissiveness is why the compiler cannot help you here. `attr()` removes
+an attribute for `null`, `undefined`, and `false`, so passing the boolean
+directly would *delete* `aria-expanded` when closed instead of writing
+`"false"` — a type-correct call with the wrong ARIA semantics. Wrap the boolean
+in `String()`, as the [DOM guide](dom.md#attrnode-name-value) does.
 
 `prop()` is the type-safe one. It is generic over the element and the property
 name, so the key is checked against the element and the value must match that

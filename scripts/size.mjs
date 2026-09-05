@@ -159,11 +159,19 @@ export async function measureEntries() {
 // `--check` fails the gate: raising a budget is a reviewed product decision,
 // not a way to silence CI. Reset 2026-08-22 after making each() item/index
 // accessors reactive; measured then at 7.06 / 2.49 / 5.13 / 2.27 / 5.75 KB.
+//
+// islands raised 2026-09-05 (2560 -> 2816), approved by the maintainer in
+// review of that change. Making a direct hydrate() adopt a scheduled
+// generation's token, placement, and error reporting instead of replacing it,
+// plus gating every activation strategy behind one cancellation flag so a
+// queued IntersectionObserver callback cannot double-report, cost 76 B. The
+// entry measured 2573 B, past the old 2560 B budget, so the raise is required
+// by the fix rather than taken as future headroom.
 const budgets = new Map([
   ['domjuggler', 8192],
   ['domjuggler/core', 3072],
   ['domjuggler/dom', 6144],
-  ['domjuggler/islands', 2560],
+  ['domjuggler/islands', 2816],
   ['domjuggler/standalone', 6656],
 ]);
 

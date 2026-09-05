@@ -9,6 +9,16 @@ type SynchronousRoot<Result> = ((dispose: Cleanup) => Result) &
       ? never
       : unknown);
 
+// Module-scope factory so the returned closure's scope chain holds only
+// `owner`, never the caller's `fn`. Built inline, the two would share one
+// retained context on V8, and a retained dispose handle would pin the whole
+// setup callback and everything it closed over.
+function disposerFor(owner: ReturnType<typeof createOwner>): Cleanup {
+  return () => {
+    disposeOwner(owner);
+  };
+}
+
 /**
  * Creates a reactive ownership root — the top-level boundary that prevents
  * cleanup leaks, so every long-lived reactive tree should be wrapped in one.
@@ -22,16 +32,6 @@ type SynchronousRoot<Result> = ((dispose: Cleanup) => Result) &
  * @param fn - Receives the root's `dispose` callback.
  * @returns Whatever `fn` returns.
  */
-// Module-scope factory so the returned closure's scope chain holds only
-// `owner`, never the caller's `fn`. Built inline, the two would share one
-// retained context on V8, and a retained dispose handle would pin the whole
-// setup callback and everything it closed over.
-function disposerFor(owner: ReturnType<typeof createOwner>): Cleanup {
-  return () => {
-    disposeOwner(owner);
-  };
-}
-
 export function root<Result>(fn: SynchronousRoot<Result>): Result {
   const owner = createOwner();
   const dispose: Cleanup = disposerFor(owner);

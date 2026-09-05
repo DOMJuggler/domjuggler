@@ -532,6 +532,14 @@ if (section) {
 
       try {
         const response = await fetch("/api/profile", { signal: abortSignal });
+
+        // fetch() only rejects on network failure, so an HTTP error still
+        // arrives here as a resolved response — usually with a JSON error
+        // body that would parse cleanly and read as success.
+        if (!response.ok) {
+          throw new Error(`Request failed with ${response.status}`);
+        }
+
         const data = await response.json();
 
         // Stale-result guard: if a newer click or scope disposal aborted
@@ -555,7 +563,7 @@ if (section) {
 }
 ```
 
-Three parts make it safe:
+Four parts make it safe:
 
 - **`AbortController` ownership** — the controller lives in the synchronous
   setup closure, so the scope can reach and abort it at disposal time.
@@ -563,6 +571,9 @@ Three parts make it safe:
   cleanup registered after an `await` would be silently dropped.
 - **Stale-result guards** — every continuation checks `aborted` before
   writing, and expected `AbortError` rejections are swallowed.
+- **An explicit `response.ok` check** — `fetch()` rejects only on network
+  failure, so without it a 500 carrying a JSON error body parses as a
+  successful payload and renders as missing data rather than an error.
 
 The same shape scales to route views — see the
 [hybrid-navigation example](../examples/hybrid-navigation/README.md) — and to

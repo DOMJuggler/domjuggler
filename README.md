@@ -28,11 +28,11 @@ Gzipped and minified, counting each entry's full import closure:
 
 | Import | Gzip |
 | --- | --- |
-| `domjuggler` — everything | 7.11 KB |
+| `domjuggler` — everything | 7.30 KB |
 | `domjuggler/core` — reactivity only | 2.51 KB |
-| `domjuggler/dom` | 5.03 KB |
-| `domjuggler/islands` | 2.44 KB |
-| `domjuggler/standalone` — single file, no bundler | 5.76 KB |
+| `domjuggler/dom` | 5.18 KB |
+| `domjuggler/islands` | 2.51 KB |
+| `domjuggler/standalone` — single file, no bundler | 5.92 KB |
 
 Zero runtime dependencies. `npm run size` reproduces this table, and per-entry
 budgets gate CI — smallness is a product claim, not an accident.
