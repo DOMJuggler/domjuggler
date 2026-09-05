@@ -39,6 +39,30 @@ const [handler, setHandler] = signal(() => "first");
 setHandler(() => () => "next");
 ```
 
+### Objects and arrays need a new reference
+
+`Object.is` compares references, not contents. Mutating an object or array in
+place leaves the reference identical, so nothing downstream is notified — and
+setting that same value back changes nothing either. Store a replacement:
+
+```js verify
+import { signal } from "domjuggler/core";
+
+const [items, setItems] = signal(["a"]);
+
+items().push("b"); // mutation: no notification
+setItems(items()); // same reference: still no notification
+
+setItems((current) => [...current, "b"]); // replacement: notifies
+```
+
+The same applies one level down: to change a field on an object inside a list,
+replace that object as well (`current.map((row) => (row.id === id ? { ...row,
+done: true } : row))`), or `each()` will see an unchanged row. This is the usual
+immutable-update style, and it is why array methods that return a new array
+(`map`, `filter`, `concat`, `toSorted`) fit signals while `push`, `splice`, and
+`sort` do not.
+
 ## `memo(fn)`
 
 Creates a lazy cached computation.

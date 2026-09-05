@@ -477,6 +477,51 @@ asynchronous; disposing a generation while it resolves prevents that stale
 module from calling `init()`, and a replacement resolution can proceed without
 waiting for it.
 
+### Islands That Contain Islands
+
+The runtime does not watch the DOM. Its placement guard stops an island that has
+*not yet* initialized from hydrating off-DOM, and says nothing about one that is
+already active. So when a parent island takes over its own contents with
+`mount()`, an island already active inside them keeps its effects, keeps its
+`init()` cleanup unrun, and stays in the runtime's maps together with its now
+detached subtree — until the `scan()` cleanup that discovered it runs, or
+`destroy()` does. Under a page-level `runtime.scan()` that is the lifetime of
+the page.
+
+Whether a child is cancelled before `init()` or left running after it depends
+only on whose module resolved first, so neither outcome can be relied on. A
+parent that replaces its contents owns the disposal of the islands in them:
+
+```js
+export function init(host) {
+  // Descendants only: runtime.scan(host) would match the host itself and hand
+  // back a handle that disposes the parent's own generation.
+  const disposeDescendants = [...host.querySelectorAll("[data-island]")].map(
+    (descendant) => runtime.scan(descendant),
+  );
+
+  // Call them before mount() clears the subtree, so each island tears down
+  // while the DOM it bound to is still in place. Collecting the handles and
+  // calling them from the parent's own cleanup instead would leave every
+  // descendant running against detached nodes until the parent is disposed.
+  for (const disposeDescendant of disposeDescendants) {
+    disposeDescendant();
+  }
+
+  return mount(host, (scope) => {
+    // the parent's own DOM
+  });
+}
+```
+
+`scan()` on an element the runtime already knows hands back a handle to the
+generation it has rather than starting a second one, so this works whether the
+descendant is scheduled, mid-resolution, or active. Use the selector your
+runtime was configured with; the default is `[data-island]`.
+
+The simpler alternative is to avoid the nesting: let the parent render its
+children itself, so there is only one generation to own.
+
 ## Sharing State Across Islands
 
 Use a normal ESM module.
@@ -508,7 +553,8 @@ Every island that imports the same module URL shares the same signal closure.
   immediately before `init()` — every point at which a user callback could have
   disconnected it. A parent island that takes over its contents with `mount()`,
   a swapped route, or a plain `remove()` therefore cannot leave a child
-  initializing off-DOM
+  initializing off-DOM. It says nothing about a child that is *already* active —
+  see [Islands That Contain Islands](#islands-that-contain-islands)
 - **cancellation is silent, failures are not.** Disconnection on an otherwise
   successful path reports nothing: a removed island is an ordinary lifecycle
   outcome. A failure a callback has already produced still reaches `onError`

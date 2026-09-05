@@ -217,8 +217,10 @@ Behavior:
   are disposed when cleanup is called or an enclosing owner disposes the scope
 - setup-returned cleanup is scope-owned and runs at most once across explicit
   and enclosing-owner disposal
-- calling the returned cleanup runs setup cleanup before owner disposal
-- owner disposal still runs if setup cleanup throws
+- both disposal paths use one order: owned children, then the setup cleanup,
+  then registrations made during setup
+- disposal continues if setup cleanup throws, and the first error wins — so a
+  throwing child cleanup is what propagates, not the later setup cleanup
 
 ### `mount(root, setup)`
 
@@ -601,6 +603,12 @@ Behavior:
 - a generation started by `scan()` is placement-guarded: the host is checked
   before `getName()`, before `resolve()`, after a successful resolution, and
   immediately before `init()`
+- that guard covers hydration only. An island already active when its host
+  leaves the DOM stays active — effects keep running and the runtime keeps
+  holding it — until a covering `scan()` cleanup or `destroy()` runs, so a
+  parent island that replaces its own contents must dispose the islands inside
+  them first (see
+  [Islands That Contain Islands](./islands.md#islands-that-contain-islands))
 - cancellation is silent, but failures are not. A failure a callback has already
   produced still reaches `onError` even when the host is gone — a rejected
   `resolve()`, or a throwing `getName()` / `getProps()` / `init()`. Only the

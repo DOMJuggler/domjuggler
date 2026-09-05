@@ -171,6 +171,9 @@ const cleanup = enhance(demo, (root) => {
   text(button, () => (open() ? "Close" : "Open"));
   attr(button, "aria-expanded", () => (open() ? "true" : "false"));
   prop(button, "disabled", saving);
+  // Visibility is what makes the announced state true; the class and the
+  // custom property are hooks for your own CSS.
+  prop(panel, "hidden", () => !open());
   classList(panel, () => ({ "is-open": open() }));
   style(panel, () => ({ "--opacity": open() ? 1 : 0 }));
 

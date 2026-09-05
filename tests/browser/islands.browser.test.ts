@@ -2213,6 +2213,173 @@ describe('islands placement guard', () => {
     dispose();
   });
 
+  // The reverse loading order of the test above: the child's module wins, so
+  // the child is already active when the parent takes the DOM away. The
+  // placement guard covers hydration only, so this half is the application's
+  // to handle — see docs/islands.md § Islands That Contain Islands.
+  test('an active child island keeps running after its parent replaces the DOM', async () => {
+    setBody(
+      '<div data-island="parent"><div data-island="child" id="child"></div></div>',
+    );
+    const child = document.querySelector('#child');
+    const [pulse, setPulse] = signal(0);
+
+    let childRuns = 0;
+    let childCleanups = 0;
+    let releaseParent: (() => void) | undefined;
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: (name) => {
+        if (name === 'child') {
+          return Promise.resolve({
+            init() {
+              const stop = effect(() => {
+                pulse();
+                childRuns += 1;
+              });
+
+              return () => {
+                stop();
+                childCleanups += 1;
+              };
+            },
+          });
+        }
+
+        // Held open deliberately so the child is already active by the time
+        // the parent takes over. Timing is driven, not waited on.
+        return new Promise<IslandModuleLike>((resolveModule) => {
+          releaseParent = () => {
+            resolveModule({
+              init(element: Element) {
+                return mount(element as HTMLElement, (scope) => {
+                  scope.append(document.createTextNode('parent owns this'));
+                });
+              },
+            });
+          };
+        });
+      },
+    });
+
+    const dispose = runtime.scan(document);
+    await waitFor(() => childRuns === 1 && releaseParent !== undefined);
+
+    releaseParent?.();
+    await waitFor(() => document.body.textContent === 'parent owns this');
+
+    // Nothing observed the removal, so the child generation is untouched.
+    expect(child?.isConnected).toBe(false);
+    expect(childCleanups).toBe(0);
+
+    setPulse(1);
+    expect(childRuns).toBe(2);
+
+    // Only the scan cleanup that discovered it (or destroy()) releases it.
+    dispose();
+    expect(childCleanups).toBe(1);
+
+    setPulse(2);
+    expect(childRuns).toBe(2);
+    expect(errors).toEqual([]);
+  });
+
+  test('a parent that disposes its descendants before mount() tears them down', async () => {
+    setBody(
+      '<div data-island="parent"><div data-island="child" id="child"></div></div>',
+    );
+    const child = document.querySelector('#child');
+    const [pulse, setPulse] = signal(0);
+
+    let childRuns = 0;
+    let childCleanups = 0;
+    let parentCleanups = 0;
+    let releaseParent: (() => void) | undefined;
+    const errors: unknown[] = [];
+    const runtime: ReturnType<typeof createIslandRuntime> = createIslandRuntime(
+      {
+        onError: (error) => {
+          errors.push(error);
+        },
+        resolve: (name) => {
+          if (name === 'child') {
+            return Promise.resolve({
+              init() {
+                const stop = effect(() => {
+                  pulse();
+                  childRuns += 1;
+                });
+
+                return () => {
+                  stop();
+                  childCleanups += 1;
+                };
+              },
+            });
+          }
+
+          return new Promise<IslandModuleLike>((resolveModule) => {
+            releaseParent = () => {
+              resolveModule({
+                init(element: Element) {
+                  // The documented composition rule. Descendants only —
+                  // scan(element) matches the host itself and would dispose
+                  // this island's own generation.
+                  const disposeDescendants = [
+                    ...element.querySelectorAll('[data-island]'),
+                  ].map((descendant) => runtime.scan(descendant));
+
+                  // Called before mount() clears the subtree, so the child
+                  // tears down while its own DOM is still in place.
+                  for (const disposeDescendant of disposeDescendants) {
+                    disposeDescendant();
+                  }
+
+                  const disposeMount = mount(
+                    element as HTMLElement,
+                    (scope) => {
+                      scope.append(document.createTextNode('parent owns this'));
+                    },
+                  );
+
+                  return () => {
+                    parentCleanups += 1;
+                    disposeMount();
+                  };
+                },
+              });
+            };
+          });
+        },
+      },
+    );
+
+    const dispose = runtime.scan(document);
+    await waitFor(() => childRuns === 1 && releaseParent !== undefined);
+
+    releaseParent?.();
+    await waitFor(() => childCleanups === 1);
+
+    // Torn down with its DOM rather than left reacting against detached nodes.
+    expect(child?.isConnected).toBe(false);
+    setPulse(1);
+    expect(childRuns).toBe(1);
+
+    // Disposing the descendants left the parent's own generation alone.
+    expect(parentCleanups).toBe(0);
+    expect(document.body.textContent).toBe('parent owns this');
+
+    // The outer scan handle still holds the parent, and the already-released
+    // child generation is not disposed twice.
+    dispose();
+    expect(parentCleanups).toBe(1);
+    expect(childCleanups).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
   test('an element removed while its module loads never initialises', async () => {
     setBody('<div data-island="demo" id="host"></div>');
     const host = document.querySelector('#host');

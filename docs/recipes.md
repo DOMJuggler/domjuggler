@@ -42,13 +42,13 @@ if (root) {
 ```html
 <section data-disclosure>
   <button type="button" aria-expanded="false">Open</button>
-  <div class="panel" style="width: 100%">Panel content</div>
+  <div class="panel" hidden style="width: 100%">Panel content</div>
 </section>
 ```
 
 ```js verify
 import { signal } from "domjuggler/core";
-import { attr, classList, enhance, on, style, text } from "domjuggler/dom";
+import { attr, classList, enhance, on, prop, style, text } from "domjuggler/dom";
 
 const root = document.querySelector("[data-disclosure]");
 
@@ -66,6 +66,9 @@ if (root) {
 
     text(button, () => (open() ? "Close" : "Open"));
     attr(button, "aria-expanded", () => (open() ? "true" : "false"));
+    // Visibility is what makes the announced state true. The class and the
+    // custom property are hooks for your own CSS, not a substitute for it.
+    prop(panel, "hidden", () => !open());
     classList(panel, () => ({ "is-open": open() }));
     style(panel, () => ({ "--panel-opacity": open() ? 1 : 0 }));
 

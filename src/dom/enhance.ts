@@ -1,7 +1,6 @@
 import { root as createRoot } from '../core/root.js';
 import type { Cleanup } from '../core/types.js';
-import { runAll } from '../internal/error-sink.js';
-import { addCleanupToCurrentOwner, runCleanup } from '../internal/owner.js';
+import { addCleanupToCurrentOwner } from '../internal/owner.js';
 import { assertSynchronousResult } from '../internal/utils.js';
 
 /**
@@ -31,9 +30,13 @@ export type SynchronousDomSetup<T extends ParentNode, Result> = ((
  * inside it.
  *
  * Setup must be synchronous, since owner context cannot cross an `await`. Only
- * a returned *function* counts as cleanup; other return values are ignored. A
- * cleanup returned by setup belongs to the same root, so it also runs when an
- * enclosing owner disposes this scope — at most once across every path.
+ * a returned *function* counts as cleanup; other return values are ignored.
+ *
+ * A cleanup returned by setup is registered on this scope exactly like a
+ * trailing `onCleanup()` call, so every disposal path — the returned handle or
+ * an enclosing owner — tears the scope down in the same order: owned children
+ * first, then the setup cleanup, then anything registered during setup. It runs
+ * at most once across those paths.
  *
  * @param root - The existing element (or other parent node) to enhance.
  * @param setup - Runs once with `root`.
@@ -47,72 +50,17 @@ export function enhance<T extends ParentNode, Result>(
     const maybeCleanup = setup(root);
     assertSynchronousResult(maybeCleanup, 'enhance()/mount() setup');
 
-    // Teardown references live behind one mutable state object so both closures
-    // can come from module-scope factories. Built inline they would sit in a
-    // context that still reaches `root` and `setup`, and a retained handle would
-    // pin the enhanced element and its setup function after disposal.
-    const state: EnhanceState = {
-      cleaned: false,
-      cleanup:
-        typeof maybeCleanup === 'function'
-          ? (maybeCleanup as Cleanup)
-          : undefined,
-      dispose,
-      disposed: false,
-    };
-
-    // The setup cleanup belongs to this scope like an onCleanup() registration.
-    // An exactly-once wrapper stops disposal through an enclosing owner from
-    // bypassing it, while leaving the explicit handle free to keep the public
-    // setup-cleanup-before-root-disposal order.
-    const cleanupOnce = cleanupOnceFor(state);
-
-    if (state.cleanup) {
-      addCleanupToCurrentOwner(cleanupOnce);
+    // Registering the setup cleanup as an ordinary owned cleanup is what makes
+    // one teardown path serve both explicit and enclosing-owner disposal: the
+    // owner runs it exactly once, in a neutral context, and best-effort, so a
+    // throw here cannot strand the rest of the scope. Wrapping the disposer to
+    // run it earlier would reintroduce a second, handle-only ordering.
+    if (typeof maybeCleanup === 'function') {
+      addCleanupToCurrentOwner(maybeCleanup as Cleanup);
     }
 
-    return handleFor(state, cleanupOnce);
+    // `dispose` comes from a module-scope factory in root.ts, so a retained
+    // handle holds the owner alone — never `root` or `setup`.
+    return dispose;
   });
-}
-
-interface EnhanceState {
-  cleaned: boolean;
-  cleanup: Cleanup | undefined;
-  dispose: Cleanup | undefined;
-  disposed: boolean;
-}
-
-// Runs the setup cleanup at most once and drops the reference as it goes, so
-// neither the owner registration nor a retained handle keeps it afterwards.
-function cleanupOnceFor(state: EnhanceState): Cleanup {
-  return () => {
-    if (state.cleaned) {
-      return;
-    }
-
-    state.cleaned = true;
-    const cleanup = state.cleanup;
-    state.cleanup = undefined;
-    if (cleanup) {
-      runCleanup(cleanup);
-    }
-  };
-}
-
-// Combined teardown: user cleanup first, then root disposal — which still runs
-// if the user cleanup throws, so teardown errors cannot leak owned effects.
-// Idempotent, so neither step runs twice, and the state holds no application or
-// DOM data afterwards. Disposal through an enclosing owner clears the setup
-// cleanup but leaves the disposer until the explicit handle runs.
-function handleFor(state: EnhanceState, cleanupOnce: Cleanup): Cleanup {
-  return () => {
-    if (state.disposed) {
-      return;
-    }
-
-    state.disposed = true;
-    const dispose = state.dispose;
-    state.dispose = undefined;
-    runAll([cleanupOnce, dispose]);
-  };
 }

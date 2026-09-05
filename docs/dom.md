@@ -67,7 +67,9 @@ Behavior:
   promise was returned
 - the setup-returned cleanup belongs to the created scope, including when a
   nested scope is disposed through an enclosing owner
-- returns an idempotent cleanup that runs setup cleanup before owner disposal
+- returns an idempotent cleanup; every disposal path tears the scope down in
+  the same order — owned children, then the setup cleanup, then registrations
+  made during setup
 
 Inside setup, `text`, `attr`, `prop`, `classList`, `style`, `on`, `effect`, and
 `onCleanup` are owned by the enhancement scope. An `enhance()` or `mount()`
@@ -401,7 +403,9 @@ each(
 
 Behavior:
 
-- `list` may be a static array or a reactive accessor
+- `list` may be a static array or a reactive accessor. A reactive one must be
+  set to a *new* array to notify — see
+  [Objects and arrays need a new reference](./core.md#objects-and-arrays-need-a-new-reference)
 - `key(item, index)` gives each item a stable identity; keys must be unique
   within the list, and a duplicate throws before reconciliation changes the DOM
 - `render(item, index, key)` receives live `Accessor<Item>` and

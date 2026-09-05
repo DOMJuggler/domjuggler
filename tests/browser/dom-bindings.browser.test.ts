@@ -489,6 +489,82 @@ describe('DOM bindings', () => {
     ]);
   });
 
+  // The setup-returned cleanup is an ordinary owned registration, so the scope
+  // has exactly one teardown order. An earlier design ran it ahead of owned
+  // children on the explicit-handle path only, which made a setup cleanup that
+  // touched owned work behave differently depending on who disposed the scope.
+  test('enhance tears down in one order whichever path disposes it', () => {
+    const buildScope = (calls: string[]): (() => void) =>
+      enhance(document.createElement('main'), () => {
+        effect(() => {
+          onCleanup(() => {
+            calls.push('owned child cleanup');
+          });
+        });
+
+        onCleanup(() => {
+          calls.push('setup registration');
+        });
+
+        return () => {
+          calls.push('setup cleanup');
+        };
+      });
+
+    const direct: string[] = [];
+    buildScope(direct)();
+
+    const enclosing: string[] = [];
+    const disposeOuter = enhance(document.createElement('section'), () => {
+      buildScope(enclosing);
+    });
+    disposeOuter();
+
+    const order = [
+      'owned child cleanup',
+      'setup cleanup',
+      'setup registration',
+    ];
+
+    expect(direct).toEqual(order);
+    expect(enclosing).toEqual(order);
+  });
+
+  test('a throwing owned cleanup outranks a throwing setup cleanup', () => {
+    const buildScope = (calls: string[]): (() => void) =>
+      enhance(document.createElement('main'), () => {
+        effect(() => {
+          onCleanup(() => {
+            calls.push('owned child cleanup');
+            throw new Error('child cleanup failed');
+          });
+        });
+
+        return () => {
+          calls.push('setup cleanup');
+          throw new Error('setup cleanup failed');
+        };
+      });
+
+    // Owned children run first, so theirs is the first error captured. The
+    // setup cleanup still runs — teardown is best-effort — but its error is
+    // dropped in favour of the one already held.
+    const direct: string[] = [];
+    const disposeDirect = buildScope(direct);
+
+    expect(() => disposeDirect()).toThrow('child cleanup failed');
+    expect(direct).toEqual(['owned child cleanup', 'setup cleanup']);
+    expect(() => disposeDirect()).not.toThrow();
+
+    const enclosing: string[] = [];
+    const disposeOuter = enhance(document.createElement('section'), () => {
+      buildScope(enclosing);
+    });
+
+    expect(() => disposeOuter()).toThrow('child cleanup failed');
+    expect(enclosing).toEqual(['owned child cleanup', 'setup cleanup']);
+  });
+
   test('an explicitly disposed nested mount stays cleaned when its parent disposes', () => {
     const outer = document.createElement('main');
     const inner = document.createElement('section');
