@@ -13,14 +13,17 @@ export type IslandActivationStrategy = 'load' | 'idle' | 'visible' | 'media';
 /**
  * The initialisation function that an island module must export.
  * Receives the host element and parsed props, and optionally returns a
- * cleanup function to tear down the island. `null` and `undefined` both mean
- * that no cleanup is needed. Initialisation is synchronous; asynchronous work
- * should start inside `init()` and be cancelled by its cleanup.
+ * cleanup function to tear down the island. Returning nothing at all — as a
+ * separately declared `export function init()` with no `return` does — means
+ * no cleanup is needed, and so do explicit `null` and `undefined`.
+ * Initialisation is synchronous; asynchronous work should start inside
+ * `init()` and be cancelled by its cleanup.
  */
 export type IslandInit<Props = unknown> = (
   element: Element,
   props: Props,
-) => Cleanup | null | undefined;
+  // biome-ignore lint/suspicious/noConfusingVoidType: `void` is load-bearing in this callback return. Narrowing it to `undefined` rejects a separately declared `export function init()` whose body has no `return`, which is the documented way to author a cleanup-free island.
+) => Cleanup | void | null;
 
 /** A module that exposes an `init` function directly. */
 export interface IslandModule<Props = unknown> {
@@ -61,7 +64,11 @@ interface IslandRuntimeBaseOptions<Props> {
    * bad island name or strategy, a rejected `resolve`, an unsupported module
    * shape, malformed `data-props`, a throwing user callback or cleanup — with
    * the thrown value, host element, and island name where one was resolved.
-   * Direct `hydrate(element)` calls are caller-owned and reject instead.
+   *
+   * Reporting follows the generation's origin, not the call that started it: a
+   * scan-owned generation reports here even when `hydrate()` activates it early
+   * or joins its pending hydration, and the caller's promise rejects as well. A
+   * generation `hydrate()` started on its own reports only through its promise.
    *
    * Defaults to `console.error`. The handler must not throw: it may run
    * synchronously during scheduling or from a promise continuation, and an

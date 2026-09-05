@@ -655,7 +655,10 @@ Behavior:
 - `onError(error, element, name)` — reports scheduled background hydration
   failures, including missing names, malformed props/strategy configuration,
   unsupported module shapes, and invalid `init()` cleanup returns. It defaults
-  to `console.error`. Direct `hydrate()` failures reject to the caller instead.
+  to `console.error`. Reporting follows the generation's origin: a scan-owned
+  generation reports here even when `hydrate()` activates it early or joins its
+  pending hydration, and the caller's promise rejects as well. A generation
+  `hydrate()` started on its own reports only through that promise.
   The handler must not throw — depending on the failure it may run synchronously
   during scheduling or from a promise continuation, and an exception from it is
   not caught.

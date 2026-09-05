@@ -124,6 +124,58 @@ describe('public entry points', () => {
     expect(setups).toHaveLength(2);
   });
 
+  test('declared no-cleanup callbacks satisfy the public types', async () => {
+    // Regression: a function *declaration* with no `return` infers `void`,
+    // which a `Cleanup | undefined` return type rejects. Inline callbacks and
+    // object-literal methods dodge this through contextual typing, so every
+    // other assertion in this file passed while the documented island shape —
+    // `export function init(element, props) {}` in its own module — did not
+    // compile when supplied through `resolve`.
+    //
+    // Declaring these locally reproduces the defect exactly: the module
+    // boundary is immaterial to TypeScript here, only declaration-vs-inline
+    // inference is. What matters is that they are not written inline at the
+    // point of use.
+    function noCleanupInit(element: Element): void {
+      element.setAttribute('data-ready', 'true');
+    }
+
+    function noCleanupSetup(root: ParentNode) {
+      root.querySelector('p');
+    }
+
+    const asIslandInit: islands.IslandInit = noCleanupInit;
+    const asDomSetup: dom.DomSetup<ParentNode> = noCleanupSetup;
+
+    expect(asIslandInit).toBeTypeOf('function');
+    expect(asDomSetup).toBeTypeOf('function');
+
+    // Both supported module shapes must accept the same declared function.
+    islands.createIslandRuntime({
+      resolve: () => Promise.resolve({ default: noCleanupInit }),
+    });
+
+    const attributes = new Map<string, string>();
+    const element = {
+      getAttribute: (name: string) =>
+        name === 'data-island' ? 'demo' : (attributes.get(name) ?? null),
+      setAttribute: (name: string, value: string) => {
+        attributes.set(name, value);
+      },
+    } as unknown as Element;
+
+    const runtime = islands.createIslandRuntime({
+      resolve: () => Promise.resolve({ init: noCleanupInit }),
+    });
+
+    // It has always worked at runtime; only the types rejected it.
+    await runtime.hydrate(element);
+
+    expect(attributes.get('data-ready')).toBe('true');
+
+    runtime.destroy();
+  });
+
   test('direct Promise-returning lifecycle callbacks are rejected by TypeScript', () => {
     // Compile-only assertions: this function is never called, while tsc
     // verifies each @ts-expect-error remains necessary.
@@ -148,6 +200,26 @@ describe('public entry points', () => {
         resolve: async () => ({ init: async () => undefined }),
       });
 
+      // Admitting `void` must not also admit promises. Declared async functions
+      // and explicit promise returns stay rejected in both callback positions.
+      async function asyncInit(_element: Element): Promise<void> {}
+      function promiseReturningInit(_element: Element): Promise<void> {
+        return Promise.resolve();
+      }
+      async function asyncSetup(_root: ParentNode): Promise<void> {}
+
+      // @ts-expect-error island init cannot be async.
+      const invalidInit: islands.IslandInit = asyncInit;
+
+      // @ts-expect-error island init cannot return a Promise.
+      const invalidPromiseInit: islands.IslandInit = promiseReturningInit;
+
+      // @ts-expect-error DomSetup cannot return a Promise.
+      const invalidAsyncSetup: dom.DomSetup<ParentNode> = asyncSetup;
+
+      void invalidInit;
+      void invalidPromiseInit;
+      void invalidAsyncSetup;
       void invalidSetup;
     };
 

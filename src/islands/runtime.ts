@@ -220,8 +220,10 @@ export function createIslandRuntime<Props = unknown>(
       return element.getAttribute('data-media');
     });
 
-  // Reports a background hydration failure. Only scheduled scan()
-  // paths route here — direct hydrate() rejects to its caller instead.
+  // Reports a background hydration failure. Scan-owned generations route here,
+  // including when hydrate() activates one early or joins its pending
+  // hydration; the caller's promise rejects too. A generation hydrate() started
+  // on its own reports only through that promise.
   // Defaults to console.error when no handler is supplied.
   const onError =
     options.onError ??

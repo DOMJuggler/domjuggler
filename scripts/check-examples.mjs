@@ -341,11 +341,36 @@ try {
         );
       }
 
+      // Leaving mid-request must not strand busy state on the shared route
+      // container: the profile binds aria-busy to DOM it owns, which the route
+      // swap discards. Binding it on #route-view instead would leave
+      // aria-busy="true" behind for every later route.
+      const busyAfterCancel = await page
+        .locator('#route-view')
+        .getAttribute('aria-busy');
+
+      if (busyAfterCancel !== null) {
+        throw new Error(
+          `hybrid-navigation left stale busy state on the route container after cancelling: ${JSON.stringify(busyAfterCancel)}`,
+        );
+      }
+
       // Gallery route: islands hydrate inside the route view and are
       // disposed with the route on partial navigation.
       await page.getByRole('link', { name: 'Gallery' }).click();
       const likeButton = page.locator('button[data-like]:not([disabled])');
       await likeButton.first().waitFor();
+
+      const busyOnGallery = await page
+        .locator('#route-view')
+        .getAttribute('aria-busy');
+
+      if (busyOnGallery !== null) {
+        throw new Error(
+          `hybrid-navigation carried stale busy state into the gallery route: ${JSON.stringify(busyOnGallery)}`,
+        );
+      }
+
       await likeButton.first().click();
 
       const likeCount = await page

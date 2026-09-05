@@ -301,8 +301,18 @@ It is invoked for every scheduled background failure:
 - a `media` strategy without a non-empty media query
 - a cleanup that throws after `init()` reentrantly disposes its generation
 
-A direct `hydrate(element)` call is caller-owned: it rejects (or throws) to you
-instead of going through `onError`, so you handle its failure at the call site.
+Which failures reach it is decided by the generation's *origin*, not by the call
+that happened to start hydration:
+
+- a generation `hydrate(element)` started on its own is caller-owned. It rejects
+  (or throws) to you and never reaches `onError`, so you handle it at the call
+  site
+- a generation `scan()` created still reports through `onError` when
+  `hydrate(element)` activates it early or joins its pending hydration. The
+  returned promise rejects as well, so the failure is observed in both places
+
+Await the promise whenever you hydrate directly, so a caller-owned failure is
+not an unhandled rejection:
 
 ```js
 try {

@@ -62,16 +62,26 @@ function appendProfile(root: Element, report: (message: string) => void): void {
   const controller = new AbortController();
   let requestPending = true;
 
+  // Bind route state to DOM this route creates, never to the shared container.
+  // `attr()` cleanup stops the binding but deliberately leaves the last value
+  // written — teardown must not wipe markup it did not author. Binding
+  // `aria-busy` on `root` would therefore strand `aria-busy="true"` on
+  // #route-view when you leave mid-request, and every later route would inherit
+  // it. A panel this route owns is discarded with the route, taking the
+  // attribute with it.
+  const panel = document.createElement('section');
+
   const heading = document.createElement('h2');
   heading.textContent = 'Async profile';
 
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
 
-  root.append(heading, status);
+  panel.append(heading, status);
+  root.append(panel);
 
   text(status, message);
-  attr(root, 'aria-busy', () => (busy() ? 'true' : 'false'));
+  attr(panel, 'aria-busy', () => (busy() ? 'true' : 'false'));
 
   onCleanup(() => {
     controller.abort();

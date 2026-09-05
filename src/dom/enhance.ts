@@ -5,9 +5,17 @@ import { assertSynchronousResult } from '../internal/utils.js';
 
 /**
  * A setup function that receives a DOM root node and optionally returns a
- * cleanup callback to tear down any bindings it created.
+ * cleanup callback to tear down any bindings it created. Returning nothing at
+ * all — as a separately declared function with no `return` does — is
+ * equivalent to returning `undefined`.
+ *
+ * This alias is for annotating your own setup callbacks. `enhance()` and
+ * `mount()` accept any synchronous callback directly and never require it.
  */
-export type DomSetup<T extends ParentNode> = (root: T) => Cleanup | undefined;
+export type DomSetup<T extends ParentNode> = (
+  root: T,
+  // biome-ignore lint/suspicious/noConfusingVoidType: `void` is load-bearing in this callback return. Narrowing it to `undefined` rejects a separately declared setup function whose body has no `return`.
+) => Cleanup | void;
 
 /**
  * Internal generic constraint shared by `enhance()` and `mount()`. It is
