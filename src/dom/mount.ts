@@ -11,10 +11,11 @@ type MountRoot = ParentNode & {
  * contents, so existing children are cleared first — build the structure with
  * `document.createElement` or by cloning a `<template>`, then bind it.
  *
- * The returned cleanup disposes that work but leaves the current children in
- * place and inert: it neither clears nor restores the container. Setup follows
- * the same rules as `enhance()` — synchronous, and only a returned function
- * counts as cleanup.
+ * The returned cleanup stops owned work without clearing or restoring the
+ * container. DOM appended directly by setup stays in place and inert; owned
+ * `when()`/`each()` regions remove their content and anchors. Setup follows the
+ * same rules as `enhance()` — synchronous, and only a returned function counts
+ * as cleanup.
  *
  * @param root - The container whose contents the setup owns.
  * @param setup - Runs once with the (emptied) `root`.

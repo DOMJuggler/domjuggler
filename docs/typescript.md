@@ -159,7 +159,7 @@ property's type:
 const input = document.querySelector<HTMLInputElement>("#email")!;
 
 prop(input, "disabled", saving);      // value must be MaybeAccessor<boolean>
-prop(input, "value", () => text());   // value must resolve to a string
+prop(input, "value", () => email());  // value must resolve to a string
 // prop(input, "disabled", () => "x"); // ✗ string is not assignable to boolean
 // prop(input, "nope", true);          // ✗ "nope" is not a property of HTMLInputElement
 ```

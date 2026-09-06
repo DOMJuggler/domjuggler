@@ -94,8 +94,9 @@ Behavior:
 
 - clears existing children before setup
 - then behaves like `enhance()`, including its synchronous setup boundary
-- cleanup stops future work and leaves the current children in place but inert;
-  it does not clear the container or restore old DOM
+- cleanup stops owned work without clearing the container or restoring old DOM
+- DOM appended directly by setup stays in place and inert; owned `when()` /
+  `each()` regions remove their content and anchors on disposal
 - if setup throws, cleared children are not restored
 
 ## Choosing `enhance()` vs `mount()`: the SSR boundary

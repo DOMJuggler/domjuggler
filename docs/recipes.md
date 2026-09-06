@@ -406,7 +406,9 @@ if (list) {
       (todo) => todo.id, // key
       (todo) => {
         const li = document.createElement("li"); // row node returned to each()
-        text(li, () => todo().label); // live same-key item
+        const label = document.createElement("span");
+        text(label, () => todo().label); // live same-key item
+        li.append(label);
         on(li.appendChild(removeButton()), "click", () =>
           setTodos((items) => items.filter((item) => item.id !== todo().id)),
         );

@@ -225,9 +225,11 @@ cleanup();
 ```
 
 `mount()` clears existing children before setup. If setup throws, `mount()` does
-not restore those children. Calling its cleanup disposes the mounted scope but
-leaves the current children in place and inert; remove or replace them
-separately when the application no longer needs that DOM.
+not restore those children. Calling its cleanup disposes the mounted scope
+without clearing the container or restoring old DOM. DOM appended directly by
+setup stays in place and inert; remove or replace it separately when the
+application no longer needs it. Owned `when()` / `each()` regions remove their
+content and anchors on disposal.
 
 ## Standalone Bindings
 
