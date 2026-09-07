@@ -2289,13 +2289,17 @@ describe('islands placement guard', () => {
 
   test('a parent that disposes its descendants before mount() tears them down', async () => {
     setBody(
-      '<div data-island="parent"><div data-island="child" id="child"></div></div>',
+      '<div data-island="parent"><div data-island="child" id="child"></div>' +
+        '<div data-island="manual" data-manual id="manual"></div></div>',
     );
     const child = document.querySelector('#child');
+    const manual = document.querySelector('#manual');
     const [pulse, setPulse] = signal(0);
 
     let childRuns = 0;
     let childCleanups = 0;
+    let manualRuns = 0;
+    let manualCleanups = 0;
     let parentCleanups = 0;
     let releaseParent: (() => void) | undefined;
     const errors: unknown[] = [];
@@ -2304,6 +2308,9 @@ describe('islands placement guard', () => {
         onError: (error) => {
           errors.push(error);
         },
+        // The manual-island pattern examples/islands-basic teaches: islands
+        // marked data-manual opt out of scanning and are hydrated directly.
+        selector: '[data-island]:not([data-manual])',
         resolve: (name) => {
           if (name === 'child') {
             return Promise.resolve({
@@ -2321,21 +2328,37 @@ describe('islands placement guard', () => {
             });
           }
 
+          if (name === 'manual') {
+            return Promise.resolve({
+              init() {
+                const stop = effect(() => {
+                  pulse();
+                  manualRuns += 1;
+                });
+
+                return () => {
+                  stop();
+                  manualCleanups += 1;
+                };
+              },
+            });
+          }
+
           return new Promise<IslandModuleLike>((resolveModule) => {
             releaseParent = () => {
               resolveModule({
                 init(element: Element) {
                   // The documented composition rule. Descendants only —
-                  // scan(element) matches the host itself and would dispose
-                  // this island's own generation.
-                  const disposeDescendants = [
-                    ...element.querySelectorAll('[data-island]'),
-                  ].map((descendant) => runtime.scan(descendant));
-
-                  // Called before mount() clears the subtree, so the child
+                  // dispose(element) would release this island's own
+                  // generation. The query is deliberately broader than the
+                  // runtime's selector so it also reaches the manually
+                  // hydrated island; scan() would skip that one silently.
+                  // Called before mount() clears the subtree, so each child
                   // tears down while its own DOM is still in place.
-                  for (const disposeDescendant of disposeDescendants) {
-                    disposeDescendant();
+                  for (const descendant of element.querySelectorAll(
+                    '[data-island]',
+                  )) {
+                    runtime.dispose(descendant);
                   }
 
                   const disposeMount = mount(
@@ -2358,15 +2381,27 @@ describe('islands placement guard', () => {
     );
 
     const dispose = runtime.scan(document);
-    await waitFor(() => childRuns === 1 && releaseParent !== undefined);
+
+    // The selector excludes this one, so the scan above never discovers it.
+    void runtime.hydrate(manual as Element).catch((error: unknown) => {
+      errors.push(error);
+    });
+
+    await waitFor(
+      () => childRuns === 1 && manualRuns === 1 && releaseParent !== undefined,
+    );
 
     releaseParent?.();
-    await waitFor(() => childCleanups === 1);
+    await waitFor(() => childCleanups === 1 && manualCleanups === 1);
 
-    // Torn down with its DOM rather than left reacting against detached nodes.
+    // Both torn down with their DOM rather than left reacting against detached
+    // nodes — the manual island included, which a scan(descendant) handle would
+    // have left running because the selector excludes it.
     expect(child?.isConnected).toBe(false);
+    expect(manual?.isConnected).toBe(false);
     setPulse(1);
     expect(childRuns).toBe(1);
+    expect(manualRuns).toBe(1);
 
     // Disposing the descendants left the parent's own generation alone.
     expect(parentCleanups).toBe(0);
@@ -2377,6 +2412,7 @@ describe('islands placement guard', () => {
     dispose();
     expect(parentCleanups).toBe(1);
     expect(childCleanups).toBe(1);
+    expect(manualCleanups).toBe(1);
     expect(errors).toEqual([]);
   });
 

@@ -548,8 +548,8 @@ already active. So when a parent island takes over its own contents with
 `mount()`, an island already active inside them keeps its effects, keeps its
 `init()` cleanup unrun, and stays in the runtime's maps together with its now
 detached subtree — until the `scan()` cleanup that discovered it runs, or
-`destroy()` does. Under a page-level `runtime.scan()` that is the lifetime of
-the page.
+`dispose(element)` or `destroy()` does. Under a page-level `runtime.scan()`
+that is the lifetime of the page.
 
 Whether a child is cancelled before `init()` or left running after it depends
 only on whose module resolved first, so neither outcome can be relied on. A
@@ -557,18 +557,13 @@ parent that replaces its contents owns the disposal of the islands in them:
 
 ```js
 export function init(host) {
-  // Descendants only: runtime.scan(host) would match the host itself and hand
-  // back a handle that disposes the parent's own generation.
-  const disposeDescendants = [...host.querySelectorAll("[data-island]")].map(
-    (descendant) => runtime.scan(descendant),
-  );
-
-  // Call them before mount() clears the subtree, so each island tears down
-  // while the DOM it bound to is still in place. Collecting the handles and
-  // calling them from the parent's own cleanup instead would leave every
-  // descendant running against detached nodes until the parent is disposed.
-  for (const disposeDescendant of disposeDescendants) {
-    disposeDescendant();
+  // Descendants only: runtime.dispose(host) would release the parent's own
+  // generation. Dispose before mount() clears the subtree, so each island
+  // tears down while the DOM it bound to is still in place; deferring this to
+  // the parent's own cleanup would leave every descendant running against
+  // detached nodes until the parent is disposed.
+  for (const descendant of host.querySelectorAll("[data-island]")) {
+    runtime.dispose(descendant);
   }
 
   return mount(host, (scope) => {
@@ -577,10 +572,15 @@ export function init(host) {
 }
 ```
 
-`scan()` on an element the runtime already knows hands back a handle to the
-generation it has rather than starting a second one, so this works whether the
-descendant is scheduled, mid-resolution, or active. Use the selector your
-runtime was configured with; the default is `[data-island]`.
+`dispose(element)` releases whichever generation that element currently has,
+whichever call started it, so this works whether the descendant is scheduled,
+mid-resolution, or active; an element with no generation is left alone.
+
+Enumerate with a selector broad enough to reach islands your runtime's own
+selector *excludes* — ones hydrated directly with `hydrate()`. `scan(descendant)`
+is not a substitute here: it discovers only elements matching the configured
+selector, so on an excluded island it returns a cleanup over an empty list and
+silently does nothing.
 
 The simpler alternative is to avoid the nesting: let the parent render its
 children itself, so there is only one generation to own.
