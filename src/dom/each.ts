@@ -13,7 +13,7 @@ import { resolveValue } from '../internal/utils.js';
 import {
   captureRegionOwner,
   createAnchors,
-  type DomContent,
+  type DomContentResult,
   moveBefore,
   type RegionOptions,
   type RegionScope,
@@ -59,9 +59,10 @@ const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
  * earlier in that attempt; user cleanup errors still surface.
  *
  * Row construction runs untracked and may return a Node, a DocumentFragment, a
- * readonly array of nodes, or nothing. Reactive data read while building a node
- * is *not* tracked — connect it through a DOM binding or an explicit
- * `effect()`.
+ * readonly array of nodes, or nothing. It must be synchronous: a
+ * Promise-returning builder is rejected with a `TypeError`. Reactive data read
+ * while building a node is *not* tracked — connect it through a DOM binding or
+ * an explicit `effect()`.
  *
  * @param parent - The node the region's comment anchors are inserted into. It
  * must be a stable container: an ordinary `DocumentFragment` empties when it is
@@ -96,7 +97,7 @@ export function each<Item, Key>(
     item: Accessor<Item>,
     index: Accessor<number>,
     key: Key,
-  ) => DomContent,
+  ) => DomContentResult,
   options?: RegionOptions,
 ): Cleanup {
   const regionOwner = captureRegionOwner();
@@ -118,7 +119,7 @@ export function each<Item, Key>(
           item: Accessor<Item>,
           index: Accessor<number>,
           key: Key,
-        ) => DomContent)
+        ) => DomContentResult)
       | undefined;
     rows: Row<Item, Key>[];
     stop: Cleanup | undefined;

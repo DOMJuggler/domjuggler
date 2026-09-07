@@ -52,6 +52,65 @@ describe('when', () => {
     expect(root.querySelector('span')?.textContent).toBe('hi');
   });
 
+  test('declared builders that return nothing render and dispose cleanly', () => {
+    // Companion to the typing regression in tests/unit/exports.test.ts: these
+    // builders are declared rather than inline, which is the shape the return
+    // types used to reject. Confirms the runtime always handled it — a `void`
+    // return normalises to an empty node list, in both branch positions.
+    function renderNothing() {}
+
+    const root = el('main');
+    const [open, setOpen] = signal(true);
+
+    const stop = when(root, open, renderNothing, renderNothing);
+
+    // Only the pair of comment anchors, no content, in either branch.
+    expect(root.childNodes.length).toBe(2);
+
+    setOpen(false);
+    expect(root.childNodes.length).toBe(2);
+
+    stop();
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('an async builder behind a () => void annotation is rejected', () => {
+    // The cost of admitting `void` so declared no-return builders compile: an
+    // async function is assignable to `() => void`, so the compile-time guard
+    // that catches an explicit `Promise` return (see tests/unit/exports.test.ts)
+    // cannot see this one. Without the runtime check the Promise reaches
+    // insertBefore() as an opaque "parameter 1 is not of type 'Node'" TypeError
+    // and the builder's own failure escapes as an unhandled rejection.
+    const builder: () => void = async () => {
+      throw new Error('builder failed');
+    };
+
+    const root = el('main');
+    const [open] = signal(true);
+
+    expect(() => when(root, open, builder)).toThrow(
+      /must be synchronous and must not return a PromiseLike value/,
+    );
+
+    // A failed initial render tears the whole region down, anchors included.
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('an async fallback behind a () => void annotation is rejected', () => {
+    const builder: () => void = async () => {
+      throw new Error('fallback failed');
+    };
+
+    const root = el('main');
+    const [open] = signal(false);
+
+    expect(() => when(root, open, () => el('p', 'shown'), builder)).toThrow(
+      /must be synchronous and must not return a PromiseLike value/,
+    );
+
+    expect(root.childNodes.length).toBe(0);
+  });
+
   test('render may return an array of nodes', () => {
     const root = el('div');
     const [show, setShow] = signal(true);
@@ -1018,6 +1077,43 @@ describe('each', () => {
 
     setItems(['ghost1', 'b', 'ghost2', 'a']);
     expect(visible()).toEqual(['b', 'a']);
+  });
+
+  test('a declared row builder that returns nothing reconciles cleanly', () => {
+    // The `each()` half of the declared-builder regression: the row builder
+    // above returns an explicit `null`, which always type-checked. A declared
+    // builder with no `return` infers `void` and did not.
+    function renderNothing() {}
+
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b']);
+
+    const stop = each(root, items, (item) => item, renderNothing);
+
+    // Two anchors, no rows — before and after a keyed update.
+    expect(root.childNodes.length).toBe(2);
+
+    setItems(['b', 'c', 'a']);
+    expect(root.childNodes.length).toBe(2);
+
+    stop();
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('an async row builder behind a () => void annotation is rejected', () => {
+    // The `each()` half of the async-behind-void guard; see the `when()` tests.
+    const builder: () => void = async () => {
+      throw new Error('row failed');
+    };
+
+    const root = el('ul');
+    const [items] = signal<readonly number[]>([1, 2]);
+
+    expect(() => each(root, items, (item) => item, builder)).toThrow(
+      /must be synchronous and must not return a PromiseLike value/,
+    );
+
+    expect(root.childNodes.length).toBe(0);
   });
 
   test('list accessor may dispose its own each() region', () => {

@@ -176,6 +176,30 @@ describe('public entry points', () => {
     runtime.destroy();
   });
 
+  test('declared no-content builders satisfy the region types', () => {
+    // The same defect class as the declared-init regression above, in the last
+    // callback-return position. `DomContent` alone rejects a builder declared
+    // with no `return` — it infers `void` — so the region operators accept
+    // `DomContentResult`. Written inline at the call site these would compile
+    // through contextual typing and assert nothing; keep them declared.
+    function renderNothing() {}
+
+    // Pinned to the real public parameter positions, so narrowing either
+    // signature back to `DomContent` fails here and not only in user code.
+    const whenRender: Parameters<typeof dom.when>[2] = renderNothing;
+    const whenFallback: NonNullable<Parameters<typeof dom.when>[3]> =
+      renderNothing;
+    const eachRender: Parameters<typeof dom.each<number, number>>[3] =
+      renderNothing;
+
+    // Widening the return position must not loosen the content type itself:
+    // `DomContent` still describes what a builder produces.
+    const content: dom.DomContent = null;
+
+    expect([whenRender, whenFallback, eachRender]).toHaveLength(3);
+    expect(content).toBeNull();
+  });
+
   test('direct Promise-returning lifecycle callbacks are rejected by TypeScript', () => {
     // Compile-only assertions: this function is never called, while tsc
     // verifies each @ts-expect-error remains necessary.
@@ -217,6 +241,17 @@ describe('public entry points', () => {
       // @ts-expect-error DomSetup cannot return a Promise.
       const invalidAsyncSetup: dom.DomSetup<ParentNode> = asyncSetup;
 
+      async function asyncBuilder(): Promise<void> {}
+
+      // @ts-expect-error a region builder cannot be async.
+      const invalidWhenRender: Parameters<typeof dom.when>[2] = asyncBuilder;
+
+      // @ts-expect-error a region builder cannot be async.
+      const invalidEachRender: Parameters<typeof dom.each<number, number>>[3] =
+        asyncBuilder;
+
+      void invalidEachRender;
+      void invalidWhenRender;
       void invalidInit;
       void invalidPromiseInit;
       void invalidAsyncSetup;

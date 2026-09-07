@@ -241,6 +241,38 @@ each(
 condition (any truthy/falsy value) and `render`/`fallback` functions that also
 return `DomContent`.
 
+A builder may also simply not return, which is how you render nothing:
+
+```ts
+function renderNothing() {}   // inferred return type: void
+
+when(panel, open, renderNothing);
+```
+
+`DomContent` alone would reject that, because a declared function with no
+`return` infers `void` rather than `undefined`. Both operators therefore accept
+`DomContentResult` — `DomContent | void` — in every builder position. Use
+`DomContent` to annotate the content a builder *produces*, and
+`DomContentResult` only when you annotate the builder itself:
+
+```ts
+const empty: DomContentResult = undefined;
+const build: () => DomContentResult = renderNothing;
+```
+
+Widening applies to the return position only — region rendering stays
+synchronous. A builder whose type says it returns a Promise is rejected at
+compile time. One hidden behind a `() => void` annotation cannot be, because
+an `async` function is assignable to that type, so the runtime rejects it
+instead — with a `TypeError` naming the cause, and its rejection observed so it
+does not also escape as an unhandled one:
+
+```ts
+const builder: () => void = async () => { /* ... */ };
+
+when(panel, open, builder);   // compiles, then throws at render time
+```
+
 ## Typing Islands
 
 Islands are where types earn their keep, because the props come from a
@@ -358,7 +390,7 @@ Every public type, by entry point:
 - **`domjuggler/core`** — `Accessor<T>`, `Setter<T>`, `Cleanup`,
   `MaybeAccessor<T>`
 - **`domjuggler/dom`** — `ClassListValue`, `StyleValue`, `DomContent`,
-  `RegionOptions`, `DomSetup<T>`
+  `DomContentResult`, `RegionOptions`, `DomSetup<T>`
 - **`domjuggler/islands`** — `IslandActivationStrategy`, `IslandInit<Props>`,
   `IslandModule<Props>`, `IslandModuleLike<Props>`, `IslandRuntime`,
   `IslandRuntimeOptions<Props>`

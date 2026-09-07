@@ -7,7 +7,7 @@ import { resolveValue } from '../internal/utils.js';
 import {
   captureRegionOwner,
   createAnchors,
-  type DomContent,
+  type DomContentResult,
   type RegionOptions,
   type RegionScope,
   renderScope,
@@ -20,9 +20,10 @@ import {
  * flips.
  *
  * Branch builders run untracked and may return a Node, a DocumentFragment, a
- * readonly array of nodes, or nothing. Reactive data read while building a node
- * is *not* tracked — connect it through a DOM binding or an explicit
- * `effect()`. Each active branch gets its own owner scope, so a swap disposes
+ * readonly array of nodes, or nothing. They must be synchronous: a
+ * Promise-returning builder is rejected with a `TypeError`. Reactive data read
+ * while building a node is *not* tracked — connect it through a DOM binding or
+ * an explicit `effect()`. Each active branch gets its own owner scope, so a swap disposes
  * the outgoing branch's effects, cleanups, and DOM before the incoming branch
  * renders.
  *
@@ -50,8 +51,8 @@ import {
 export function when(
   parent: Node,
   condition: MaybeAccessor<unknown>,
-  render: () => DomContent,
-  fallback?: () => DomContent,
+  render: () => DomContentResult,
+  fallback?: () => DomContentResult,
   options?: RegionOptions,
 ): Cleanup {
   const regionOwner = captureRegionOwner();
@@ -65,11 +66,11 @@ export function when(
     current: RegionScope | null;
     disposed: boolean;
     end: Node | null;
-    fallback: (() => DomContent) | undefined;
+    fallback: (() => DomContentResult) | undefined;
     parent: Node | null;
     regionOwner: ReturnType<typeof captureRegionOwner>;
     removeAnchors: Cleanup | undefined;
-    render: (() => DomContent) | undefined;
+    render: (() => DomContentResult) | undefined;
     rendered: boolean;
     shown: boolean;
     stop: Cleanup | undefined;

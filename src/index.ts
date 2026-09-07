@@ -22,6 +22,7 @@ export {
 export type {
   ClassListValue,
   DomContent,
+  DomContentResult,
   DomSetup,
   RegionOptions,
   StyleValue,

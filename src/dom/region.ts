@@ -8,6 +8,7 @@ import {
   type Owner,
   runWithOwner,
 } from '../internal/owner.js';
+import { assertSynchronousResult } from '../internal/utils.js';
 
 /**
  * Content a render callback may produce for an anchored region. A single
@@ -20,6 +21,18 @@ export type DomContent =
   | readonly Node[]
   | null
   | undefined;
+
+/**
+ * What a region render callback may return: any `DomContent`, or nothing at
+ * all — as a separately declared function with no `return` does.
+ *
+ * This alias is for annotating your own builders. `when()` and `each()` accept
+ * any such callback directly and never require it. Annotate the *content* a
+ * builder produces with `DomContent`; use this only for the return position.
+ */
+export type DomContentResult =
+  // biome-ignore lint/suspicious/noConfusingVoidType: `void` is load-bearing in this callback return. Narrowing it to `undefined` rejects a separately declared builder whose body has no `return`, which the region docs present as the way to render nothing.
+  DomContent | void;
 
 /** Shared options for anchored region operators (`when`/`each`). */
 export interface RegionOptions {
@@ -165,12 +178,25 @@ export function renderScope(
   regionOwner: Owner | null,
   parent: Node,
   reference: Node | null,
-  render: () => DomContent,
+  render: () => DomContentResult,
   shouldCommit: () => boolean,
 ): RegionScope | null {
   return runWithOwner(regionOwner, () =>
     root((dispose) => {
-      const nodes = toNodeArray(untrack(render));
+      const content = untrack(render);
+
+      // `DomContentResult` admits `void` so a declared builder with no `return`
+      // compiles, which also lets an async builder through behind a
+      // `() => void` annotation. Reject it here — and observe its rejection —
+      // or its Promise reaches insertBefore() as an opaque "parameter 1 is not
+      // of type 'Node'" TypeError, with the builder's own failure surfacing
+      // separately as an unhandled rejection the caller cannot catch. Same
+      // guard, and the same reasoning, as the `enhance()`/`mount()` setup.
+      assertSynchronousResult(content, 'when()/each() builder');
+
+      // A builder may legitimately return nothing, so normalise `void` to
+      // `null` here; the content path below deals in `DomContent` only.
+      const nodes = toNodeArray(content ?? null);
 
       // Register removal before inserting so a mid-insertion failure still
       // detaches the already-inserted nodes when root() disposes the owner.

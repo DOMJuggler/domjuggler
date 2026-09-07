@@ -118,6 +118,10 @@ if (form) {
 
       try {
         await saveForm();
+      } catch (error) {
+        // Nothing observes an async listener's promise, so a failed save
+        // would otherwise surface only as an unhandled rejection.
+        console.error(error);
       } finally {
         setSaving(false);
       }

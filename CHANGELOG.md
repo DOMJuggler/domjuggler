@@ -45,6 +45,11 @@ Initial release.
   public surface built as one self-contained, import-free file for no-bundler
   use.
 - TypeScript definitions for the whole public surface, shipped with the
-  package.
+  package. Every callback that may opt out of a return — `enhance()`/`mount()`
+  setup, island `init()`, and the `when()`/`each()` builders — accepts a
+  separately declared function with no `return`. Admitting that shape means a
+  `void`-annotated async function type-checks, so each of them also rejects a
+  PromiseLike result at runtime, observing its rejection rather than letting it
+  escape unhandled.
 
 [0.1.0]: https://github.com/domjuggler/domjuggler/releases/tag/v0.1.0

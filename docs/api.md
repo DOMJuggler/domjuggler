@@ -425,6 +425,7 @@ Behavior:
   (see [Region parents](#region-parents))
 - renders `render` while `condition` is truthy, `fallback` while falsy
 - `render`/`fallback` return a node, fragment, readonly node array, or nothing
+- branch builders must be synchronous; Promise-returning builders are rejected
 - branch builders run untracked; reactive data read directly while building a
   node is not tracked — connect it through `text()`, another binding, or an
   explicit `effect()`
@@ -478,6 +479,7 @@ Behavior:
 - renders one scope per item; `render(item, index, key)` receives live item and
   index accessors plus the stable key, and returns a node, fragment, readonly
   node array, or nothing
+- row builders must be synchronous; Promise-returning builders are rejected
 - row builders run untracked; reactive data read directly while building a node
   is not tracked — connect it through `text()`, another binding, or an explicit
   `effect()`
@@ -538,6 +540,8 @@ leaves the shadow children in place.
 
 - `DomSetup<T>`
 - `DomContent`
+- `DomContentResult` — `DomContent | void`, the return type of a `when()` or
+  `each()` builder; the `void` lets a declared builder with no `return` compile
 - `RegionOptions`
 - `ClassListValue`
 - `StyleValue`

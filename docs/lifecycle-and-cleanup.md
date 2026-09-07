@@ -75,10 +75,26 @@ const cleanup = enhance(form, () => {
     request?.abort();
     request = new AbortController();
 
-    await saveForm({ signal: request.signal });
+    try {
+      await saveForm({ signal: request.signal });
+    } catch (error) {
+      // Aborting is what disposal and the next submit are *for*, so the
+      // AbortError it raises is expected and swallowed here.
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return;
+      }
+
+      console.error(error);
+    }
   });
 });
 ```
+
+Nothing observes the promise an async listener returns, so the listener has to
+handle its own rejections — including the `AbortError` the cleanup above
+deliberately causes. Leaving it uncaught turns every disposal into an unhandled
+rejection. [Cancellable Async Work](recipes.md#cancellable-async-work) shows the
+same shape with stale-result guards and a status message.
 
 Island `init()` is synchronous too. The runtime owns the cleanup it returns;
 start cancellable async work inside a synchronous `mount()` / `enhance()` scope
