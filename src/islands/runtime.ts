@@ -108,8 +108,9 @@ function requireActivationStrategy(value: unknown): IslandActivationStrategy {
  * Creates an island runtime that discovers, schedules, and hydrates island
  * components: `scan()` finds elements by CSS selector, each one's activation
  * strategy decides when to hydrate, hydration asks `resolve` for the module and
- * calls `init()`, and `destroy()` tears down active islands, cancels schedules,
- * and invalidates pending hydrations.
+ * calls `init()`, `dispose(element)` releases one element's generation, and
+ * `destroy()` tears down active islands, cancels schedules, and invalidates
+ * pending hydrations.
  *
  * @remarks
  * Cleanup handles are generation-scoped: if an island is disposed and
@@ -140,8 +141,16 @@ function requireActivationStrategy(value: unknown): IslandActivationStrategy {
  * generation, not the call: a `hydrate()` joining a live `scan()` generation
  * inherits that generation's placement rule.
  *
+ * `dispose(element)` is the element-scoped counterpart to `destroy()` rather
+ * than a handle: it releases whatever generation that element currently has,
+ * whichever call started it, so a `scan()` handle covering the same element
+ * finds its token gone and no-ops afterwards. It is the only *targeted* release
+ * for an island the selector excludes — one hydrated directly and never
+ * discovered by a scan. `destroy()` reaches such an island too, but only by
+ * tearing down every other island with it.
+ *
  * @param options - Runtime configuration; only `resolve` is required.
- * @returns The runtime handle: `scan`, `hydrate`, and `destroy`.
+ * @returns The runtime handle: `scan`, `hydrate`, `dispose`, and `destroy`.
  *
  * @example
  * ```ts
@@ -598,12 +607,16 @@ export function createIslandRuntime<Props = unknown>(
     runAll(elements.map((element) => () => disposeElement(element)));
   }
 
-  // Only the element is public. Returning the internal implementation directly
-  // would expose its token and placement parameters to JavaScript callers,
-  // where a stray second argument fails the token guard and silently skips
-  // hydration instead of starting one.
+  // Only the element is public on either wrapper. Returning the internal
+  // implementations directly would expose their token parameters (and
+  // hydrate's placement) to JavaScript callers, where a stray second argument
+  // fails the token guard and silently skips the work instead of doing it:
+  // no hydration started, or no generation disposed.
   return {
     destroy,
+    dispose: (element: Element) => {
+      disposeElement(element);
+    },
     hydrate: (element: Element) => hydrate(element),
     scan,
   };

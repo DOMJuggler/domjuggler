@@ -33,13 +33,15 @@ Initial release.
   `each()` passes live item and index accessors to `render` and uses native
   `moveBefore()` where available, so reordering preserves focus and media
   state; `insertBefore()` remains the fallback.
-- Islands runtime via `createIslandRuntime()`: `scan()`, `hydrate()`, and
-  `destroy()`, with `load` / `idle` / `visible` / `media` activation
-  strategies, `idleTimeout` and `visibleRootMargin` options, an `onError`
-  channel for scheduled background failures, and placement guards that cancel
-  scan-started hydration for a host that left the DOM. Direct `hydrate()` is
-  caller-owned and skips that check, so an element can be built off-DOM,
-  hydrated, and inserted afterwards.
+- Islands runtime via `createIslandRuntime()`: `scan()`, `hydrate()`,
+  `dispose()`, and `destroy()`, with `load` / `idle` / `visible` / `media`
+  activation strategies, `idleTimeout` and `visibleRootMargin` options, an
+  `onError` channel for scheduled background failures, and placement guards that
+  cancel scan-started hydration for a host that left the DOM. Direct `hydrate()`
+  is caller-owned and skips that check, so an element can be built off-DOM,
+  hydrated, and inserted afterwards. `dispose(element)` is an element-scoped
+  `destroy()`, and the only targeted release for an island the runtime's
+  selector excludes.
 - Four API entry points — `domjuggler`, `domjuggler/core`, `domjuggler/dom`,
   and `domjuggler/islands` — plus a `domjuggler/standalone` subpath: the same
   public surface built as one self-contained, import-free file for no-bundler

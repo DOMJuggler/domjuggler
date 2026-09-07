@@ -237,7 +237,42 @@ try {
     if (path === '/reactive-bindings/') {
       const input = page.getByRole('textbox', { name: 'Username' });
       const submit = page.getByRole('button', { name: 'Create account' });
-      await input.fill('Ada');
+
+      // Before any typing: the field is server-rendered with a value, so
+      // enhancement has to seed its signal from the DOM. Seeding with ''
+      // leaves a valid-looking field reported as empty and unsubmittable.
+      const seededValue = await input.inputValue();
+      const seededHint = await page.getByRole('status').textContent();
+
+      if (
+        seededValue !== 'Ada' ||
+        seededHint?.trim() !== 'Looks good!' ||
+        (await submit.isDisabled())
+      ) {
+        throw new Error(
+          `reactive-bindings ignored the field's existing value: ${JSON.stringify({ seededValue, seededHint })}`,
+        );
+      }
+
+      // Typing has to drive the bindings in both directions, so assert a state
+      // the seeded value does not already satisfy. Going straight from one
+      // valid value to another would pass with the input listener removed.
+      await input.fill('Gr');
+
+      const invalidHint = await page.getByRole('status').textContent();
+      const invalidAria = await input.getAttribute('aria-invalid');
+
+      if (
+        invalidHint?.trim() !== 'Enter at least 3 characters (2/3).' ||
+        invalidAria !== 'true' ||
+        !(await submit.isDisabled())
+      ) {
+        throw new Error(
+          `reactive-bindings did not reflect an invalid value: ${JSON.stringify({ invalidHint, invalidAria })}`,
+        );
+      }
+
+      await input.fill('Grace');
 
       const hint = await page.getByRole('status').textContent();
       const ariaInvalid = await input.getAttribute('aria-invalid');

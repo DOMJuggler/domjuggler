@@ -531,8 +531,11 @@ invalidation, although that state does remain reachable.
 A `scan()` cleanup acts on only the generations that scan discovered;
 `destroy()` acts on every current generation. An island brought up by
 `hydrate(element)` has no cleanup handle of its own, so its cleanup runs
-through `destroy()` — or through a later `scan()` cleanup that discovered the
-same live generation.
+through `dispose(element)` or `destroy()` — or through a later `scan()` cleanup
+that discovered the same live generation. `dispose(element)` is the only
+*targeted* release for an island the runtime's selector excludes — which is the
+usual reason to call `hydrate()` in the first place. `destroy()` reaches one
+too, but only by tearing down every other island with it.
 
 ### Creating Timers Without `onCleanup()`
 

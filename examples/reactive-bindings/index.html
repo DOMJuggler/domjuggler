@@ -25,12 +25,14 @@
     <p>
       Live form binding with <code>attr()</code>, <code>prop()</code>,
       <code>classList()</code>, <code>style()</code>, <code>text()</code>, and a
-      <code>memo()</code>. Type in the field and watch the hint, outline,
-      strength bar, and submit button react.
+      <code>memo()</code>. The username field arrives with a server-rendered
+      value, and <code>enhance()</code> seeds its signal from that value rather
+      than from an empty string — so the hint, outline, bar, and submit button
+      are already correct on load. Type in the field and watch them react.
     </p>
 
     <form id="form">
-      <label>Username <input id="name" type="text" aria-describedby="hint" /></label>
+      <label>Username <input id="name" type="text" value="Ada" aria-describedby="hint" /></label>
       <div id="bar" aria-hidden="true"></div>
       <p id="hint" role="status"></p>
       <button id="submit" type="submit">Create account</button>

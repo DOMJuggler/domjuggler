@@ -121,6 +121,10 @@ export type IslandRuntimeOptions<Props = unknown> =
  * - `hydrate(element)` — publish a hydration generation immediately, then
  *   resolve it on the next microtask. A no-op for an element whose island is
  *   already active: it neither reinitialises nor registers a second cleanup
+ * - `dispose(element)` — release whatever generation that one element currently
+ *   has, whichever call started it, and cancel its schedule. This is an
+ *   element-scoped `destroy()`, not a handle: it disposes a `scan()` generation
+ *   too, after which that scan handle no-ops for this element
  * - `destroy()` — tear down every current island generation
  *
  * `scan()` generations are placement-guarded and `hydrate()` generations are
@@ -128,6 +132,7 @@ export type IslandRuntimeOptions<Props = unknown> =
  */
 export interface IslandRuntime {
   destroy: () => void;
+  dispose: (element: Element) => void;
   hydrate: (element: Element) => Promise<void>;
   scan: (root?: ParentNode) => Cleanup;
 }

@@ -64,7 +64,12 @@ describe('public entry points', () => {
       resolve: async () => ({ init: () => undefined }),
     });
 
-    expect(Object.keys(runtime).sort()).toEqual(['destroy', 'hydrate', 'scan']);
+    expect(Object.keys(runtime).sort()).toEqual([
+      'destroy',
+      'dispose',
+      'hydrate',
+      'scan',
+    ]);
     expect('start' in runtime).toBe(false);
   });
 

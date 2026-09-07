@@ -250,6 +250,23 @@ fails, the same element can be retried later.
 await runtime.hydrate(element);
 ```
 
+### `dispose(element)`
+
+Releases one element's island: cancels its scheduled activation, runs its
+`init()` cleanup, and marks an in-flight request stale. This is an
+element-scoped `destroy()`, not a cleanup handle — it releases whatever
+generation that element currently has, whichever call started it — so it is the
+only *targeted* release for an island the runtime's `selector` excludes.
+`destroy()` reaches one too, but only by tearing down every other island with
+it. Disposing an element with no current generation does nothing.
+
+```js
+runtime.dispose(element);
+```
+
+See [Cleanup](#cleanup) for how it interacts with a `scan()` handle covering the
+same element.
+
 ### `destroy()`
 
 Invalidates every generation the runtime tracks: cancels scheduled
@@ -425,7 +442,7 @@ Two related rules:
 
 ## Cleanup
 
-The runtime has two disposal entry points:
+The runtime has three disposal entry points:
 
 ```js
 const cleanupFragment = runtime.scan(fragment);
@@ -433,18 +450,54 @@ cleanupFragment();
 ```
 
 ```js
+runtime.dispose(element);
+```
+
+```js
 runtime.destroy();
 ```
 
-The two differ only in reach. A `scan()` cleanup acts on only the generations
-that call discovered; `destroy()` acts on every current generation. Both
-invalidate in-flight work, cancel schedules, and tear down active islands, but
-neither can abort a module request that is already running.
+They differ only in reach. A `scan()` cleanup acts on only the generations that
+call discovered; `dispose(element)` acts on that one element's current
+generation; `destroy()` acts on every current generation. All three invalidate
+in-flight work, cancel schedules, and tear down active islands, but none can
+abort a module request that is already running.
 
 `hydrate(element)` returns a promise, not a cleanup handle. A successfully
 active island created that way therefore has no handle of its own: its cleanup
-normally runs through `destroy()`, or through a later `scan()` cleanup that
-discovers the same generation.
+runs through `dispose(element)`, through `destroy()`, or through a later
+`scan()` cleanup that discovers the same generation.
+
+`dispose(element)` is the element-scoped release, and the only *targeted* one
+that reaches an island the selector excludes. That matters for the
+manual-island pattern — a selector such as `[data-island]:not([data-manual])`
+opts elements out of scanning so the page can bring them up itself — because no
+`scan()` will ever discover those elements, so no scan handle can ever tear them
+down and `destroy()` could only do it by taking every other island with it:
+
+```js
+const runtime = createIslandRuntime({
+  selector: "[data-island]:not([data-manual])",
+  resolve,
+});
+
+// the opted-out host
+const widget = document.querySelector('[data-island="chart"][data-manual]');
+
+await runtime.hydrate(widget);
+
+// Not runtime.scan(widget)() — that scan collects nothing, because `widget`
+// does not match the selector, and its handle disposes nothing.
+runtime.dispose(widget);
+```
+
+It is an element-scoped `destroy()` rather than a handle, so it is not
+generation-scoped: it releases whatever generation the element currently has,
+including one a `scan()` created. That scan handle then finds the generation
+gone and no-ops for that element, exactly as it does after any other disposal.
+Disposing an element with no current generation does nothing, and a disposed
+element is released rather than blacklisted — hydrating or re-scanning it brings
+it up again as a fresh generation.
 
 Disposal matters because the runtime tracks its generations strongly, and what
 it does is narrower than "frees everything". An in-flight module request is
@@ -551,6 +604,11 @@ Every island that imports the same module URL shares the same signal closure.
 - canceling scheduled `load` hydration prevents queued work from running
 - explicit disposal cleans up active island teardown functions
 - `destroy()` is idempotent
+- `dispose(element)` releases whichever generation that element currently has,
+  including one a `scan()` created; disposing an element with no current
+  generation does nothing
+- a disposed element is released rather than blacklisted: hydrating or
+  re-scanning it brings it up again as a fresh generation
 - `null` and `undefined` init cleanups are accepted; other non-functions fail
   during hydration
 - a failed direct `hydrate()` attempt can be retried later

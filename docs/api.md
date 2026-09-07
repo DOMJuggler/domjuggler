@@ -576,6 +576,7 @@ Runtime methods:
 
 - `scan(root?)`
 - `hydrate(element)`
+- `dispose(element)`
 - `destroy()`
 
 Behavior:
@@ -591,6 +592,16 @@ Behavior:
 - `destroy()` invalidates every generation that runtime tracks: schedules are
   cancelled and active islands torn down, while an in-flight request is
   invalidated rather than aborted
+- `dispose(element)` does the same for one element. It is an element-scoped
+  `destroy()`, not a handle: it releases whatever generation that element
+  currently has, whichever call started it, so it disposes a `scan()` generation
+  too and that scan handle no-ops for this element afterwards. Disposing an
+  element with no current generation does nothing. It is the only *targeted*
+  release for an island the selector excludes — one hydrated directly and never
+  discovered by a scan; `destroy()` reaches such an island too, but only by
+  tearing down every other island with it
+- a disposed element is released, not blacklisted: `hydrate()` or a later
+  `scan()` brings it up again as a fresh generation
 - failed direct `hydrate()` calls can be retried
 - `hydrate()` records the generation synchronously, then starts `getName` and
   `resolve` on the next microtask; same-element `hydrate()` or `scan()` calls
@@ -610,9 +621,9 @@ Behavior:
   immediately before `init()`
 - that guard covers hydration only. An island already active when its host
   leaves the DOM stays active — effects keep running and the runtime keeps
-  holding it — until a covering `scan()` cleanup or `destroy()` runs, so a
-  parent island that replaces its own contents must dispose the islands inside
-  them first (see
+  holding it — until a covering `scan()` cleanup, `dispose(element)`, or
+  `destroy()` runs, so a parent island that replaces its own contents must
+  dispose the islands inside them first (see
   [Islands That Contain Islands](./islands.md#islands-that-contain-islands))
 - cancellation is silent, but failures are not. A failure a callback has already
   produced still reaches `onError` even when the host is gone — a rejected

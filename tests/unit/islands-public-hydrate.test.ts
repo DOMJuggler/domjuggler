@@ -45,6 +45,15 @@ function untypedHydrate(
   return runtime.hydrate as (...args: unknown[]) => Promise<void>;
 }
 
+// The internal disposeElement takes (element, token?) and carries the same
+// hazard: a stray second argument would land on `token`, fail the generation
+// guard, and dispose nothing at all.
+function untypedDispose(
+  runtime: ReturnType<typeof createIslandRuntime>,
+): (...args: unknown[]) => void {
+  return runtime.dispose as (...args: unknown[]) => void;
+}
+
 describe('public hydrate() argument boundary', () => {
   test('an extra argument from an untyped caller does not suppress hydration', async () => {
     const { initCalls, runtime } = countingRuntime();
@@ -79,6 +88,21 @@ describe('public hydrate() argument boundary', () => {
     await runtime.hydrate(islandElement());
 
     expect(initCalls()).toBe(1);
+  });
+});
+
+describe('public dispose() argument boundary', () => {
+  test('an extra argument from an untyped caller does not suppress disposal', async () => {
+    const { cleanupCalls, runtime } = countingRuntime();
+    const element = islandElement();
+
+    await runtime.hydrate(element);
+
+    // Passed straight through, this number would land on the internal `token`
+    // parameter, mismatch the live generation, and return without disposing.
+    untypedDispose(runtime)(element, 7);
+
+    expect(cleanupCalls()).toBe(1);
   });
 });
 

@@ -22,7 +22,11 @@ if (form) {
       return;
     }
 
-    const [value, setValue] = signal('');
+    // Seed from the DOM, not from ''. enhance() takes over markup the server
+    // already rendered, and the user may have typed before this module loaded,
+    // so the field's current value is the starting state. Seeding with ''
+    // would show "Ada" in a field the hint calls empty.
+    const [value, setValue] = signal(input.value);
 
     // memo(): derived, cached validity. Recomputes only when `value` changes.
     const valid = memo(() => value().trim().length >= 3);

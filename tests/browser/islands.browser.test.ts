@@ -3104,3 +3104,172 @@ describe('islands manual hydration of a scheduled generation', () => {
     runtime.destroy();
   });
 });
+
+describe('islands dispose(element)', () => {
+  test('releases a manual island the scan selector excludes', async () => {
+    setBody(
+      '<div data-island="auto"></div>' +
+        '<div data-island="manual" data-manual></div>',
+    );
+
+    const manual = document.querySelector('[data-manual]');
+
+    if (!manual) {
+      throw new Error('Expected the manual island element to exist.');
+    }
+
+    const inits: string[] = [];
+    const cleanups: string[] = [];
+
+    const runtime = createIslandRuntime({
+      resolve: async (name) => ({
+        init() {
+          inits.push(name);
+
+          return () => {
+            cleanups.push(name);
+          };
+        },
+      }),
+      // The manual-island pattern: an element opts out of scanning so the page
+      // decides when it comes up.
+      selector: '[data-island]:not([data-manual])',
+    });
+
+    const disposeScan = runtime.scan(document.body);
+    await runtime.hydrate(manual);
+    await waitFor(() => inits.length === 2);
+
+    // scan() never discovered the manual island, so no scan handle can reach
+    // it — not even a fresh scan of that very element, which collects nothing
+    // because the element does not match the selector.
+    runtime.scan(manual)();
+
+    expect(cleanups).toEqual([]);
+
+    // dispose() is the element-scoped release, so it does reach it — and
+    // reaches only it. The scanned island beside it stays active, which is the
+    // whole point of a targeted release over destroy().
+    runtime.dispose(manual);
+
+    expect(cleanups).toEqual(['manual']);
+
+    // The scan handle still owns the generation it discovered, untouched by
+    // the disposal next to it.
+    disposeScan();
+
+    expect(cleanups).toEqual(['manual', 'auto']);
+
+    runtime.destroy();
+  });
+
+  test('disposes a scan generation too, leaving that handle a no-op', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let initCalls = 0;
+    let cleanupCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+
+          return () => {
+            cleanupCalls += 1;
+          };
+        },
+      }),
+    });
+
+    const disposeScan = runtime.scan(document.body);
+    await waitFor(() => initCalls === 1);
+
+    // Not generation-scoped: dispose() releases whichever generation the
+    // element currently has, including one scan() owns.
+    runtime.dispose(element);
+
+    expect(cleanupCalls).toBe(1);
+
+    // The scan handle's generation is gone, so calling it cannot run that
+    // cleanup a second time.
+    disposeScan();
+
+    expect(cleanupCalls).toBe(1);
+
+    runtime.destroy();
+  });
+
+  test('a disposed element hydrates again as a fresh generation', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let initCalls = 0;
+    let cleanupCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+
+          return () => {
+            cleanupCalls += 1;
+          };
+        },
+      }),
+    });
+
+    await runtime.hydrate(element);
+    runtime.dispose(element);
+
+    expect(cleanupCalls).toBe(1);
+
+    // The generation is released rather than the element blacklisted, so the
+    // same host comes back up cleanly.
+    await runtime.hydrate(element);
+
+    expect(initCalls).toBe(2);
+
+    runtime.destroy();
+
+    expect(cleanupCalls).toBe(2);
+  });
+
+  test('disposing an element with no generation is a no-op', () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let resolveCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => {
+        resolveCalls += 1;
+
+        return { init: () => undefined };
+      },
+    });
+
+    expect(() => {
+      runtime.dispose(element);
+    }).not.toThrow();
+
+    expect(resolveCalls).toBe(0);
+
+    runtime.destroy();
+  });
+});
