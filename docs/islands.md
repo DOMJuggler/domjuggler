@@ -64,7 +64,7 @@ const runtime = createIslandRuntime({
     if (!/^[a-z0-9-]+$/.test(name)) {
       throw new Error(`Invalid island name: ${name}`);
     }
-    return import(`/islands/${name}.js`);
+    return import(`./islands/${name}.js`);
   },
 });
 
@@ -75,6 +75,38 @@ const cleanup = runtime.scan(document);
 strategy your host supports — but constrain the name first, or resolve through
 an allowlist, because it comes from page markup (see
 [Treat island names and props as untrusted](#treat-island-names-and-props-as-untrusted)).
+
+### Resolver Specifiers
+
+The specifier form decides whether a bundler can see your islands, so pick it
+to match how the page is built:
+
+- **With a bundler**, keep the static part of the import relative:
+  `` import(`./islands/${name}.js`) ``. Vite expands that pattern at build time
+  and emits one chunk per matching module, so every island is built and hashed
+  with the rest of the app. Plain Rollup does not — it needs
+  [`@rollup/plugin-dynamic-import-vars`](https://github.com/rollup/plugins/tree/master/packages/dynamic-import-vars),
+  which is the same expansion Vite has built in. Without that plugin Rollup
+  leaves the import as a runtime lookup and emits no island chunks, *silently* —
+  no warning marks the missing output.
+- **A literal map of relative specifiers** (below) needs no plugin anywhere,
+  because nothing about it is variable. It splits exactly the islands you list.
+  Prefer it if you are not on Vite.
+- **On a static host with no build step**, use an absolute URL —
+  `` import(`/islands/${name}.js`) `` — and serve those files yourself. See
+  [Browser Without a Bundler](./browser-without-bundler.md).
+
+Mixing the last form into a bundled app is the common first-run failure, and it
+is specifically the *variable* absolute specifier that breaks: Vite refuses to
+expand it, warning `Invalid import … imports must start with ./ in the static
+part`, emits no island chunk, and the request 404s at runtime unless the host
+serves that path anyway — for Vite, by placing the island files in `public/`.
+
+A *literal* absolute specifier behaves differently: `import("/islands/counter.js")`
+is resolved against the project root, so it bundles normally when the source
+sits there and fails the build outright (`Module not found`) when it does not.
+That makes it workable but brittle — it silently couples your resolver to the
+project's root layout, which is why the allowlist above uses `./`.
 
 `idleTimeout` is forwarded as the maximum wait for `requestIdleCallback`.
 `visibleRootMargin` is forwarded to `IntersectionObserver`, so a positive
@@ -290,7 +322,7 @@ const runtime = createIslandRuntime({
     if (!/^[a-z0-9-]+$/.test(name)) {
       throw new Error(`Invalid island name: ${name}`);
     }
-    return import(`/islands/${name}.js`);
+    return import(`./islands/${name}.js`);
   },
   onError: (error, element, name) => {
     reportToMonitoring(error, { island: name, element });
@@ -359,7 +391,7 @@ const runtime = createIslandRuntime({
     if (!/^[a-z0-9-]+$/.test(name)) {
       throw new Error(`Invalid island name: ${name}`);
     }
-    return import(`/widgets/${name}.js`);
+    return import(`./widgets/${name}.js`);
   },
 });
 ```
@@ -397,7 +429,7 @@ resolve: (name) => {
   if (!/^[a-z0-9-]+$/.test(name)) {
     throw new Error(`Invalid island name: ${name}`);
   }
-  return import(`/islands/${name}.js`);
+  return import(`./islands/${name}.js`);
 },
 ```
 
@@ -407,8 +439,8 @@ from the page ever becomes a module specifier:
 
 ```js
 const islands = {
-  counter: () => import("/islands/counter.js"),
-  "lazy-panel": () => import("/islands/lazy-panel.js"),
+  counter: () => import("./islands/counter.js"),
+  "lazy-panel": () => import("./islands/lazy-panel.js"),
 };
 
 const runtime = createIslandRuntime({

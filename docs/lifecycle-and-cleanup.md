@@ -420,7 +420,7 @@ const runtime = createIslandRuntime({
     if (!/^[a-z0-9-]+$/.test(name)) {
       throw new Error(`Invalid island name: ${name}`);
     }
-    return import(`/islands/${name}.js`);
+    return import(`./islands/${name}.js`);
   },
 });
 

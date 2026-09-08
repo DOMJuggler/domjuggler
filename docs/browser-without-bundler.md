@@ -134,7 +134,15 @@ specifier.
 ## Islands without a bundler
 
 The islands runtime loads island modules through the `resolve` you provide, so on
-a static site point it at URLs:
+a static site point it at URLs. Both specifier forms work here — the browser
+resolves a relative one against the importing module's URL (for the inline
+script below, the page's own URL) with no build step involved. The absolute path
+is a deliberate choice, not a requirement: it pins islands to a single
+origin-root `/islands/` directory, so every page serves them from the same place
+regardless of its own depth. Prefer a relative specifier instead if the site is
+deployed under a path prefix, where `/islands/…` would point above the
+deployment root. Under a bundler the trade-offs are different — see
+[Resolver Specifiers](./islands.md#resolver-specifiers).
 
 ```html
 <div data-island="counter" data-client="visible" data-props='{"start":10}'>

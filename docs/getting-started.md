@@ -193,7 +193,9 @@ const runtime = createIslandRuntime({
     if (!/^[a-z0-9-]+$/.test(name)) {
       throw new Error(`Invalid island name: ${name}`);
     }
-    return import(`/islands/${name}.js`);
+    // Relative static part: this is what a bundler can expand into one chunk
+    // per island. See Resolver Specifiers below.
+    return import(`./islands/${name}.js`);
   },
 });
 
@@ -204,6 +206,35 @@ The name check matters because `resolve` turns a DOM attribute into a module
 import. For islands inside HTML you did not author, use an allowlist instead —
 see
 [Treat island names and props as untrusted](./islands.md#treat-island-names-and-props-as-untrusted).
+
+`resolve` is the one part of this that depends on your build. Keep the static
+part of the specifier **relative** (`./islands/…`): on Vite that is what lets the
+build find the island sources and emit a chunk for each. The same pattern with an
+**absolute** `/islands/…` path is the static-host form, where you serve those
+files at that URL yourself; using it under Vite is the usual first-run failure —
+it warns, emits no island chunk, and the request 404s.
+
+An explicit map avoids the question entirely. It needs no build-tool support for
+variable imports, so it is the portable choice — on plain Rollup, the pattern
+above requires `@rollup/plugin-dynamic-import-vars` while this does not:
+
+```js
+const islands = {
+  counter: () => import("./islands/counter.js"),
+};
+
+const runtime = createIslandRuntime({
+  resolve: (name) => {
+    const load = islands[name];
+    if (!load) throw new Error(`Unknown island: ${name}`);
+    return load();
+  },
+});
+```
+
+See [Resolver Specifiers](./islands.md#resolver-specifiers) for the full rule
+and [Browser Without a Bundler](./browser-without-bundler.md) for the no-build
+setup.
 
 Island module:
 

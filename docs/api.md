@@ -563,7 +563,7 @@ const runtime = createIslandRuntime({
     if (!/^[a-z0-9-]+$/.test(name)) {
       throw new Error(`Invalid island name: ${name}`);
     }
-    return import(`/islands/${name}.js`);
+    return import(`./islands/${name}.js`);
   },
 });
 ```
@@ -571,6 +571,10 @@ const runtime = createIslandRuntime({
 `data-island` is markup input; validate the name (as above) or resolve through
 an allowlist — see
 [Treat island names and props as untrusted](./islands.md#treat-island-names-and-props-as-untrusted).
+Keep the static part of the specifier relative so Vite can find and split the
+island modules (plain Rollup needs `@rollup/plugin-dynamic-import-vars`, or an
+explicit map instead); an absolute `/islands/…` path is the static-host form —
+see [Resolver Specifiers](./islands.md#resolver-specifiers).
 
 Runtime methods:
 

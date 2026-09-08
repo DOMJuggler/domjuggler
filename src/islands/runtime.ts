@@ -161,7 +161,9 @@ function requireActivationStrategy(value: unknown): IslandActivationStrategy {
  *     if (!/^[a-z0-9-]+$/.test(name)) {
  *       throw new Error(`Invalid island name: ${name}`);
  *     }
- *     return import(`/islands/${name}.js`);
+ *     // Relative static part so Vite can split each island; an absolute
+ *     // `/islands/…` path is the static-host form.
+ *     return import(`./islands/${name}.js`);
  *   },
  * });
  *

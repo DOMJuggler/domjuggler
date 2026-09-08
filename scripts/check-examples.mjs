@@ -424,6 +424,49 @@ try {
         .locator('#lifecycle-log li')
         .filter({ hasText: 'Disposed gallery islands with their route.' })
         .waitFor();
+
+      // Every assertion above navigates by clicking a link, which the example
+      // handles in its own click listener. Only the Back/Forward buttons
+      // exercise the popstate listener, so without this the example could
+      // stop restoring routes from history and nothing would notice.
+      await page.goBack();
+      await page.getByRole('heading', { name: 'Gallery' }).waitFor();
+
+      const backTitle = await page.title();
+
+      if (backTitle !== 'Gallery — hybrid-navigation — domjuggler') {
+        throw new Error(
+          `hybrid-navigation did not restore the gallery route on history back: ${JSON.stringify(backTitle)}`,
+        );
+      }
+
+      // A route restored from history must be fully live again, not just
+      // rendered: its islands hydrate as a fresh generation.
+      const restoredLike = page.locator('button[data-like]:not([disabled])');
+      await restoredLike.first().waitFor();
+      await restoredLike.first().click();
+
+      const restoredCount = await page
+        .locator('[data-like-count]')
+        .first()
+        .textContent();
+
+      if (restoredCount?.trim() !== '1') {
+        throw new Error(
+          `hybrid-navigation gallery island did not rehydrate after history back: ${JSON.stringify(restoredCount)}`,
+        );
+      }
+
+      await page.goForward();
+      await page.getByRole('heading', { name: 'Home' }).waitFor();
+
+      const forwardTitle = await page.title();
+
+      if (forwardTitle !== 'Home — hybrid-navigation — domjuggler') {
+        throw new Error(
+          `hybrid-navigation did not restore the home route on history forward: ${JSON.stringify(forwardTitle)}`,
+        );
+      }
     }
 
     if (path === '/split-dist/') {

@@ -96,6 +96,27 @@ describe('core reactivity', () => {
     expect(values).toEqual([0, 3]);
   });
 
+  test('memos read inside a batch see the pending write, not the flush', () => {
+    const [count, setCount] = signal(1);
+    const doubled = memo(() => count() * 2);
+    const insideBatch: number[] = [];
+
+    expect(doubled()).toBe(2);
+
+    batch(() => {
+      setCount(5);
+      // Effects are deferred to the flush, but memos are pull-based: reading
+      // one mid-batch must recompute against the write that already landed
+      // rather than serve the value cached before it.
+      insideBatch.push(doubled());
+      setCount(6);
+      insideBatch.push(doubled());
+    });
+
+    expect(insideBatch).toEqual([10, 12]);
+    expect(doubled()).toBe(12);
+  });
+
   test('memos are lazy, cached, and recompute on demand', () => {
     const [count, setCount] = signal(1);
     let runs = 0;
@@ -123,6 +144,11 @@ describe('core reactivity', () => {
     let leftRuns = 0;
     let rightRuns = 0;
     let effectRuns = 0;
+    // Recomputation counts alone cannot distinguish a glitch-free update from
+    // one that observes a half-updated graph, because both branches rerun
+    // either way. Recording what the effect actually saw pins the values too:
+    // a torn read would surface here as an intermediate pair like "0/1".
+    const observed: string[] = [];
 
     const parity = memo(() => {
       parityRuns += 1;
@@ -130,28 +156,63 @@ describe('core reactivity', () => {
     });
     const left = memo(() => {
       leftRuns += 1;
-      return parity();
+      return `L${parity()}`;
     });
     const right = memo(() => {
       rightRuns += 1;
-      return parity();
+      return `R${parity()}`;
     });
 
     effect(() => {
       effectRuns += 1;
-      left();
-      right();
+      observed.push(`${left()}/${right()}`);
     });
 
     expect([parityRuns, leftRuns, rightRuns, effectRuns]).toEqual([1, 1, 1, 1]);
+    expect(observed).toEqual(['L1/R1']);
 
     setCount(3);
 
     expect([parityRuns, leftRuns, rightRuns, effectRuns]).toEqual([2, 1, 1, 1]);
+    expect(observed).toEqual(['L1/R1']);
 
     setCount(4);
 
     expect([parityRuns, leftRuns, rightRuns, effectRuns]).toEqual([3, 2, 2, 2]);
+    expect(observed).toEqual(['L1/R1', 'L0/R0']);
+  });
+
+  test('memos drop dependencies from the branch they no longer take', () => {
+    const [useLeft, setUseLeft] = signal(true);
+    const [left, setLeft] = signal('L1');
+    const [right, setRight] = signal('R1');
+    const observed: string[] = [];
+    let runs = 0;
+
+    const branch = memo(() => {
+      runs += 1;
+      return useLeft() ? left() : right();
+    });
+
+    effect(() => {
+      observed.push(branch());
+    });
+
+    expect([observed, runs]).toEqual([['L1'], 1]);
+
+    setUseLeft(false);
+
+    expect([observed, runs]).toEqual([['L1', 'R1'], 2]);
+
+    // The untaken branch must be fully detached: writing to it may not
+    // recompute the memo, let alone rerun the effect.
+    setLeft('L2');
+
+    expect([observed, runs]).toEqual([['L1', 'R1'], 2]);
+
+    setRight('R2');
+
+    expect([observed, runs]).toEqual([['L1', 'R1', 'R2'], 3]);
   });
 
   test('memos that throw stay dirty and can retry later', () => {
