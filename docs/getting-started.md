@@ -141,6 +141,8 @@ Build owned DOM with `document.createElement` or by cloning a `<template>` —
 domjuggler has no HTML-string rendering path, and keeping markup out of strings
 is what lets a page run it under a strict CSP (see
 [Trusted Types and HTML Sinks](./architecture.md#trusted-types-and-html-sinks)).
+[Clone A Template For Keyed Rows](./recipes.md#clone-a-template-for-keyed-rows)
+shows the template path end to end.
 
 ## Add Common Bindings
 

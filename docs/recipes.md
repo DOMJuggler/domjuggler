@@ -491,7 +491,80 @@ JavaScript carry no whitespace between them, so space inline children with CSS
 This helper stays in your project. domjuggler ships no element builder on
 purpose: `when()` and `each()` accept any `Node`, `DocumentFragment`, or array
 of nodes, so your own factory, a third-party builder, or a cloned `<template>`
-all compose the same way.
+(the next recipe) all compose the same way.
+
+## Clone A `<template>` For Keyed Rows
+
+When a row carries more markup than a factory call reads well for, keep the
+markup in HTML and clone it per row. The structure stays in the document,
+JavaScript only binds, and nothing passes through an HTML string — so the page
+still runs under a strict CSP.
+
+```html
+<ul data-todos></ul>
+
+<template data-todo-row>
+  <li>
+    <span data-label></span>
+    <button type="button" aria-label="Remove">×</button>
+  </li>
+</template>
+```
+
+Mark the hooks with `data-*` attributes rather than `id`s: the template is
+cloned once per row, and duplicated `id`s would collide.
+
+```js verify
+import { signal } from "domjuggler/core";
+import { classList, each, on, text } from "domjuggler/dom";
+
+const list = document.querySelector("[data-todos]"); // the <ul> you pass in
+const template = document.querySelector("[data-todo-row]");
+const [todos, setTodos] = signal([{ id: 1, label: "First" }]);
+
+if (list && template instanceof HTMLTemplateElement) {
+  // The master copy every row clones from — never mutate it, only clone it.
+  const rowTemplate = template.content;
+
+  each(
+    list,
+    todos,
+    (todo) => todo.id, // key
+    (todo, index) => {
+      // Read every reference out of the clone *before* returning it: a
+      // fragment empties as soon as each() inserts it.
+      const clone = document.importNode(rowTemplate, true);
+      const row = clone.querySelector("li");
+      const label = clone.querySelector("[data-label]");
+      const remove = clone.querySelector("button");
+
+      if (!row || !label || !remove) {
+        return;
+      }
+
+      text(label, () => todo().label); // live item accessor
+      classList(row, () => ({ first: index() === 0 })); // live index accessor
+      on(remove, "click", () =>
+        setTodos((items) => items.filter((item) => item.id !== todo().id)),
+      );
+
+      return row;
+    },
+  );
+}
+```
+
+`document.importNode(content, true)` and `content.cloneNode(true)` do the same
+work here; `importNode` is the better default in TypeScript because it preserves
+the `DocumentFragment` type, while `cloneNode` widens to `Node` and loses
+`querySelector`.
+
+Returning the row element is the common case. Returning the whole clone works
+too: `when()` and `each()` capture a fragment's children up front and track
+those, so a template with several top-level nodes stays a single keyed row. The
+one place a fragment is rejected is as a region's *parent* — see
+[Region parents](./api.md#region-parents) — because inserting it would move the
+anchors out and leave the region pointing at an empty container.
 
 ## Cancellable Async Work
 

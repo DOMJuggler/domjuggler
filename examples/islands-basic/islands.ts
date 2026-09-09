@@ -84,9 +84,11 @@ rescanButton?.addEventListener('click', () => {
   report('Re-scanned: islands hydrate again as fresh generations.');
 });
 
-// Direct hydrate() failures reject to the caller instead of onError, so the
-// page catches and reports them itself. A failed attempt is not tracked, so
-// pressing the button again simply retries.
+// The flaky island is excluded from the scan selector, so this hydrate() starts
+// its own generation: the failure rejects here and never reaches onError, and
+// the page reports it itself. (A hydrate() that activates or joins a scan-owned
+// generation reports through onError as well.) A failed attempt is not tracked,
+// so pressing the button again simply retries.
 flakyButton?.addEventListener('click', () => {
   if (!flakyIsland) {
     return;

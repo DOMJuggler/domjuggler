@@ -100,8 +100,10 @@ const runtime = createIslandRuntime({
     return load();
   },
   // Scheduled (load/idle/visible/media) background failures are reported here,
-  // defaulting to console.error. Direct hydrate() calls reject to their caller
-  // instead.
+  // defaulting to console.error. Reporting follows the generation's origin: a
+  // hydrate() that starts its own generation rejects to its caller and never
+  // reaches this handler, while one that activates or joins a scan-owned
+  // generation reports here *and* rejects.
   onError: (error, _element, name) => {
     console.error(`Island "${name ?? "unknown"}" failed`, error);
   },
