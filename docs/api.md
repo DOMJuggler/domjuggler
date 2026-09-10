@@ -513,18 +513,52 @@ destination while the region still points at the fragment. Both operators
 therefore reject a `DocumentFragment` parent with an error rather than letting a
 region silently break on its first swap.
 
-```js
+```js verify
+import { signal } from "domjuggler/core";
+import { when } from "domjuggler/dom";
+
+const [open] = signal(false);
+const renderDetail = () => document.createTextNode("Detail");
+
 // ✗ throws: the region would be stranded when the fragment is inserted
 const row = document.createDocumentFragment();
-when(row, open, renderDetail);
 
-// ✓ anchor to an element inside the fragment
+when(row, open, renderDetail);
+```
+
+Anchor to an element inside the fragment instead:
+
+```js verify
+import { signal } from "domjuggler/core";
+import { when } from "domjuggler/dom";
+
+const [open] = signal(false);
+const renderDetail = () => document.createTextNode("Detail");
+const host = document.body;
+
+// ✓ the region's anchors live in `slot`, which travels with the fragment
 const row = document.createDocumentFragment();
 const slot = document.createElement("div");
+
 row.append(slot);
 when(slot, open, renderDetail);
+host.append(row);
+```
 
-// ✓ or insert first, then anchor to the live parent
+Or insert first and anchor to the live parent:
+
+```js verify
+import { signal } from "domjuggler/core";
+import { when } from "domjuggler/dom";
+
+const [open] = signal(false);
+const renderDetail = () => document.createTextNode("Detail");
+const host = document.body;
+
+// ✓ `host` is a stable container, so it can own the region directly
+const row = document.createDocumentFragment();
+
+row.append(document.createElement("p"));
 host.append(row);
 when(host, open, renderDetail);
 ```

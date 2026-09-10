@@ -312,22 +312,55 @@ const runtime = createIslandRuntime({
   },
 });
 
-runtime.scan(document);
+const cleanupPage = runtime.scan(document);
 
 const results = document.querySelector("#results");
 
-async function insertResults() {
+// Snapshot whatever islands the server already rendered into #results. The
+// page scan above activated them; this handle is what releases them when the
+// first replacement removes their DOM.
+let cleanupResults = runtime.scan(results);
+
+async function replaceResults() {
   const html = await fetch("/results").then((response) => response.text());
 
   // Sanitize HTML you did not author before it touches the live DOM.
-  results.append(DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }));
+  const fragment = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
 
-  runtime.scan(results);
+  // Scan the fragment, not the container. Appending it empties it, so this is
+  // the only moment the inserted subtree is addressable on its own — and a
+  // plain DocumentFragment is the one detached root a scanned island may
+  // hydrate from before insertion.
+  const cleanupInserted = runtime.scan(fragment);
+
+  // Release the previous batch before its elements leave the DOM: the runtime
+  // holds hydrated elements until a scan cleanup, dispose(), or destroy()
+  // lets go, so removing them alone would strand their islands.
+  cleanupResults();
+  results.replaceChildren(fragment);
+  cleanupResults = cleanupInserted;
 }
 ```
 
-`scan()` accepts any `ParentNode`, so you can scan only the new subtree. The
-sanitizer (here [DOMPurify](https://github.com/cure53/DOMPurify)) is your
+Every `scan()` handle is a snapshot of the generations *that call* discovered.
+`cleanupPage()` therefore covers the islands present when the page was scanned,
+not the ones a later replacement inserts, which is why the results batch needs
+a handle of its own. Handles may overlap freely: once one of them releases a
+generation, any other handle still holding it finds the token gone and no-ops.
+
+Scanning the container after insertion works too, with one difference worth
+knowing: hydration is deduplicated, discovery is not. An island that is already
+active or scheduled is not reinitialized, but it is still collected — so a
+container rescan hands back a handle covering the rows that were already there
+along with the new ones. That is a reasonable way to keep one handle for the
+whole container. It just cannot help the outgoing batch, which by then is
+already detached.
+
+A handle is not the only way to release an island — `dispose(element)` targets
+one, `destroy()` takes down every generation in the runtime. What the handle
+adds is scope: it releases one batch without disturbing the rest of the page.
+
+The sanitizer (here [DOMPurify](https://github.com/cure53/DOMPurify)) is your
 dependency, not domjuggler's. Treat both the fetched HTML and its island
 markers as untrusted — see
 [Treat island names and props as untrusted](./islands.md#treat-island-names-and-props-as-untrusted).
