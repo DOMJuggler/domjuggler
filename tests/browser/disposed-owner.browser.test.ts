@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { root } from '../../src/core/index.js';
 import { each, mount, on, when } from '../../src/dom/index.js';
 
@@ -8,6 +8,10 @@ const DISPOSED_OWNER_ERROR =
 describe('DOM work under a disposed owner', () => {
   test('on() rejects before attaching a listener', () => {
     const button = document.createElement('button');
+    // Attaching and then rolling back ends in the same state — the same error
+    // and no live listener — so only the attach count shows the rejection
+    // happened first.
+    const attach = vi.spyOn(button, 'addEventListener');
     let calls = 0;
 
     expect(() => {
@@ -18,6 +22,8 @@ describe('DOM work under a disposed owner', () => {
         });
       });
     }).toThrow(DISPOSED_OWNER_ERROR);
+
+    expect(attach).not.toHaveBeenCalled();
 
     button.click();
     expect(calls).toBe(0);

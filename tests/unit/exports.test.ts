@@ -198,9 +198,16 @@ describe('public entry points', () => {
       renderNothing;
 
     // Widening the return position must not loosen the content type itself:
-    // `DomContent` still describes what a builder produces.
+    // `DomContent` still describes what a builder produces. Assigning a
+    // builder's `void` result to it is a type error today, and the directive
+    // expects exactly that error; if `DomContent` ever admits `void`, the
+    // assignment becomes valid, the directive goes unused, and typechecking
+    // fails.
     const content: dom.DomContent = null;
+    // @ts-expect-error DomContent itself must not admit void.
+    const voidContent: dom.DomContent = renderNothing();
 
+    void voidContent;
     expect([whenRender, whenFallback, eachRender]).toHaveLength(3);
     expect(content).toBeNull();
   });

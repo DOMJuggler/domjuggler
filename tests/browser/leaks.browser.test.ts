@@ -15,12 +15,13 @@ import {
 import { createIslandRuntime } from '../../src/islands/index.js';
 import { setBody, setHTML } from './helpers.js';
 
-// Leak-focused lifecycle stress for the DOM and islands surfaces. Each test
-// repeats a create/update/dispose cycle and asserts that nothing accumulates:
-// reactive subscribers do not survive disposal, event listeners do not pile up
-// on a reused node, anchored regions return to their baseline node count, and
-// island init/cleanup stays balanced. These are deterministic accounting
-// checks rather than GC probes.
+// Lifecycle accounting for the DOM and islands surfaces. Each test repeats a
+// create/update/dispose cycle and asserts that nothing accumulates: disposed
+// bindings stop reacting, event listeners do not pile up on a reused node,
+// anchored regions return to their baseline node count, and island
+// init/cleanup stays balanced. These are deterministic accounting checks of
+// stopped work and cleanup, not GC probes: they do not show that memory is
+// released (tests/unit/cleanup-handle-retention.test.ts probes retention).
 
 function el(tag: string, textContent?: string): HTMLElement {
   const node = document.createElement(tag);
@@ -70,8 +71,8 @@ afterEach(() => {
 
 const CYCLES = 150;
 
-describe('binding lifecycle leaks', () => {
-  test('repeated binding scopes leave no live subscribers', () => {
+describe('binding lifecycle accounting', () => {
+  test('repeated binding scopes leave no disposed binding reacting', () => {
     const [n, setN] = signal(0);
     let reads = 0;
     const track = (): boolean => {
@@ -106,7 +107,7 @@ describe('binding lifecycle leaks', () => {
     expect(reads).toBe(before);
   });
 
-  test('standalone binding cleanups release every helper', () => {
+  test('standalone binding cleanups stop every helper', () => {
     // Exercises the returned-cleanup path directly (no owner scope), for every
     // accessor binding helper, not just text.
     const [n, setN] = signal(0);
@@ -186,7 +187,7 @@ describe('binding lifecycle leaks', () => {
   });
 });
 
-describe('mount replacement leaks', () => {
+describe('mount replacement accounting', () => {
   test('repeated mount/dispose on one container stays at baseline', () => {
     const container = el('main');
     setHTML(container, '<p>SSR</p>');
@@ -230,7 +231,7 @@ describe('mount replacement leaks', () => {
   });
 });
 
-describe('region lifecycle leaks', () => {
+describe('region lifecycle accounting', () => {
   test('toggling a when region balances branch cleanups and stays at baseline', () => {
     const root = el('main');
     const [open, setOpen] = signal(false);
@@ -325,7 +326,7 @@ describe('region lifecycle leaks', () => {
   });
 });
 
-describe('islands lifecycle leaks', () => {
+describe('islands lifecycle accounting', () => {
   test('repeated scan/destroy cycles balance init and cleanup', async () => {
     setBody('<div data-island="demo"></div>');
     let inits = 0;
@@ -355,7 +356,7 @@ describe('islands lifecycle leaks', () => {
     expect(cleanups).toBe(rounds);
   });
 
-  test('repeated load cancellation never leaks a pending hydration', async () => {
+  test('repeated load cancellation never hydrates a cancelled island', async () => {
     setBody('<div data-island="demo"></div>');
     let inits = 0;
 

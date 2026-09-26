@@ -378,7 +378,7 @@ describe('islands onError (scheduled paths)', () => {
     runtime.destroy();
   });
 
-  test('routes a throwing getStrategy to onError synchronously during start', async () => {
+  test('routes a throwing getStrategy to onError synchronously during scan', async () => {
     setBody('<div data-island="demo"></div>');
 
     const errors: unknown[] = [];
@@ -815,7 +815,9 @@ describe('islands activation strategies', () => {
     await settle();
     expect(initCalls).toBe(0);
 
-    // Cleanup must detach the media-query listener without hydrating.
+    // Cleanup must not hydrate either. This query never matches, so removal of
+    // the change listener itself is checked against a stub in "media: removes
+    // its change listener on cleanup".
     cleanup();
     await settle();
     expect(initCalls).toBe(0);
@@ -922,7 +924,10 @@ describe('islands activation strategies', () => {
     runtime.destroy();
   });
 
-  test('idle: cleanup cancels the scheduled activation', async () => {
+  // The generation token alone would also stop this activation; cancelling the
+  // idle callback itself is checked by "idle forwards idleTimeout and cancels
+  // the idle callback".
+  test('idle: scan cleanup before activation prevents hydration', async () => {
     setBody('<div data-island="demo" data-client="idle"></div>');
 
     let initCalls = 0;
@@ -1407,39 +1412,93 @@ describe('islands retry and disposal robustness', () => {
     runtime.destroy();
   });
 
-  test('rescanning a hydrated island neither reinitializes nor double-cleans it', async () => {
+  // The token twin of "a removed host resolving to an unsupported module
+  // reports nothing" in the placement guard suite: here the host stays
+  // connected and only its generation is gone. Module-shape validation is one
+  // of the runtime's own checks, so a stale generation is discarded before it.
+  test('a disposed pending generation resolving to an unsupported module reports nothing', async () => {
     setBody('<div data-island="demo"></div>');
 
-    let initCalls = 0;
-    let cleanupCalls = 0;
+    const errors: unknown[] = [];
+    let releaseModule: (() => void) | undefined;
     const runtime = createIslandRuntime({
-      resolve: async () => ({
-        init() {
-          initCalls += 1;
-
-          return () => {
-            cleanupCalls += 1;
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: () =>
+        new Promise<IslandModuleLike>((resolveModule) => {
+          releaseModule = () => {
+            resolveModule({} as never);
           };
-        },
-      }),
+        }),
     });
 
-    const firstDispose = runtime.scan(document);
-    await waitFor(() => initCalls === 1);
+    const dispose = runtime.scan(document);
+    await waitFor(() => releaseModule !== undefined);
 
-    const secondDispose = runtime.scan(document);
+    dispose();
+    expect(document.querySelector('[data-island="demo"]')?.isConnected).toBe(
+      true,
+    );
+
+    releaseModule?.();
     await settle();
-    expect(initCalls).toBe(1);
 
-    secondDispose();
-    expect(cleanupCalls).toBe(1);
+    expect(errors).toEqual([]);
 
-    firstDispose();
-    expect(cleanupCalls).toBe(1);
+    runtime.destroy();
+  });
+
+  test('rescanning a hydrated island neither reinitializes nor double-cleans it', async () => {
+    // Both disposal orders. The rescan hands back a handle to the existing
+    // generation, so whichever handle runs first releases the island and the
+    // other no-ops. Running only the newer handle first would pass even if the
+    // rescan had minted a new generation and orphaned the original handle.
+    for (const firstHandle of ['original', 'rescan'] as const) {
+      setBody('<div data-island="demo"></div>');
+
+      let initCalls = 0;
+      let cleanupCalls = 0;
+      const runtime = createIslandRuntime({
+        resolve: async () => ({
+          init() {
+            initCalls += 1;
+
+            return () => {
+              cleanupCalls += 1;
+            };
+          },
+        }),
+      });
+
+      const originalDispose = runtime.scan(document);
+      await waitFor(() => initCalls === 1);
+
+      const rescanDispose = runtime.scan(document);
+      await settle();
+      expect(initCalls).toBe(1);
+
+      const [first, second] =
+        firstHandle === 'original'
+          ? [originalDispose, rescanDispose]
+          : [rescanDispose, originalDispose];
+
+      first();
+      expect(cleanupCalls, `${firstHandle} handle first`).toBe(1);
+
+      second();
+      expect(cleanupCalls, `${firstHandle} handle first`).toBe(1);
+    }
   });
 
   test('stale scan cleanup does not dispose a newer generation', async () => {
     setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
 
     let initCalls = 0;
     const cleaned: number[] = [];
@@ -1460,7 +1519,10 @@ describe('islands retry and disposal robustness', () => {
     const disposeFirst = runtime.scan(document);
     await waitFor(() => initCalls === 1);
 
-    disposeFirst();
+    // Release generation one without calling its handle. A handle that has
+    // already run is inert through idempotence alone, which would hide a
+    // missing generation check; this one must be stopped by its token.
+    runtime.dispose(element);
     expect(cleaned).toEqual([1]);
 
     const disposeSecond = runtime.scan(document);
@@ -1783,18 +1845,37 @@ describe('islands strategy validation and fallbacks', () => {
   test('a missing data-client keeps the load default', async () => {
     setBody('<div data-island="demo"></div>');
 
-    let initCalls = 0;
-    const runtime = createIslandRuntime({
-      resolve: async () => ({
-        init() {
-          initCalls += 1;
-        },
-      }),
-    });
+    // Hold the deferred strategies so that only `load` can activate. Waiting
+    // for hydration alone would also pass with an idle or visible default,
+    // since both activate on their own shortly afterwards.
+    const restoreRequest = replaceGlobal('requestIdleCallback', () => 1);
+    const restoreCancel = replaceGlobal('cancelIdleCallback', () => {});
+    const restoreObserver = replaceGlobal(
+      'IntersectionObserver',
+      class {
+        disconnect(): void {}
+        observe(): void {}
+      },
+    );
 
-    const dispose = runtime.scan(document);
-    await waitFor(() => initCalls === 1);
-    dispose();
+    try {
+      let initCalls = 0;
+      const runtime = createIslandRuntime({
+        resolve: async () => ({
+          init() {
+            initCalls += 1;
+          },
+        }),
+      });
+
+      const dispose = runtime.scan(document);
+      await waitFor(() => initCalls === 1);
+      dispose();
+    } finally {
+      restoreObserver();
+      restoreCancel();
+      restoreRequest();
+    }
   });
 
   test('unknown and empty data-client report through onError and stay inactive', async () => {

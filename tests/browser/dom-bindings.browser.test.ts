@@ -361,6 +361,52 @@ describe('DOM bindings', () => {
     expect(host.onSelect).toBe(second);
   });
 
+  // Binding writes run untracked: a property setter may read signals of its
+  // own, and those reads must never become dependencies — of the binding
+  // itself, or, for a static value, of whatever computation creates it. The
+  // two value shapes take separate paths through the binding, so each has its
+  // own test.
+  test('an accessor binding does not track reads made by its write', () => {
+    const [value] = signal(1);
+    const [setterInput, setSetterInput] = signal(0);
+    let evaluations = 0;
+    const host = {
+      set current(_next: number) {
+        setterInput();
+      },
+    };
+
+    const stop = prop(host, 'current', () => {
+      evaluations += 1;
+      return value();
+    });
+
+    setSetterInput(1);
+    expect(evaluations).toBe(1);
+
+    stop();
+  });
+
+  test('a static binding does not track reads made by its write', () => {
+    const [setterInput, setSetterInput] = signal(0);
+    let outerRuns = 0;
+    const host = {
+      set current(_next: number) {
+        setterInput();
+      },
+    };
+
+    const stop = effect(() => {
+      outerRuns += 1;
+      prop(host, 'current', 1);
+    });
+
+    setSetterInput(1);
+    expect(outerRuns).toBe(1);
+
+    stop();
+  });
+
   test('binding helpers can be disposed directly outside enhance scopes', () => {
     const label = document.createElement('span');
     const [count, setCount] = signal(0);
@@ -634,8 +680,10 @@ describe('DOM bindings', () => {
       text(label, count);
 
       return () => {
-        // A thrown `undefined` must stay distinct from "no error" so the shared
-        // error sink rethrows it instead of silently swallowing the failure.
+        // A thrown `undefined` must stay distinct from "no error", so the
+        // scope's owner rethrows it instead of silently swallowing the
+        // failure. The shared error sink's side of the same rule is pinned by
+        // each() teardown in regions.browser.test.ts.
         throw undefined;
       };
     });

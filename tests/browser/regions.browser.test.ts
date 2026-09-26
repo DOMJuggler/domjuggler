@@ -1079,6 +1079,29 @@ describe('each', () => {
     expect(visible()).toEqual(['b', 'a']);
   });
 
+  test('rows inserted before a row that renders nothing land before the next visible row', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['ghost', 'b']);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item) => (item().startsWith('ghost') ? null : el('li', item())),
+      );
+    });
+
+    // The new row's insertion reference comes from the synced tail, whose
+    // first row renders no nodes: it must be looked up past that empty row
+    // rather than falling back to the end anchor.
+    setItems(['x', 'ghost', 'b']);
+
+    expect(
+      [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['x', 'b']);
+  });
+
   test('a declared row builder that returns nothing reconciles cleanly', () => {
     // The `each()` half of the declared-builder regression: the row builder
     // above returns an explicit `null`, which always type-checked. A declared
@@ -1672,6 +1695,44 @@ describe('region teardown errors', () => {
     expect(root.childNodes.length).toBe(0);
   });
 
+  // A thrown `undefined` must stay distinct from "no error" in the shared sink
+  // too: each() collects row teardown errors there, and only its explicit
+  // caught flag keeps this one from being read as a clean teardown.
+  test('each teardown rethrows a row cleanup that throws undefined', () => {
+    const root = el('ul');
+    const [items] = signal<readonly string[]>(['a']);
+
+    const stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        onCleanup(() => {
+          throw undefined;
+        });
+        return el('li', item());
+      },
+    );
+
+    // toThrow() cannot tell a thrown `undefined` from "did not throw", so
+    // capture manually and assert the catch block actually ran.
+    let threw = false;
+    let caught: unknown = 'unset';
+
+    try {
+      stop();
+    } catch (error) {
+      threw = true;
+      caught = error;
+    }
+
+    expect(threw).toBe(true);
+    expect(caught).toBeUndefined();
+
+    // Teardown still completed: the row and both anchors are gone.
+    expect(root.childNodes.length).toBe(0);
+  });
+
   test('removing a single row is best-effort when its cleanup throws', () => {
     const root = el('ul');
     const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
@@ -1744,8 +1805,10 @@ describe('large keyed list disposal', () => {
 
     expect(root.querySelectorAll('li').length).toBe(size);
 
-    // Clearing disposes each row's owner individually — the path that was
-    // quadratic before O(1) sibling detachment.
+    // Clearing disposes every row in one reconciliation. Created outside any
+    // owner, these rows have no parent owner, so this checks disposal and
+    // reuse at scale; O(1) sibling detachment itself is locked by
+    // tests/unit/owner-detach.test.ts.
     setItems([]);
 
     expect(root.querySelectorAll('li').length).toBe(0);

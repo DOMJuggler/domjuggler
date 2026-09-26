@@ -318,6 +318,53 @@ function probeUpstreamDisposedMemoSubscriber(): {
   return { handle: downstream, ref };
 }
 
+// A module-scope source standing in for application state that outlives every
+// subscriber, such as a store. Disposal must remove a node from its subscriber
+// set: a disposed effect or memo left there stays reachable for as long as the
+// source lives, and so does everything that node still holds. Like every probe
+// in this file, these observe retention under Node/V8 with --expose-gc; they
+// say nothing about stopped work, which the lifecycle accounting suites cover.
+const [longLivedSource] = signal(0);
+
+function probeLongLivedSourceEffect(): {
+  handle: Accessor<number>;
+  ref: WeakRef<object>;
+} {
+  const { fn, ref } = capturing('long-lived-source-effect');
+  const stop = effect(() => {
+    longLivedSource();
+    fn();
+  });
+
+  stop();
+
+  return { handle: longLivedSource, ref };
+}
+
+// A disposed memo keeps its cached value for read-after-dispose, but only for
+// as long as its own accessor is reachable. With the accessor dropped, a
+// source that outlives the memo must not keep that value alive.
+function probeLongLivedSourceMemo(): {
+  handle: Accessor<number>;
+  ref: WeakRef<object>;
+} {
+  let ref!: WeakRef<object>;
+  const dispose = root((disposeRoot) => {
+    const read = memo(() => {
+      const cached = { tick: longLivedSource() };
+      ref = new WeakRef(cached);
+      return cached;
+    });
+
+    read();
+    return disposeRoot;
+  });
+
+  dispose();
+
+  return { handle: longLivedSource, ref };
+}
+
 interface ListItem {
   id: number;
   label: string;
@@ -402,6 +449,14 @@ describe('lifecycle retention boundaries', () => {
     [
       'a memo disposed by an upstream memo does not subscribe its reader',
       probeUpstreamDisposedMemoSubscriber,
+    ],
+    [
+      'a disposed effect is not retained by a long-lived source',
+      probeLongLivedSourceEffect,
+    ],
+    [
+      'a disposed memo does not pin its cached value on a long-lived source',
+      probeLongLivedSourceMemo,
     ],
     [
       'a live each() row releases a superseded same-key item from its own bookkeeping',

@@ -300,6 +300,38 @@ describe('core reactivity', () => {
     expect(runsAtCleanup).toBe(1);
   });
 
+  // Permanent disposal runs an owner's finalizers before disposing its
+  // children, so a graph node leaves the dependency graph before child
+  // cleanups can trigger more reactive work. A child cleanup that writes its
+  // parent's own dependency must therefore neither rerun the parent nor
+  // surface an ownership error out of the disposal.
+  test('a child cleanup writing its parent effect dependency does not rerun it on disposal', () => {
+    const [source, setSource] = signal(0);
+    let runs = 0;
+
+    const dispose = root((disposeRoot) => {
+      effect(() => {
+        source();
+        runs += 1;
+
+        effect(() => {
+          onCleanup(() => {
+            setSource((value) => value + 1);
+          });
+        });
+      });
+
+      return disposeRoot;
+    });
+
+    expect(runs).toBe(1);
+
+    expect(() => {
+      dispose();
+    }).not.toThrow();
+    expect(runs).toBe(1);
+  });
+
   test('reading a disposed memo without a cached value throws', () => {
     let disposeRoot!: () => void;
     let readMemo!: () => number;
@@ -1220,7 +1252,10 @@ describe('core reactivity', () => {
     expect(effectRuns).toBe(2);
   });
 
-  test('subscriber snapshots tolerate mid-flush subscription changes', () => {
+  // Effect twin of "memos drop dependencies from the branch they no longer
+  // take": the conditional effect must stop reacting to `source` once another
+  // effect switches it to its other branch mid-flush.
+  test('effects drop dependencies from the branch they no longer take', () => {
     const [source, setSource] = signal(0);
     const [enabled, setEnabled] = signal(true);
     const calls: string[] = [];
@@ -1340,6 +1375,10 @@ describe('core reactivity', () => {
     }
   });
 
+  // A proxy for linear draining, not a measurement: it bans the two calls a
+  // front-draining queue would plausibly use, shift() and splice(0, 1). A
+  // blanket splice() ban is not possible, because owner teardown legitimately
+  // calls splice(0) on every effect rerun within the same flush.
   test('wide flushes do not remove queue entries from the front', () => {
     const [source, setSource] = signal(0);
     const disposers = Array.from({ length: 32 }, () =>
@@ -1348,15 +1387,24 @@ describe('core reactivity', () => {
       }),
     );
     const originalShift = Array.prototype.shift;
+    const originalSplice = Array.prototype.splice;
 
     Array.prototype.shift = (): never => {
       throw new Error('front-removal makes a wide queue superlinear');
+    };
+    Array.prototype.splice = function (this: unknown[], ...args: unknown[]) {
+      if (args[0] === 0 && args[1] === 1) {
+        throw new Error('front-removal makes a wide queue superlinear');
+      }
+
+      return Reflect.apply(originalSplice, this, args);
     };
 
     try {
       expect(() => setSource(1)).not.toThrow();
     } finally {
       Array.prototype.shift = originalShift;
+      Array.prototype.splice = originalSplice;
     }
 
     for (const dispose of disposers) {

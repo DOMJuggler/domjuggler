@@ -1,20 +1,22 @@
 import { describe, expect, test } from 'vitest';
 import { effect, memo, onCleanup, root, signal } from '../../src/core/index.js';
 
-// Leak-focused accounting for the core graph and owner tree. These stress
-// repeated create/update/dispose cycles and assert that disposed reactive nodes
-// leave no live subscriptions and that owner teardown balances cleanups.
+// Lifecycle accounting for the core graph and owner tree. These stress
+// repeated create/update/dispose cycles and assert that disposed work stops —
+// no disposed effect or memo runs again — and that owner teardown balances
+// cleanups.
 //
-// The approach is deterministic, not GC-probing: a leaked subscription surfaces
-// as an effect or memo that keeps running after its owner is gone, and an
-// unbalanced teardown surfaces directly as a mismatched cleanup count. A
-// "control" test proves the signals can still wake a live subscriber, so the
-// other assertions cannot pass simply because nothing reacts.
+// The approach is deterministic accounting, not GC probing: it proves stopped
+// work and balanced cleanup, not released memory. A disposed node that stays
+// reachable without ever running again is invisible here; retention through a
+// long-lived source is probed in cleanup-handle-retention.test.ts. A "control"
+// test proves the signals can still wake a live subscriber, so the other
+// assertions cannot pass simply because nothing reacts.
 
 const CYCLES = 200;
 
-describe('core lifecycle leak accounting', () => {
-  test('repeated effect create/dispose leaves no live subscribers', () => {
+describe('core lifecycle accounting', () => {
+  test('repeated effect create/dispose leaves no disposed effect reacting', () => {
     const [n, setN] = signal(0);
     let runs = 0;
 
