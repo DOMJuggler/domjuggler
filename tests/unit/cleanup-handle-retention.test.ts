@@ -323,7 +323,7 @@ function probeUpstreamDisposedMemoSubscriber(): {
 // set: a disposed effect or memo left there stays reachable for as long as the
 // source lives, and so does everything that node still holds. Like every probe
 // in this file, these observe retention under Node/V8 with --expose-gc; they
-// say nothing about stopped work, which the lifecycle accounting suites cover.
+// say nothing about stopped work, which the ordinary lifecycle tests cover.
 const [longLivedSource] = signal(0);
 
 function probeLongLivedSourceEffect(): {
@@ -414,6 +414,15 @@ function probeEachSupersededItem(): {
     return { handle: [cleanup, disposeOwner], ref };
   });
 }
+
+// Every GC probe in the unit project — here, in islands-token-leak.test.ts,
+// and in owner-detach.test.ts — skips when gc is missing, so a lost
+// --expose-gc flag would turn them all into skips on a green run. The unit
+// project always forks with that flag (vitest.config.ts), so its absence is a
+// harness failure and fails here.
+test('the unit project exposes gc to the retention probes', () => {
+  expect(typeof gc).toBe('function');
+});
 
 // A cleanup that has already run — directly or through its owner — must not
 // keep the disposed callback, listener, accessor, or DOM target reachable.

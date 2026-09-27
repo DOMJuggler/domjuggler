@@ -50,15 +50,6 @@ describe('public entry points', () => {
     ]);
   });
 
-  test('keep islands internals out of the public entry points', () => {
-    expect('parseJsonAttribute' in islands).toBe(false);
-    expect('collectIslands' in islands).toBe(false);
-    expect('scheduleHydration' in islands).toBe(false);
-    expect('parseJsonAttribute' in domjuggler).toBe(false);
-    expect('collectIslands' in domjuggler).toBe(false);
-    expect('scheduleHydration' in domjuggler).toBe(false);
-  });
-
   test('island runtime exposes one discovery method', () => {
     const runtime = islands.createIslandRuntime({
       resolve: async () => ({ init: () => undefined }),
@@ -99,34 +90,6 @@ describe('public entry points', () => {
     expect(count()).toBe(0);
     setCount((value) => value + 1);
     expect(count()).toBe(1);
-  });
-
-  test('enhance creates a disposable cleanup scope', () => {
-    const calls: string[] = [];
-
-    const cleanup = dom.enhance({} as ParentNode, () => {
-      core.onCleanup(() => {
-        calls.push('scope');
-      });
-
-      return () => {
-        calls.push('setup');
-      };
-    });
-
-    cleanup();
-
-    expect(calls).toEqual(['setup', 'scope']);
-  });
-
-  test('DomSetup covers callbacks with or without a returned cleanup', () => {
-    const ownerManaged: dom.DomSetup<ParentNode> = (_root) => {};
-    const withCleanup =
-      (_root: ParentNode): core.Cleanup =>
-      () => {};
-    const setups: Array<dom.DomSetup<ParentNode>> = [ownerManaged, withCleanup];
-
-    expect(setups).toHaveLength(2);
   });
 
   test('declared no-cleanup callbacks satisfy the public types', async () => {

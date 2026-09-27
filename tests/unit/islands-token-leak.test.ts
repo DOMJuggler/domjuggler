@@ -2,9 +2,9 @@ import { describe, expect, test } from 'vitest';
 import { createIslandRuntime } from '../../src/islands/index.js';
 
 // Heap-retention guard for the islands runtime: a failed or no-op hydration must
-// not pin its element in the runtime's internal `tokens` map. Unlike the other
-// leak tests this one is a GC probe, so it runs in Node with --expose-gc (wired
-// into the unit project's fork in vitest.config.ts) where collection is
+// not pin its element in the runtime's internal `tokens` map. Like the other
+// retention probes it runs in Node with --expose-gc (wired into the unit
+// project's fork in vitest.config.ts), where collection is
 // deterministic — the browser harness retains test objects too aggressively for
 // a reliable WeakRef check. The failure path only reads getAttribute, so a fake
 // element is enough; no DOM environment is needed.

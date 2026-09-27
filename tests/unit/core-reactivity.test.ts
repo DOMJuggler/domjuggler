@@ -29,6 +29,32 @@ describe('core reactivity', () => {
     expect(values).toEqual([0, 1]);
   });
 
+  // Disposal removes only the disposed node from its sources; every other
+  // subscriber of the same signal keeps reacting.
+  test('disposing one effect leaves its sibling subscribers live', () => {
+    const [count, setCount] = signal(0);
+    let liveRuns = 0;
+    let disposedRuns = 0;
+
+    const stop = effect(() => {
+      count();
+      liveRuns += 1;
+    });
+
+    const disposeSibling = effect(() => {
+      count();
+      disposedRuns += 1;
+    });
+
+    disposeSibling();
+    setCount(1);
+
+    expect(disposedRuns).toBe(1);
+    expect(liveRuns).toBe(2);
+
+    stop();
+  });
+
   test('same-value signal writes do not rerun subscribers', () => {
     const [count, setCount] = signal(0);
     let runs = 0;
@@ -355,7 +381,10 @@ describe('core reactivity', () => {
 
   // A computation may dispose its own owner mid-run. The finalizer moves the
   // node to 'disposed' while recomputeMemo() is still on the stack, so the
-  // recompute must not write the state back and resurrect a dead memo.
+  // recompute must not write the state back and resurrect a dead memo. Reads
+  // cannot see the difference — a resurrected memo serves the same cache — so
+  // this pins the value contract only; the resurrection itself is caught by
+  // the mid-read probe in cleanup-handle-retention.test.ts.
   test('a memo that disposes its owner and succeeds keeps its cached value', () => {
     let read!: () => number;
     let runs = 0;
@@ -371,7 +400,7 @@ describe('core reactivity', () => {
 
     expect(read()).toBe(7);
     expect(read()).toBe(7);
-    // Served from cache, not recomputed: the memo stayed disposed.
+    // Served from cache, not recomputed.
     expect(runs).toBe(1);
   });
 
@@ -796,6 +825,24 @@ describe('core reactivity', () => {
     dispose();
 
     expect(calls).toEqual(['run 0', 'cleanup 0', 'run 1', 'cleanup 1']);
+  });
+
+  test('every cleanup registered in one effect run fires on disposal', () => {
+    const calls: string[] = [];
+
+    const dispose = effect(() => {
+      onCleanup(() => {
+        calls.push('first');
+      });
+      onCleanup(() => {
+        calls.push('second');
+      });
+    });
+
+    dispose();
+
+    // Teardown is LIFO: the last registration unwinds first.
+    expect(calls).toEqual(['second', 'first']);
   });
 
   test('effect-returned cleanups run before reruns and on disposal', () => {

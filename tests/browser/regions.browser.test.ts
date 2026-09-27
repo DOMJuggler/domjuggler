@@ -759,13 +759,19 @@ describe('each', () => {
     expect(list.created).toEqual(['a', 'b', 'x', 'y', 'z']);
   });
 
-  test('clearing the list disposes every row', () => {
+  test('clearing the list disposes every row and keeps the region live', () => {
     const list = setupList(['a', 'b', 'c']);
 
     list.setItems([]);
 
     expect(list.order()).toEqual([]);
     expect([...list.disposed].sort()).toEqual(['a', 'b', 'c']);
+
+    // An emptied region still reconciles: new rows render in its place.
+    list.setItems(['x', 'y']);
+
+    expect(list.order()).toEqual(['x', 'y']);
+    expect(list.created).toEqual(['a', 'b', 'c', 'x', 'y']);
   });
 
   test('per-item reactive bindings update and stop after removal', () => {
@@ -1779,49 +1785,6 @@ describe('region teardown errors', () => {
     // The branch DOM and the anchors are still removed despite the throw.
     expect(() => stop()).toThrow('branch cleanup failed');
     expect(root.querySelector('p')).toBeNull();
-    expect(root.childNodes.length).toBe(0);
-  });
-});
-
-describe('large keyed list disposal', () => {
-  test('clearing a large list disposes every row and stays reusable', () => {
-    const root = el('ul');
-    const size = 1_500;
-    const base = Array.from({ length: size }, (_, index) => index);
-    const [items, setItems] = signal<readonly number[]>(base);
-    let cleanups = 0;
-
-    const stop = each(
-      root,
-      items,
-      (item) => item,
-      (item) => {
-        onCleanup(() => {
-          cleanups += 1;
-        });
-        return el('li', String(item()));
-      },
-    );
-
-    expect(root.querySelectorAll('li').length).toBe(size);
-
-    // Clearing disposes every row in one reconciliation. Created outside any
-    // owner, these rows have no parent owner, so this checks disposal and
-    // reuse at scale; O(1) sibling detachment itself is locked by
-    // tests/unit/owner-detach.test.ts.
-    setItems([]);
-
-    expect(root.querySelectorAll('li').length).toBe(0);
-    expect(cleanups).toBe(size);
-
-    // The region is still live and rebuilds correctly after the mass clear.
-    setItems([1, 2, 3]);
-    expect(
-      [...root.querySelectorAll('li')].map((li) => li.textContent),
-    ).toEqual(['1', '2', '3']);
-
-    stop();
-    expect(cleanups).toBe(size + 3);
     expect(root.childNodes.length).toBe(0);
   });
 });

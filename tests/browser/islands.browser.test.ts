@@ -950,6 +950,31 @@ describe('islands activation strategies', () => {
     runtime.destroy();
   });
 
+  // The default strategy's twin of the idle case above; here too the
+  // generation token alone would stop the activation.
+  test('load: scan cleanup before activation prevents hydration', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        init() {
+          initCalls += 1;
+          return undefined;
+        },
+      }),
+    });
+
+    const cleanup = runtime.scan(document);
+    cleanup();
+
+    await settle();
+    expect(initCalls).toBe(0);
+
+    runtime.destroy();
+  });
+
   test('does not read the media query for non-media islands', () => {
     setBody('<div data-island="demo" data-client="load"></div>');
 
@@ -1361,11 +1386,20 @@ describe('islands retry and disposal robustness', () => {
       },
     });
 
-    const first = runtime.hydrate(element);
-    const second = runtime.hydrate(element);
+    // Counting resolves and inits cannot tell sharing apart from a second call
+    // that replaces the first (whose run then bails out early) or one that
+    // returns without awaiting the attempt: both still resolve once and init
+    // once. Only settlement shows it — neither caller may finish early.
+    const settled: string[] = [];
+    const first = runtime.hydrate(element).then(() => {
+      settled.push('first');
+    });
+    const second = runtime.hydrate(element).then(() => {
+      settled.push('second');
+    });
 
     await waitFor(() => resolveCalls === 1);
-    expect(resolveCalls).toBe(1);
+    expect(settled).toEqual([]);
 
     releaseModule({
       init() {
@@ -1374,8 +1408,40 @@ describe('islands retry and disposal robustness', () => {
     });
 
     await Promise.all([first, second]);
+    expect(settled.sort()).toEqual(['first', 'second']);
     expect(resolveCalls).toBe(1);
     expect(initCalls).toBe(1);
+
+    runtime.destroy();
+  });
+
+  test('concurrent direct hydration shares one failure', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let rejectModule: ((error: Error) => void) | undefined;
+    const runtime = createIslandRuntime({
+      resolve: () =>
+        new Promise<IslandModuleLike>((_resolveModule, reject) => {
+          rejectModule = reject;
+        }),
+    });
+
+    const first = runtime.hydrate(element);
+    const second = runtime.hydrate(element);
+
+    await waitFor(() => rejectModule !== undefined);
+    rejectModule?.(new Error('resolve failed'));
+
+    await Promise.all([
+      expect(first).rejects.toThrow('resolve failed'),
+      expect(second).rejects.toThrow('resolve failed'),
+    ]);
 
     runtime.destroy();
   });
@@ -1594,9 +1660,56 @@ describe('islands retry and disposal robustness', () => {
     expect(cleaned).toEqual([2]);
   });
 
-  test('a synchronously-activated island can be retried by a later scan', async () => {
-    // A matching media island activates on the next task. The bug this guards
-    // against left a stale scheduled entry so a rescan never retried.
+  test('a failed direct hydration can be retried', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const element = document.querySelector('[data-island="demo"]');
+
+    if (!element) {
+      throw new Error('Expected the island element to exist.');
+    }
+
+    let attempts = 0;
+    let fail = true;
+    let initCalls = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async () => {
+        attempts += 1;
+
+        if (fail) {
+          throw new Error('module load failed');
+        }
+
+        return {
+          init() {
+            initCalls += 1;
+            return undefined;
+          },
+        };
+      },
+    });
+
+    await expect(runtime.hydrate(element)).rejects.toThrow(
+      'module load failed',
+    );
+
+    fail = false;
+
+    await runtime.hydrate(element);
+
+    expect(attempts).toBe(2);
+    expect(initCalls).toBe(1);
+
+    runtime.destroy();
+  });
+
+  // The scheduled twin of the test above. A settled attempt must release its
+  // pending entry and its generation, or a rescan treats the dead attempt as
+  // still in flight and never retries. A stale scheduled entry left behind does
+  // not block this retry — its token is reclaimed — so that case is pinned
+  // separately, by the "direct hydrate after a failed scan" tests.
+  test('a failed scheduled hydration can be retried by a later scan', async () => {
     const media = installFakeMatchMedia(true);
 
     try {
@@ -1757,7 +1870,7 @@ describe('islands retry and disposal robustness', () => {
     expect(nestedCleanups).toBe(0);
   });
 
-  test('destroy disposes every island even when one cleanup throws', async () => {
+  test('destroy disposes every island once, even when one cleanup throws', async () => {
     setBody(
       '<div data-island="a"></div>' +
         '<div data-island="b"></div>' +
@@ -1790,6 +1903,52 @@ describe('islands retry and disposal robustness', () => {
     // The first cleanup error bubbles, but every island is still disposed.
     expect(() => {
       runtime.destroy();
+    }).toThrow('cleanup a failed');
+
+    expect(cleaned.sort()).toEqual(['a', 'b', 'c']);
+
+    // destroy() is idempotent: a second call finds nothing left to tear down.
+    expect(() => {
+      runtime.destroy();
+    }).not.toThrow();
+    expect(cleaned).toHaveLength(3);
+  });
+
+  test('a scan cleanup disposes every island even when one cleanup throws', async () => {
+    setBody(
+      '<div data-island="a"></div>' +
+        '<div data-island="b"></div>' +
+        '<div data-island="c"></div>',
+    );
+
+    const cleaned: string[] = [];
+    let inits = 0;
+
+    const runtime = createIslandRuntime({
+      resolve: async (name) => ({
+        init() {
+          inits += 1;
+
+          return () => {
+            cleaned.push(name);
+
+            if (name === 'a') {
+              throw new Error('cleanup a failed');
+            }
+          };
+        },
+      }),
+    });
+
+    const dispose = runtime.scan(document);
+
+    await waitFor(() => inits === 3);
+
+    // "a" was discovered first, so its cleanup runs first: a handle that
+    // stopped at the first throw would strand "b" and "c". The first error
+    // still bubbles.
+    expect(() => {
+      dispose();
     }).toThrow('cleanup a failed');
 
     expect(cleaned.sort()).toEqual(['a', 'b', 'c']);
@@ -3090,8 +3249,9 @@ describe('islands manual hydration of a scheduled generation', () => {
     runtime.scan(document);
     const hydration = runtime.hydrate(element);
 
-    // Let hydration reach the resolver, then remove the host mid-flight. The
-    // post-load placement check is the only thing that can cancel it here.
+    // Let hydration reach the resolver, then remove the host mid-flight. Only
+    // the adopted scan placement rule can cancel it now; the rechecks after the
+    // module arrives and after getProps both apply it, so either one suffices.
     await settle();
     element.remove();
     releaseModule?.();
@@ -3196,30 +3356,45 @@ describe('islands manual hydration of a scheduled generation', () => {
     }
   });
 
-  test('a caller-owned hydrate() is still unguarded by placement', async () => {
-    const element = document.createElement('div');
-    element.setAttribute('data-island', 'demo');
+  // The mirror of adoption: once a scanned generation has failed there is
+  // nothing left to adopt, so a later direct hydrate() starts a caller-owned
+  // generation that reports only through its promise. A scheduled entry left
+  // behind by the failed attempt would be adopted instead and send the failure
+  // to onError as well. The media variant covers the already-matching path,
+  // where an activation firing inside schedule() would leave such an entry.
+  for (const [strategy, markup] of [
+    ['load', '<div data-island="demo"></div>'],
+    [
+      'media',
+      '<div data-island="demo" data-client="media" data-media="(min-width: 1px)"></div>',
+    ],
+  ] as const) {
+    test(`a direct hydrate after a failed ${strategy} scan stays caller-owned`, async () => {
+      setBody(markup);
+      const element = document.querySelector('[data-island]') as Element;
 
-    let initCalls = 0;
+      const errors: unknown[] = [];
 
-    const runtime = createIslandRuntime({
-      resolve: async () => ({
-        init() {
-          initCalls += 1;
-          return undefined;
+      const runtime = createIslandRuntime({
+        onError: (error) => {
+          errors.push(error);
         },
-      }),
+        resolve: async () => {
+          throw new Error('resolve failed');
+        },
+      });
+
+      runtime.scan(document);
+      await waitFor(() => errors.length === 1);
+
+      await expect(runtime.hydrate(element)).rejects.toThrow('resolve failed');
+      await settle();
+
+      expect(errors).toHaveLength(1);
+
+      runtime.destroy();
     });
-
-    // No scan() ever saw this element, so building it off-DOM and hydrating it
-    // before insertion stays the caller's business.
-    await runtime.hydrate(element);
-
-    expect(initCalls).toBe(1);
-    expect(element.isConnected).toBe(false);
-
-    runtime.destroy();
-  });
+  }
 });
 
 describe('islands dispose(element)', () => {
@@ -3362,31 +3537,47 @@ describe('islands dispose(element)', () => {
     expect(cleanupCalls).toBe(2);
   });
 
-  test('disposing an element with no generation is a no-op', () => {
-    setBody('<div data-island="demo"></div>');
+  test('disposing an element with no generation is a no-op', async () => {
+    setBody(
+      '<div id="live" data-island="live"></div>' +
+        '<div id="never" data-island="never"></div>',
+    );
 
-    const element = document.querySelector('[data-island="demo"]');
+    const live = document.querySelector('#live') as Element;
+    const never = document.querySelector('#never') as Element;
 
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
-
-    let resolveCalls = 0;
+    let inits = 0;
+    let cleanups = 0;
 
     const runtime = createIslandRuntime({
-      resolve: async () => {
-        resolveCalls += 1;
+      resolve: async () => ({
+        init() {
+          inits += 1;
 
-        return { init: () => undefined };
-      },
+          return () => {
+            cleanups += 1;
+          };
+        },
+      }),
     });
 
+    // Only the first island gets a generation; the second is never scanned.
+    runtime.scan(live);
+    await waitFor(() => inits === 1);
+
     expect(() => {
-      runtime.dispose(element);
+      runtime.dispose(never);
     }).not.toThrow();
 
-    expect(resolveCalls).toBe(0);
+    // Checked after a settle, not synchronously: an accidental hydration would
+    // reach init() only on a later turn.
+    await settle();
+
+    // The live island is untouched, and nothing new came up.
+    expect(cleanups).toBe(0);
+    expect(inits).toBe(1);
 
     runtime.destroy();
+    expect(cleanups).toBe(1);
   });
 });

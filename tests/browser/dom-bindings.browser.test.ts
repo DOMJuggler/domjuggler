@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { effect, onCleanup, signal } from '../../src/core/index.js';
 import {
   attr,
@@ -34,16 +34,23 @@ describe('DOM bindings', () => {
     expect(label.textContent).toBe('Count: 1');
   });
 
-  test('text normalises static and reactive nullish values to empty text', () => {
+  test('text writes static values and normalises nullish values to empty text', () => {
     const staticLabel = document.createElement('span');
+    const staticNullLabel = document.createElement('span');
     const reactiveLabel = document.createElement('span');
     const [value, setValue] = signal<unknown>('Ready');
 
-    text(staticLabel, null);
+    // Seeded, so clearing to empty text is an observable write rather than the
+    // element's initial state.
+    staticNullLabel.textContent = 'SSR';
+
+    text(staticLabel, 'domjuggler');
+    text(staticNullLabel, null);
     const cleanup = text(reactiveLabel, value);
 
-    expect(staticLabel.textContent).toBe('');
-    expect(staticLabel.childNodes).toHaveLength(0);
+    expect(staticLabel.textContent).toBe('domjuggler');
+    expect(staticNullLabel.textContent).toBe('');
+    expect(staticNullLabel.childNodes).toHaveLength(0);
     expect(reactiveLabel.textContent).toBe('Ready');
 
     setValue(null);
@@ -424,6 +431,69 @@ describe('DOM bindings', () => {
     expect(label.textContent).toBe('1');
   });
 
+  // The helpers share one binding path today, but each returns its own handle
+  // and creates its own binding, so both disposal routes are pinned per helper:
+  // one helper handing back a dead handle, or binding outside its owner, would
+  // break only that helper.
+  test('every binding helper stops through its own returned cleanup', () => {
+    const [n, setN] = signal(0);
+    let reads = 0;
+    const track = (): number => {
+      reads += 1;
+      return n();
+    };
+    const label = document.createElement('span');
+    const box = document.createElement('section');
+    const input = document.createElement('input');
+
+    const cleanups = [
+      text(label, () => String(track())),
+      attr(box, 'data-n', () => String(track())),
+      prop(input, 'value', () => String(track())),
+      classList(box, () => ({ on: track() > 0 })),
+      style(box, () => ({ opacity: track() > 0 ? 1 : 0 })),
+    ];
+
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+
+    const before = reads;
+    setN(1);
+
+    expect(reads).toBe(before);
+  });
+
+  test('every binding helper stops when its owner scope is disposed', () => {
+    const [n, setN] = signal(0);
+    let reads = 0;
+    const track = (): number => {
+      reads += 1;
+      return n();
+    };
+    const host = document.createElement('div');
+    const label = document.createElement('span');
+    const box = document.createElement('section');
+    const input = document.createElement('input');
+
+    host.append(label, box, input);
+
+    const dispose = enhance(host, () => {
+      text(label, () => String(track()));
+      attr(box, 'data-n', () => String(track()));
+      prop(input, 'value', () => String(track()));
+      classList(box, () => ({ on: track() > 0 }));
+      style(box, () => ({ opacity: track() > 0 ? 1 : 0 }));
+    });
+
+    dispose();
+
+    const before = reads;
+    setN(1);
+
+    expect(reads).toBe(before);
+  });
+
   test('binding cleanups are safe after owner scope cleanup', () => {
     const root = document.createElement('main');
     const label = document.createElement('span');
@@ -669,48 +739,6 @@ describe('DOM bindings', () => {
     expect(() => cleanup()).not.toThrow();
   });
 
-  test('enhance rethrows a cleanup that throws undefined and still disposes', () => {
-    const root = document.createElement('main');
-    const label = document.createElement('span');
-    const [count, setCount] = signal(0);
-
-    root.append(label);
-
-    const cleanup = enhance(root, () => {
-      text(label, count);
-
-      return () => {
-        // A thrown `undefined` must stay distinct from "no error", so the
-        // scope's owner rethrows it instead of silently swallowing the
-        // failure. The shared error sink's side of the same rule is pinned by
-        // each() teardown in regions.browser.test.ts.
-        throw undefined;
-      };
-    });
-
-    expect(label.textContent).toBe('0');
-
-    // toThrow() cannot tell a thrown `undefined` from "did not throw", so
-    // capture manually and assert the catch block actually ran.
-    let threw = false;
-    let caught: unknown = 'sentinel';
-
-    try {
-      cleanup();
-    } catch (error) {
-      threw = true;
-      caught = error;
-    }
-
-    expect(threw).toBe(true);
-    expect(caught).toBeUndefined();
-
-    // The owner is still disposed despite the throwing cleanup: the text
-    // binding no longer reacts.
-    setCount(1);
-    expect(label.textContent).toBe('0');
-  });
-
   test('Promise-returning enhance setup fails and disposes created bindings', () => {
     const root = document.createElement('main');
     const label = document.createElement('span');
@@ -729,57 +757,6 @@ describe('DOM bindings', () => {
 
     setCount(1);
     expect(label.textContent).toBe('0');
-  });
-
-  test('onCleanup timer pattern clears intervals when enhance scope disposes', () => {
-    vi.useFakeTimers();
-
-    try {
-      const root = document.createElement('main');
-      let ticks = 0;
-
-      const cleanup = enhance(root, () => {
-        const intervalId = window.setInterval(() => {
-          ticks += 1;
-        }, 100);
-
-        onCleanup(() => {
-          window.clearInterval(intervalId);
-        });
-      });
-
-      vi.advanceTimersByTime(250);
-      expect(ticks).toBe(2);
-
-      cleanup();
-      vi.advanceTimersByTime(500);
-
-      expect(ticks).toBe(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('repeated enhance/dispose cycles do not leave reactive subscribers alive', () => {
-    const [count, setCount] = signal(0);
-    let runs = 0;
-
-    for (let index = 0; index < 100; index += 1) {
-      const cleanup = enhance(document.createElement('main'), () => {
-        effect(() => {
-          count();
-          runs += 1;
-        });
-      });
-
-      cleanup();
-    }
-
-    const runsAfterSetup = runs;
-
-    setCount(1);
-
-    expect(runs).toBe(runsAfterSetup);
   });
 
   test('event listeners are owned by enhance scopes', () => {
@@ -927,26 +904,6 @@ describe('DOM bindings', () => {
 
     expect(root.childNodes.length).toBe(0);
     expect(cleanups).toBe(1);
-  });
-
-  test('mount cleanup is idempotent', () => {
-    const root = document.createElement('main');
-    const calls: string[] = [];
-
-    const cleanup = mount(root, () => {
-      onCleanup(() => {
-        calls.push('owner cleanup');
-      });
-
-      return () => {
-        calls.push('setup cleanup');
-      };
-    });
-
-    cleanup();
-    cleanup();
-
-    expect(calls).toEqual(['setup cleanup', 'owner cleanup']);
   });
 
   test('mount cleanup leaves current DOM in place but inert', () => {

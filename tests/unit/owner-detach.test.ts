@@ -28,9 +28,11 @@ function disposerFor(owner: ReturnType<typeof createOwner>): () => void {
   return () => disposeOwner(owner);
 }
 
-// Structural regressions for O(1) sibling detachment (RUNTIME-05). These
-// assert data-structure invariants, never wall-clock time: timing evidence
-// lives in bench/, which does not gate.
+// Structural regressions for the tombstone layout that makes sibling
+// detachment O(1): slot tombstoning, amortized compaction, and survivor order.
+// These pin the data structure, not the complexity bound itself — a detach that
+// kept the tombstone but added a linear scan would still pass — and never
+// wall-clock time: timing evidence lives in bench/, which does not gate.
 describe('owner detachment', () => {
   test('detaching one of many siblings tombstones its slot without reshuffling', () => {
     const parent = createOwner(null);
