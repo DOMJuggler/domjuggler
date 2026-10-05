@@ -846,8 +846,10 @@ describe('islands activation strategies', () => {
 
       runtime.scan(document);
 
-      // A change listener is registered while the query does not yet match.
+      // A change listener is registered while the query does not yet match,
+      // and nothing hydrates before it does.
       expect(media.state.added).toBe(1);
+      await settle();
       expect(initCalls).toBe(0);
 
       // The query begins matching.
@@ -3293,6 +3295,7 @@ describe('islands manual hydration of a scheduled generation', () => {
 
     runtime.destroy();
   });
+
   test('a queued visibility callback cannot double-report an adopted failure', async () => {
     setBody('<div data-island="demo" data-client="visible" id="host"></div>');
     const element = document.querySelector('#host') as Element;

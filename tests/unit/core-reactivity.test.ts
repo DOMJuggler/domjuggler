@@ -648,8 +648,8 @@ describe('core reactivity', () => {
     let calls = 0;
 
     // No root/effect/enhance scope is active here. The registration is
-    // deliberately dropped without throwing or logging — RUNTIME-07 locks
-    // this as the documented contract in every build.
+    // deliberately dropped without throwing or logging, in every build; see
+    // docs/api.md § onCleanup.
     expect(() => {
       onCleanup(() => {
         calls += 1;

@@ -198,6 +198,7 @@ describe('when', () => {
 
     setCount(1);
     expect(root.querySelector('p')?.textContent).toBe('count 1');
+    const openNode = root.querySelector('p');
 
     setOpen(false);
     expect(cleanups).toEqual(['open']);
@@ -205,6 +206,7 @@ describe('when', () => {
 
     // The disposed branch's text binding must no longer react.
     setCount(2);
+    expect(openNode?.textContent).toBe('count 1');
     expect(root.querySelector('p')?.textContent).toBe('closed');
 
     setOpen(true);
@@ -271,6 +273,7 @@ describe('when', () => {
     });
 
     expect(root.querySelector('p')?.textContent).toBe('0');
+    const node = root.querySelector('p');
 
     dispose();
     expect(cleaned).toBe(true);
@@ -278,6 +281,7 @@ describe('when', () => {
     expect(root.childNodes.length).toBe(0);
 
     setCount(5);
+    expect(node?.textContent).toBe('0');
     expect(root.querySelector('p')).toBeNull();
   });
 
@@ -796,9 +800,11 @@ describe('each', () => {
 
     setTick(1);
     expect(root.querySelector('li')?.textContent).toBe('1:1');
+    const row = root.querySelector('li');
 
     setItems([]);
     setTick(2);
+    expect(row?.textContent).toBe('1:1');
     expect(root.querySelector('li')).toBeNull();
   });
 
@@ -1361,6 +1367,7 @@ describe('each', () => {
     expect(cleanups).toBe(1);
     expect(root.childNodes).toHaveLength(0);
   });
+
   test('row-cleanup disposal surfaces replacement rollback errors', () => {
     const root = el('ul');
     const [items, setItems] = signal<readonly string[]>(['old']);

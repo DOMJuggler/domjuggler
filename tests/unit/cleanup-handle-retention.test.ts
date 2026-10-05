@@ -581,6 +581,8 @@ describe('retained cleanup handles', () => {
       })();
 
       expect(await isCollected(ref)).toBe(true);
+      // Keep the handle and the runtime reachable past the check, so the probe
+      // cannot pass merely because they were collected too.
       expect(typeof cleanup).toBe('function');
       expect(typeof runtime.destroy).toBe('function');
     },

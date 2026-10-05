@@ -720,11 +720,18 @@ describe('DOM bindings', () => {
     const root = document.createElement('main');
     const label = document.createElement('span');
     const [count, setCount] = signal(0);
+    let registeredCleanups = 0;
 
     root.append(label);
 
     const cleanup = enhance(root, () => {
       text(label, count);
+
+      // Runs after the setup cleanup, so it is skipped if the owner stops
+      // running its remaining cleanups at the throw below.
+      onCleanup(() => {
+        registeredCleanups += 1;
+      });
 
       return () => {
         throw new Error('setup cleanup failed');
@@ -733,6 +740,7 @@ describe('DOM bindings', () => {
 
     expect(label.textContent).toBe('0');
     expect(() => cleanup()).toThrow('setup cleanup failed');
+    expect(registeredCleanups).toBe(1);
 
     setCount(1);
     expect(label.textContent).toBe('0');

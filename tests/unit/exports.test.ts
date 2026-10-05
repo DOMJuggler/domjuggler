@@ -65,6 +65,9 @@ describe('public entry points', () => {
   });
 
   test('island module types accept only named init or a direct default function', () => {
+    // Compile-only: this body never runs. `npm run typecheck` checks it,
+    // including each `@ts-expect-error` directive; the expect below only keeps
+    // the test non-empty. Later tests in this file use the same pattern.
     const assertTypes = (): void => {
       const named: islands.IslandModuleLike = {
         init: () => undefined,
@@ -170,9 +173,7 @@ describe('public entry points', () => {
     // @ts-expect-error DomContent itself must not admit void.
     const voidContent: dom.DomContent = renderNothing();
 
-    void voidContent;
-    expect([whenRender, whenFallback, eachRender]).toHaveLength(3);
-    expect(content).toBeNull();
+    void [whenRender, whenFallback, eachRender, content, voidContent];
   });
 
   test('direct Promise-returning lifecycle callbacks are rejected by TypeScript', () => {
@@ -247,7 +248,7 @@ describe('public entry points', () => {
         resolve: async () => ({
           init(_element, props) {
             const count: number = props.count;
-            console.log(count);
+            void count;
           },
         }),
       });
@@ -261,7 +262,7 @@ describe('public entry points', () => {
         resolve: async () => ({
           init(_element, props) {
             const value: unknown = props;
-            console.log(value);
+            void value;
           },
         }),
       });
@@ -283,7 +284,7 @@ describe('public entry points', () => {
 
     const assertTypes = (widget: Widget, button: HTMLButtonElement): void => {
       const handler = (value: string): void => {
-        console.log(value);
+        void value;
       };
 
       // Allowed: static non-function member, accessor wrappers.
@@ -301,7 +302,7 @@ describe('public entry points', () => {
 
       // @ts-expect-error a bare DOM event handler must use the accessor form.
       dom.prop(button, 'onclick', (event: MouseEvent) => {
-        console.log(event.type);
+        void event;
       });
     };
 
@@ -321,32 +322,34 @@ describe('public entry points', () => {
     ): void => {
       dom.on(button, 'click', function (event) {
         const mouseEvent: MouseEvent = event;
-        console.log(expectButtonTarget(this), mouseEvent);
+        void [expectButtonTarget(this), mouseEvent];
+        // @ts-expect-error `this` is the button, which has no `files`.
+        void this.files;
       });
 
       dom.on(input, 'keydown', (event) => {
         const keyboardEvent: KeyboardEvent = event;
-        console.log(keyboardEvent);
+        void keyboardEvent;
       });
 
       dom.on(browserWindow, 'popstate', (event) => {
         const popStateEvent: PopStateEvent = event;
-        console.log(popStateEvent);
+        void popStateEvent;
       });
 
       dom.on(browserDocument, 'visibilitychange', (event) => {
         const documentEvent: Event = event;
-        console.log(documentEvent);
+        void documentEvent;
       });
 
       dom.on(customTarget, 'ready', (event) => {
         const customEvent: Event = event;
-        console.log(customEvent);
+        void customEvent;
       });
 
       dom.on(button, 'app:ready', (event) => {
         const customEvent: Event = event;
-        console.log(customEvent);
+        void customEvent;
       });
 
       // @ts-expect-error click handlers receive MouseEvent, not KeyboardEvent.
