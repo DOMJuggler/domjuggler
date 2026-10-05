@@ -46,6 +46,18 @@ function firstError(errors: unknown[]): Error {
   return first;
 }
 
+// Returns the fixture element matching `selector`, failing the test when the
+// markup lacks it.
+function getElement(selector: string): Element {
+  const element = document.querySelector(selector);
+
+  if (!element) {
+    throw new Error(`Expected an element matching ${selector}.`);
+  }
+
+  return element;
+}
+
 // A controllable matchMedia stub. Lets a test register the runtime's change
 // listener, fire it, and observe add/remove calls to prove listener cleanup.
 interface FakeMediaQueryList {
@@ -148,7 +160,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe('islands onError (scheduled paths)', () => {
+describe('islands error reporting', () => {
   test('reports a missing island name without calling resolve', async () => {
     setBody('<div data-island></div>');
 
@@ -163,9 +175,7 @@ describe('islands onError (scheduled paths)', () => {
         resolveCalls += 1;
 
         return {
-          init() {
-            return undefined;
-          },
+          init() {},
         };
       },
     });
@@ -174,16 +184,10 @@ describe('islands onError (scheduled paths)', () => {
 
     await waitFor(() => errors.length > 0);
 
-    const [first] = errors;
-
-    if (!first) {
-      throw new Error('Expected a reported error.');
-    }
-
-    expect((first.error as Error).message).toBe(
-      'Island element is missing a non-empty name.',
-    );
-    expect(first.name).toBeNull();
+    expect(errors[0]).toMatchObject({
+      error: { message: 'Island element is missing a non-empty name.' },
+      name: null,
+    });
     expect(resolveCalls).toBe(0);
 
     runtime.destroy();
@@ -266,16 +270,11 @@ describe('islands onError (scheduled paths)', () => {
     await waitFor(() => errors.length > 0);
 
     expect(errors).toHaveLength(1);
-
-    const [first] = errors;
-
-    if (!first) {
-      throw new Error('Expected a reported error.');
-    }
-
-    expect((first.error as Error).message).toBe('resolve failed');
-    expect(first.name).toBe('demo');
-    expect(first.element).toBe(document.querySelector('[data-island="demo"]'));
+    expect(errors[0]).toMatchObject({
+      error: { message: 'resolve failed' },
+      name: 'demo',
+    });
+    expect(errors[0]?.element).toBe(getElement('[data-island="demo"]'));
 
     runtime.destroy();
   });
@@ -300,7 +299,7 @@ describe('islands onError (scheduled paths)', () => {
 
     await waitFor(() => errors.length > 0);
 
-    expect((errors[0] as Error).message).toBe('init failed');
+    expect(firstError(errors).message).toBe('init failed');
 
     runtime.destroy();
   });
@@ -321,7 +320,6 @@ describe('islands onError (scheduled paths)', () => {
       resolve: async () => ({
         init() {
           initCalls += 1;
-          return undefined;
         },
       }),
     });
@@ -330,14 +328,10 @@ describe('islands onError (scheduled paths)', () => {
 
     await waitFor(() => errors.length > 0);
 
-    const [first] = errors;
-
-    if (!first) {
-      throw new Error('Expected a reported error.');
-    }
-
-    expect((first.error as Error).message).toBe('getProps failed');
-    expect(first.name).toBe('demo');
+    expect(errors[0]).toMatchObject({
+      error: { message: 'getProps failed' },
+      name: 'demo',
+    });
     expect(initCalls).toBe(0);
 
     runtime.destroy();
@@ -356,9 +350,7 @@ describe('islands onError (scheduled paths)', () => {
         errors.push({ error, name });
       },
       resolve: async () => ({
-        init() {
-          return undefined;
-        },
+        init() {},
       }),
     });
 
@@ -366,14 +358,10 @@ describe('islands onError (scheduled paths)', () => {
 
     await waitFor(() => errors.length > 0);
 
-    const [first] = errors;
-
-    if (!first) {
-      throw new Error('Expected a reported error.');
-    }
-
-    expect((first.error as Error).message).toBe('getName failed');
-    expect(first.name).toBeNull();
+    expect(errors[0]).toMatchObject({
+      error: { message: 'getName failed' },
+      name: null,
+    });
 
     runtime.destroy();
   });
@@ -391,9 +379,7 @@ describe('islands onError (scheduled paths)', () => {
         errors.push(error);
       },
       resolve: async () => ({
-        init() {
-          return undefined;
-        },
+        init() {},
       }),
     });
 
@@ -402,7 +388,7 @@ describe('islands onError (scheduled paths)', () => {
     runtime.scan(document);
 
     expect(errors).toHaveLength(1);
-    expect((errors[0] as Error).message).toBe('getStrategy failed');
+    expect(firstError(errors).message).toBe('getStrategy failed');
 
     runtime.destroy();
   });
@@ -410,11 +396,7 @@ describe('islands onError (scheduled paths)', () => {
   test('direct hydrate rejects for a missing name without invoking onError or resolve', async () => {
     setBody('<div data-island></div>');
 
-    const element = document.querySelector('[data-island]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island]');
 
     let onErrorCalls = 0;
     let resolveCalls = 0;
@@ -427,9 +409,7 @@ describe('islands onError (scheduled paths)', () => {
         resolveCalls += 1;
 
         return {
-          init() {
-            return undefined;
-          },
+          init() {},
         };
       },
     });
@@ -449,11 +429,7 @@ describe('islands onError (scheduled paths)', () => {
   test('direct hydrate rejects to the caller without invoking onError', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let onErrorCalls = 0;
 
@@ -479,11 +455,7 @@ describe('islands onError (scheduled paths)', () => {
   test('direct hydrate rejects for a module without init and does not invoke onError', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let onErrorCalls = 0;
 
@@ -508,11 +480,7 @@ describe('islands onError (scheduled paths)', () => {
   test('direct hydrate accepts null cleanup and can hydrate again after destroy', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let initCalls = 0;
     const runtime = createIslandRuntime({
@@ -536,11 +504,7 @@ describe('islands onError (scheduled paths)', () => {
   test('direct hydrate rejects invalid init cleanup without invoking onError', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let initCalls = 0;
     let onErrorCalls = 0;
@@ -566,6 +530,85 @@ describe('islands onError (scheduled paths)', () => {
     expect(initCalls).toBe(2);
     expect(onErrorCalls).toBe(0);
     expect(() => runtime.destroy()).not.toThrow();
+  });
+
+  test('routes a Promise-returning init synchronous-contract error to onError', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const errors: unknown[] = [];
+
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        // Runtime validation protects JavaScript consumers too; TypeScript
+        // rejects this shape at compile time.
+        init: (() => Promise.reject(new Error('invalid async init'))) as never,
+      }),
+    });
+
+    runtime.scan(document);
+
+    await waitFor(() => errors.length > 0);
+    expect(firstError(errors).message).toBe(
+      'Island "demo" init() must be synchronous and must not return a PromiseLike value.',
+    );
+
+    runtime.destroy();
+  });
+
+  test('routes a throwing getMediaQuery to onError for media islands', () => {
+    setBody('<div data-island="demo" data-client="media"></div>');
+
+    const errors: unknown[] = [];
+
+    const runtime = createIslandRuntime({
+      getMediaQuery: () => {
+        throw new Error('getMediaQuery failed');
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async () => ({
+        init() {},
+      }),
+    });
+
+    // getMediaQuery is read synchronously while scheduling a media island.
+    runtime.scan(document);
+
+    expect(errors).toHaveLength(1);
+    expect(firstError(errors).message).toBe('getMediaQuery failed');
+
+    runtime.destroy();
+  });
+
+  test('defaults onError to console.error', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const calls: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => {
+      calls.push(args[0]);
+    };
+
+    try {
+      const runtime = createIslandRuntime({
+        resolve: async () => {
+          throw new Error('resolve failed');
+        },
+      });
+
+      runtime.scan(document);
+
+      await waitFor(() => calls.length > 0);
+      expect(firstError(calls).message).toBe('resolve failed');
+
+      runtime.destroy();
+    } finally {
+      console.error = original;
+    }
   });
 });
 
@@ -621,11 +664,7 @@ describe('islands defaults and discovery', () => {
       }),
     });
 
-    const element = document.querySelector('[data-island]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island]');
 
     await runtime.hydrate(element);
 
@@ -637,11 +676,7 @@ describe('islands defaults and discovery', () => {
   test('rejects default object island modules', async () => {
     setBody('<div data-island="default-object"></div>');
 
-    const element = document.querySelector('[data-island]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island]');
 
     let initCalls = 0;
     let resolveCalls = 0;
@@ -739,11 +774,7 @@ describe('islands activation strategies', () => {
         '<div data-island="demo" data-client="visible">below the fold</div>',
     );
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let initCalls = 0;
 
@@ -751,7 +782,6 @@ describe('islands activation strategies', () => {
       resolve: async () => ({
         init() {
           initCalls += 1;
-          return undefined;
         },
       }),
     });
@@ -781,7 +811,6 @@ describe('islands activation strategies', () => {
       resolve: async () => ({
         init() {
           initCalls += 1;
-          return undefined;
         },
       }),
     });
@@ -805,7 +834,6 @@ describe('islands activation strategies', () => {
       resolve: async () => ({
         init() {
           initCalls += 1;
-          return undefined;
         },
       }),
     });
@@ -839,7 +867,6 @@ describe('islands activation strategies', () => {
         resolve: async () => ({
           init() {
             initCalls += 1;
-            return undefined;
           },
         }),
       });
@@ -879,7 +906,6 @@ describe('islands activation strategies', () => {
         resolve: async () => ({
           init() {
             initCalls += 1;
-            return undefined;
           },
         }),
       });
@@ -913,7 +939,6 @@ describe('islands activation strategies', () => {
       resolve: async () => ({
         init() {
           initCalls += 1;
-          return undefined;
         },
       }),
     });
@@ -938,7 +963,6 @@ describe('islands activation strategies', () => {
       resolve: async () => ({
         init() {
           initCalls += 1;
-          return undefined;
         },
       }),
     });
@@ -963,7 +987,6 @@ describe('islands activation strategies', () => {
       resolve: async () => ({
         init() {
           initCalls += 1;
-          return undefined;
         },
       }),
     });
@@ -988,9 +1011,7 @@ describe('islands activation strategies', () => {
         return null;
       },
       resolve: async () => ({
-        init() {
-          return undefined;
-        },
+        init() {},
       }),
     });
 
@@ -999,89 +1020,6 @@ describe('islands activation strategies', () => {
     expect(mediaReads).toBe(0);
 
     runtime.destroy();
-  });
-});
-
-describe('islands onError (additional cases)', () => {
-  test('routes a Promise-returning init synchronous-contract error to onError', async () => {
-    setBody('<div data-island="demo"></div>');
-
-    const errors: unknown[] = [];
-
-    const runtime = createIslandRuntime({
-      onError: (error) => {
-        errors.push(error);
-      },
-      resolve: async () => ({
-        // Runtime validation protects JavaScript consumers too; TypeScript
-        // rejects this shape at compile time.
-        init: (() => Promise.reject(new Error('invalid async init'))) as never,
-      }),
-    });
-
-    runtime.scan(document);
-
-    await waitFor(() => errors.length > 0);
-    expect(firstError(errors).message).toBe(
-      'Island "demo" init() must be synchronous and must not return a PromiseLike value.',
-    );
-
-    runtime.destroy();
-  });
-
-  test('routes a throwing getMediaQuery to onError for media islands', () => {
-    setBody('<div data-island="demo" data-client="media"></div>');
-
-    const errors: unknown[] = [];
-
-    const runtime = createIslandRuntime({
-      getMediaQuery: () => {
-        throw new Error('getMediaQuery failed');
-      },
-      onError: (error) => {
-        errors.push(error);
-      },
-      resolve: async () => ({
-        init() {
-          return undefined;
-        },
-      }),
-    });
-
-    // getMediaQuery is read synchronously while scheduling a media island.
-    runtime.scan(document);
-
-    expect(errors).toHaveLength(1);
-    expect(firstError(errors).message).toBe('getMediaQuery failed');
-
-    runtime.destroy();
-  });
-
-  test('defaults onError to console.error', async () => {
-    setBody('<div data-island="demo"></div>');
-
-    const calls: unknown[] = [];
-    const original = console.error;
-    console.error = (...args: unknown[]) => {
-      calls.push(args[0]);
-    };
-
-    try {
-      const runtime = createIslandRuntime({
-        resolve: async () => {
-          throw new Error('resolve failed');
-        },
-      });
-
-      runtime.scan(document);
-
-      await waitFor(() => calls.length > 0);
-      expect(firstError(calls).message).toBe('resolve failed');
-
-      runtime.destroy();
-    } finally {
-      console.error = original;
-    }
   });
 });
 
@@ -1198,11 +1136,7 @@ describe('islands retry and disposal robustness', () => {
   test('resolve re-entering direct hydrate reuses the current generation', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let initCalls = 0;
     let reentrantHydration: Promise<void> | undefined;
@@ -1237,11 +1171,7 @@ describe('islands retry and disposal robustness', () => {
   test('resolve re-entering scan reuses the current generation', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let disposeScan: (() => void) | undefined;
     let initCalls = 0;
@@ -1276,11 +1206,7 @@ describe('islands retry and disposal robustness', () => {
   test('destroy inside resolve prevents initialization', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let initCalls = 0;
     let resolveCalls = 0;
@@ -1308,11 +1234,7 @@ describe('islands retry and disposal robustness', () => {
   test('immediate destroy cancels direct hydration before resolve starts', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let initCalls = 0;
     let resolveCalls = 0;
@@ -1369,11 +1291,7 @@ describe('islands retry and disposal robustness', () => {
   test('concurrent direct hydration shares one resolve and init attempt', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let resolveCalls = 0;
     let initCalls = 0;
@@ -1420,11 +1338,7 @@ describe('islands retry and disposal robustness', () => {
   test('concurrent direct hydration shares one failure', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let rejectModule: ((error: Error) => void) | undefined;
     const runtime = createIslandRuntime({
@@ -1505,9 +1419,7 @@ describe('islands retry and disposal robustness', () => {
     await waitFor(() => releaseModule !== undefined);
 
     dispose();
-    expect(document.querySelector('[data-island="demo"]')?.isConnected).toBe(
-      true,
-    );
+    expect(getElement('[data-island="demo"]').isConnected).toBe(true);
 
     releaseModule?.();
     await settle();
@@ -1562,11 +1474,7 @@ describe('islands retry and disposal robustness', () => {
   test('stale scan cleanup does not dispose a newer generation', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let initCalls = 0;
     const cleaned: number[] = [];
@@ -1607,11 +1515,7 @@ describe('islands retry and disposal robustness', () => {
   test('replacement does not wait for a stale module resolution', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     const cleaned: number[] = [];
     let initCalls = 0;
@@ -1665,11 +1569,7 @@ describe('islands retry and disposal robustness', () => {
   test('a failed direct hydration can be retried', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let attempts = 0;
     let fail = true;
@@ -1686,7 +1586,6 @@ describe('islands retry and disposal robustness', () => {
         return {
           init() {
             initCalls += 1;
-            return undefined;
           },
         };
       },
@@ -1738,7 +1637,6 @@ describe('islands retry and disposal robustness', () => {
           return {
             init() {
               initCalls += 1;
-              return undefined;
             },
           };
         },
@@ -1792,11 +1690,7 @@ describe('islands retry and disposal robustness', () => {
   test('direct hydrate: reentrant disposal cleanup errors reject without onError', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     const errors: unknown[] = [];
     let runtime!: ReturnType<typeof createIslandRuntime>;
@@ -2069,8 +1963,8 @@ describe('islands strategy validation and fallbacks', () => {
 
     // Corrected markup activates normally on a later scan: an absent
     // attribute takes the load default and a recognized value schedules.
-    document.querySelector('#typo')?.setAttribute('data-client', 'load');
-    document.querySelector('#empty')?.removeAttribute('data-client');
+    getElement('#typo').setAttribute('data-client', 'load');
+    getElement('#empty').removeAttribute('data-client');
 
     const dispose = runtime.scan(document);
     await waitFor(() => initCalls === 2);
@@ -2152,11 +2046,7 @@ describe('islands strategy validation and fallbacks', () => {
   test('visible forwards visibleRootMargin and deduplicates pending scans', () => {
     setBody('<div data-island="demo" data-client="visible"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let observerOptions: IntersectionObserverInit | undefined;
     let observed: Element | null = null;
@@ -2304,7 +2194,7 @@ describe('islands strategy validation and fallbacks', () => {
 describe('islands placement guard', () => {
   test('an idle island removed before activation never hydrates', async () => {
     setBody('<div data-island="demo" data-client="idle" id="host"></div>');
-    const host = document.querySelector('#host');
+    const host = getElement('#host');
 
     // The idle callback is driven explicitly rather than waited on. Left to
     // real timing this test would pass even if activation never fired at all,
@@ -2342,7 +2232,7 @@ describe('islands placement guard', () => {
       const dispose = runtime.scan(document);
       expect(fireIdle).toBeTypeOf('function');
 
-      host?.remove();
+      host.remove();
       fireIdle?.();
       await settle();
 
@@ -2361,7 +2251,7 @@ describe('islands placement guard', () => {
 
   test('removing the whole scanned root cancels its islands', async () => {
     setBody('<div id="route"><div data-island="demo"></div></div>');
-    const route = document.querySelector('#route');
+    const route = getElement('#route');
 
     let resolveCalls = 0;
     let initCalls = 0;
@@ -2380,11 +2270,11 @@ describe('islands placement guard', () => {
       },
     });
 
-    const dispose = runtime.scan(route as Element);
+    const dispose = runtime.scan(route);
     // A removed subtree still contains its descendants, so containment alone
     // would keep this island hydrating. The root was connected at scan time,
     // so being connected is what it is held to.
-    route?.remove();
+    route.remove();
     await settle();
 
     expect(resolveCalls).toBe(0);
@@ -2398,7 +2288,7 @@ describe('islands placement guard', () => {
     setBody(
       '<div data-island="parent"><div data-island="child" id="child"></div></div>',
     );
-    const child = document.querySelector('#child');
+    const child = getElement('#child');
 
     let parentInits = 0;
     let childInits = 0;
@@ -2448,7 +2338,7 @@ describe('islands placement guard', () => {
 
     expect(parentInits).toBe(1);
     expect(childInits).toBe(0);
-    expect(child?.isConnected).toBe(false);
+    expect(child.isConnected).toBe(false);
     expect(errors).toEqual([]);
     expect(document.body.textContent).toContain('parent owns this');
 
@@ -2463,7 +2353,7 @@ describe('islands placement guard', () => {
     setBody(
       '<div data-island="parent"><div data-island="child" id="child"></div></div>',
     );
-    const child = document.querySelector('#child');
+    const child = getElement('#child');
     const [pulse, setPulse] = signal(0);
 
     let childRuns = 0;
@@ -2514,7 +2404,7 @@ describe('islands placement guard', () => {
     await waitFor(() => document.body.textContent === 'parent owns this');
 
     // Nothing observed the removal, so the child generation is untouched.
-    expect(child?.isConnected).toBe(false);
+    expect(child.isConnected).toBe(false);
     expect(childCleanups).toBe(0);
 
     setPulse(1);
@@ -2534,8 +2424,8 @@ describe('islands placement guard', () => {
       '<div data-island="parent"><div data-island="child" id="child"></div>' +
         '<div data-island="manual" data-manual id="manual"></div></div>',
     );
-    const child = document.querySelector('#child');
-    const manual = document.querySelector('#manual');
+    const child = getElement('#child');
+    const manual = getElement('#manual');
     const [pulse, setPulse] = signal(0);
 
     let childRuns = 0;
@@ -2625,7 +2515,7 @@ describe('islands placement guard', () => {
     const dispose = runtime.scan(document);
 
     // The selector excludes this one, so the scan above never discovers it.
-    void runtime.hydrate(manual as Element).catch((error: unknown) => {
+    void runtime.hydrate(manual).catch((error: unknown) => {
       errors.push(error);
     });
 
@@ -2639,8 +2529,8 @@ describe('islands placement guard', () => {
     // Both torn down with their DOM rather than left reacting against detached
     // nodes — the manual island included, which a scan(descendant) handle would
     // have left running because the selector excludes it.
-    expect(child?.isConnected).toBe(false);
-    expect(manual?.isConnected).toBe(false);
+    expect(child.isConnected).toBe(false);
+    expect(manual.isConnected).toBe(false);
     setPulse(1);
     expect(childRuns).toBe(1);
     expect(manualRuns).toBe(1);
@@ -2660,7 +2550,7 @@ describe('islands placement guard', () => {
 
   test('an element removed while its module loads never initialises', async () => {
     setBody('<div data-island="demo" id="host"></div>');
-    const host = document.querySelector('#host');
+    const host = getElement('#host');
 
     let initCalls = 0;
     let releaseModule: (() => void) | undefined;
@@ -2685,7 +2575,7 @@ describe('islands placement guard', () => {
     await waitFor(() => releaseModule !== undefined);
 
     // The request is already in flight; the host leaves before it settles.
-    host?.remove();
+    host.remove();
     releaseModule?.();
     await settle();
 
@@ -2723,7 +2613,7 @@ describe('islands placement guard', () => {
 
   test('a scanned fragment inserted before activation still hydrates', async () => {
     setBody('<div id="app"></div>');
-    const app = document.querySelector('#app');
+    const app = getElement('#app');
 
     const fragment = document.createDocumentFragment();
     const host = document.createElement('div');
@@ -2742,7 +2632,7 @@ describe('islands placement guard', () => {
     const dispose = runtime.scan(fragment);
     // Inserted synchronously, before the load strategy's microtask activates
     // it. Moving out of the scanning root is fine: it is connected now.
-    app?.append(fragment);
+    app.append(fragment);
 
     await waitFor(() => initCalls === 1);
     expect(host.isConnected).toBe(true);
@@ -2752,7 +2642,7 @@ describe('islands placement guard', () => {
 
   test('a getName that removes the host skips the module request', async () => {
     setBody('<div data-island="demo" id="host"></div>');
-    const host = document.querySelector('#host');
+    const host = getElement('#host');
 
     let resolveCalls = 0;
     let initCalls = 0;
@@ -2761,7 +2651,7 @@ describe('islands placement guard', () => {
       getName: (element) => {
         // User code between the first guard and resolve(): the host can be
         // gone by the time the name is known.
-        host?.remove();
+        host.remove();
         return element.getAttribute('data-island');
       },
       onError: (error) => {
@@ -2789,7 +2679,7 @@ describe('islands placement guard', () => {
 
   test('a getProps that removes the host never reaches init()', async () => {
     setBody('<div data-island="demo" id="host"></div>');
-    const host = document.querySelector('#host');
+    const host = getElement('#host');
 
     let initCalls = 0;
     const errors: unknown[] = [];
@@ -2797,7 +2687,7 @@ describe('islands placement guard', () => {
       getProps: (element) => {
         // getProps() is the last callback before init(); removing the host
         // here must still cancel rather than initialise off-DOM.
-        host?.remove();
+        host.remove();
         return element.getAttribute('data-props');
       },
       onError: (error) => {
@@ -2852,7 +2742,7 @@ describe('islands placement guard', () => {
 
   test('a getName that removes the host is silent, not a missing-name error', async () => {
     setBody('<div data-island="demo" id="host"></div>');
-    const host = document.querySelector('#host');
+    const host = getElement('#host');
 
     const errors: unknown[] = [];
     let resolveCalls = 0;
@@ -2861,7 +2751,7 @@ describe('islands placement guard', () => {
         // Removes the host and reports no name. The placement recheck has to
         // run ahead of the missing-name validation, or this surfaces as an
         // error about a name nobody is waiting on.
-        host?.remove();
+        host.remove();
         return null;
       },
       onError: (error) => {
@@ -2884,7 +2774,7 @@ describe('islands placement guard', () => {
 
   test('a rejected resolve still reports even after the host is removed', async () => {
     setBody('<div data-island="demo" id="host"></div>');
-    const host = document.querySelector('#host');
+    const host = getElement('#host');
 
     let rejectModule: (() => void) | undefined;
     const errors: unknown[] = [];
@@ -2903,7 +2793,7 @@ describe('islands placement guard', () => {
     const dispose = runtime.scan(document);
     await waitFor(() => rejectModule !== undefined);
 
-    host?.remove();
+    host.remove();
     rejectModule?.();
     await settle();
 
@@ -2917,7 +2807,7 @@ describe('islands placement guard', () => {
 
   test('a shadow root is not covered by the fragment exception', async () => {
     setBody('<div id="app"></div>');
-    const app = document.querySelector('#app');
+    const app = getElement('#app');
 
     // Host starts detached, so the shadow root is disconnected at scan time —
     // the shape that a plain "was it detached when scanned?" rule would wave
@@ -2949,7 +2839,7 @@ describe('islands placement guard', () => {
     });
 
     const dispose = runtime.scan(shadow);
-    app?.append(shadowHost);
+    app.append(shadowHost);
     await waitFor(() => releaseModule !== undefined);
 
     // Inserting the host did not move the shadow children out.
@@ -2967,10 +2857,10 @@ describe('islands placement guard', () => {
 
   test('an island in an attached shadow root still hydrates', async () => {
     setBody('<div id="app"></div>');
-    const app = document.querySelector('#app');
+    const app = getElement('#app');
 
     const shadowHost = document.createElement('div');
-    app?.append(shadowHost);
+    app.append(shadowHost);
     const shadow = shadowHost.attachShadow({ mode: 'open' });
     const island = document.createElement('div');
     island.setAttribute('data-island', 'demo');
@@ -2996,7 +2886,7 @@ describe('islands placement guard', () => {
 
   test('a removed host resolving to an unsupported module reports nothing', async () => {
     setBody('<div data-island="demo" id="host"></div>');
-    const host = document.querySelector('#host');
+    const host = getElement('#host');
 
     let releaseModule: (() => void) | undefined;
     const errors: unknown[] = [];
@@ -3015,7 +2905,7 @@ describe('islands placement guard', () => {
     const dispose = runtime.scan(document);
     await waitFor(() => releaseModule !== undefined);
 
-    host?.remove();
+    host.remove();
     releaseModule?.();
     await settle();
 
@@ -3059,7 +2949,7 @@ describe('islands placement guard', () => {
 
   test('hydrate() joining a scan generation inherits its placement rule', async () => {
     setBody('<div data-island="demo" id="host"></div>');
-    const host = document.querySelector('#host');
+    const host = getElement('#host');
 
     let releaseModule: (() => void) | undefined;
     let initCalls = 0;
@@ -3085,9 +2975,9 @@ describe('islands placement guard', () => {
     // in flight, so the direct call joins it rather than starting its own.
     await waitFor(() => releaseModule !== undefined);
 
-    const joined = runtime.hydrate(host as Element);
+    const joined = runtime.hydrate(host);
 
-    host?.remove();
+    host.remove();
     releaseModule?.();
     await joined;
     await settle();
@@ -3131,7 +3021,7 @@ describe('islands placement guard', () => {
 describe('islands manual hydration of a scheduled generation', () => {
   test('the scan handle still owns the island after hydrate()', async () => {
     setBody('<div data-island="demo" data-client="idle"></div>');
-    const element = document.querySelector('[data-island]') as Element;
+    const element = getElement('[data-island]');
 
     let cleanupCalls = 0;
 
@@ -3159,7 +3049,7 @@ describe('islands manual hydration of a scheduled generation', () => {
 
   test('the scan cleanup cancels an adopted hydration in place', async () => {
     setBody('<div data-island="demo" data-client="idle"></div>');
-    const element = document.querySelector('[data-island]') as Element;
+    const element = getElement('[data-island]');
 
     let initCalls = 0;
 
@@ -3170,7 +3060,6 @@ describe('islands manual hydration of a scheduled generation', () => {
         return {
           init() {
             initCalls += 1;
-            return undefined;
           },
         };
       },
@@ -3193,7 +3082,7 @@ describe('islands manual hydration of a scheduled generation', () => {
 
   test('hydrate() inherits the scan placement rule', async () => {
     setBody('<div data-island="demo" data-client="idle"></div>');
-    const element = document.querySelector('[data-island]') as Element;
+    const element = getElement('[data-island]');
 
     let initCalls = 0;
 
@@ -3204,7 +3093,6 @@ describe('islands manual hydration of a scheduled generation', () => {
         return {
           init() {
             initCalls += 1;
-            return undefined;
           },
         };
       },
@@ -3227,7 +3115,7 @@ describe('islands manual hydration of a scheduled generation', () => {
 
   test('placement is checked while module resolution is pending', async () => {
     setBody('<div data-island="demo" data-client="idle"></div>');
-    const element = document.querySelector('[data-island]') as Element;
+    const element = getElement('[data-island]');
 
     let initCalls = 0;
     let releaseModule: (() => void) | undefined;
@@ -3242,7 +3130,6 @@ describe('islands manual hydration of a scheduled generation', () => {
         return {
           init() {
             initCalls += 1;
-            return undefined;
           },
         };
       },
@@ -3268,7 +3155,7 @@ describe('islands manual hydration of a scheduled generation', () => {
 
   test('an adopted generation still reports failures to onError', async () => {
     setBody('<div data-island="demo" data-client="idle"></div>');
-    const element = document.querySelector('[data-island]') as Element;
+    const element = getElement('[data-island]');
 
     const errors: unknown[] = [];
 
@@ -3298,7 +3185,7 @@ describe('islands manual hydration of a scheduled generation', () => {
 
   test('a queued visibility callback cannot double-report an adopted failure', async () => {
     setBody('<div data-island="demo" data-client="visible" id="host"></div>');
-    const element = document.querySelector('#host') as Element;
+    const element = getElement('#host');
 
     // A fake observer that keeps its callback invokable after disconnect(),
     // reproducing the queued-entry delivery Firefox and WebKit allow: per spec
@@ -3374,7 +3261,7 @@ describe('islands manual hydration of a scheduled generation', () => {
   ] as const) {
     test(`a direct hydrate after a failed ${strategy} scan stays caller-owned`, async () => {
       setBody(markup);
-      const element = document.querySelector('[data-island]') as Element;
+      const element = getElement('[data-island]');
 
       const errors: unknown[] = [];
 
@@ -3407,11 +3294,7 @@ describe('islands dispose(element)', () => {
         '<div data-island="manual" data-manual></div>',
     );
 
-    const manual = document.querySelector('[data-manual]');
-
-    if (!manual) {
-      throw new Error('Expected the manual island element to exist.');
-    }
+    const manual = getElement('[data-manual]');
 
     const inits: string[] = [];
     const cleanups: string[] = [];
@@ -3461,11 +3344,7 @@ describe('islands dispose(element)', () => {
   test('disposes a scan generation too, leaving that handle a no-op', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let initCalls = 0;
     let cleanupCalls = 0;
@@ -3503,11 +3382,7 @@ describe('islands dispose(element)', () => {
   test('a disposed element hydrates again as a fresh generation', async () => {
     setBody('<div data-island="demo"></div>');
 
-    const element = document.querySelector('[data-island="demo"]');
-
-    if (!element) {
-      throw new Error('Expected the island element to exist.');
-    }
+    const element = getElement('[data-island="demo"]');
 
     let initCalls = 0;
     let cleanupCalls = 0;
@@ -3546,8 +3421,8 @@ describe('islands dispose(element)', () => {
         '<div id="never" data-island="never"></div>',
     );
 
-    const live = document.querySelector('#live') as Element;
-    const never = document.querySelector('#never') as Element;
+    const live = getElement('#live');
+    const never = getElement('#never');
 
     let inits = 0;
     let cleanups = 0;

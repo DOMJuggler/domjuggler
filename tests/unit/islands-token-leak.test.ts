@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createIslandRuntime } from '../../src/islands/index.js';
+import { gc, isCollected } from './gc.js';
 
 // Heap-retention guard for the islands runtime: a failed or no-op hydration must
 // not pin its element in the runtime's internal `tokens` map. Like the other
@@ -8,26 +9,6 @@ import { createIslandRuntime } from '../../src/islands/index.js';
 // deterministic — the browser harness retains test objects too aggressively for
 // a reliable WeakRef check. The failure path only reads getAttribute, so a fake
 // element is enough; no DOM environment is needed.
-
-const gc = (globalThis as { gc?: () => void }).gc;
-
-// Resolves true once `ref`'s target has been collected. The leading await lets
-// the job that created the WeakRef finish first — V8 keeps recently referenced
-// objects alive within a turn — before each forced collection.
-async function isCollected(ref: WeakRef<object>): Promise<boolean> {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
-    gc?.();
-
-    if (ref.deref() === undefined) {
-      return true;
-    }
-  }
-
-  return false;
-}
 
 describe('islands token retention', () => {
   test.skipIf(typeof gc !== 'function')(

@@ -6,23 +6,7 @@ import {
   disposeOwner,
   runWithOwner,
 } from '../../src/internal/owner.js';
-
-const gc = (globalThis as { gc?: () => void }).gc;
-
-async function isCollected(ref: WeakRef<object>): Promise<boolean> {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
-    gc?.();
-
-    if (ref.deref() === undefined) {
-      return true;
-    }
-  }
-
-  return false;
-}
+import { gc, isCollected } from './gc.js';
 
 function disposerFor(owner: ReturnType<typeof createOwner>): () => void {
   return () => disposeOwner(owner);
