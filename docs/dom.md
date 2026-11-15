@@ -293,7 +293,7 @@ Notes:
 - declaration priority is outside this helper's model; use a stylesheet or
   `node.style.setProperty(name, value, "important")` when priority is required
 
-## `on(target, type, handler, options)`
+## `on(target, type, handler, options?)`
 
 Adds an event listener and returns cleanup.
 

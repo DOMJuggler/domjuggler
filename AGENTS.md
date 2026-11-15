@@ -103,9 +103,10 @@ release does not by itself authorize publishing it.
 
 `CHANGELOG.md` is maintained manually, under the standard `Added`, `Changed`,
 `Deprecated`, `Removed`, `Fixed`, and `Security` headings, creating only the
-headings needed. Do not add noise for tests, internal refactors, wording-only
-documentation, or dev-dependency updates unless they change the supported
-package, contributor workflow, or user-visible behavior.
+headings needed. The initial 0.1.0 entry needs none, since there is no earlier
+release to change from. Do not add noise for tests, internal refactors,
+wording-only documentation, or dev-dependency updates unless they change the
+supported package, contributor workflow, or user-visible behavior.
 
 **Before 0.1.0 publishes, `## [0.1.0] - Unreleased` is the only section, and it
 is the one you edit.** Nothing has shipped, so there is no released behavior to

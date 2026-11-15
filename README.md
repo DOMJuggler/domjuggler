@@ -28,11 +28,11 @@ Gzipped and minified, counting each entry's full import closure:
 
 | Import | Gzip |
 | --- | --- |
-| `domjuggler` — everything | 7.23 KB |
-| `domjuggler/core` — reactivity only | 2.50 KB |
-| `domjuggler/dom` | 5.10 KB |
+| `domjuggler` — everything | 7.29 KB |
+| `domjuggler/core` — reactivity only | 2.52 KB |
+| `domjuggler/dom` | 5.13 KB |
 | `domjuggler/islands` | 2.52 KB |
-| `domjuggler/standalone` — single file, no bundler | 5.87 KB |
+| `domjuggler/standalone` — single file, no bundler | 5.89 KB |
 
 Zero runtime dependencies. `npm run size` reproduces this table, and per-entry
 budgets gate CI — smallness is a product claim, not an accident.
@@ -48,7 +48,7 @@ self-contained file into a static site — see
 [Browser without a bundler](https://github.com/domjuggler/domjuggler/blob/main/docs/browser-without-bundler.md).
 
 ```html
-<!-- No install, no bundler — load it from a CDN (after publish): -->
+<!-- No install, no bundler — load it from a CDN: -->
 <script type="module">
   import { signal, enhance, on, text } from "https://esm.sh/domjuggler@0.1.0";
 </script>

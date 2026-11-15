@@ -106,7 +106,8 @@ A *literal* absolute specifier behaves differently: `import("/islands/counter.js
 is resolved against the project root, so it bundles normally when the source
 sits there and fails the build outright (`Module not found`) when it does not.
 That makes it workable but brittle — it silently couples your resolver to the
-project's root layout, which is why the allowlist above uses `./`.
+project's root layout, which is why the
+[allowlist](#treat-island-names-and-props-as-untrusted) below uses `./`.
 
 `idleTimeout` is forwarded as the maximum wait for `requestIdleCallback`.
 `visibleRootMargin` is forwarded to `IntersectionObserver`, so a positive
@@ -459,8 +460,12 @@ const runtime = createIslandRuntime({
 `resolve` must throw for unknown names rather than return `undefined`.
 Returning `undefined` or any value without a supported `init` export is a
 hydration failure: scheduled paths report it through `onError`, while direct
-`hydrate(element)` calls reject. With a bundler,
-`import.meta.glob("/islands/*.js")` generates the same allowlist automatically.
+`hydrate(element)` calls reject.
+
+On Vite, `import.meta.glob("./islands/*.js")` builds this kind of map for you,
+with one chunk per island. Its keys are file paths such as
+`"./islands/counter.js"`, not bare names, so look the name up as
+`` modules[`./islands/${name}.js`] `` and throw when nothing matches.
 
 Two related rules:
 

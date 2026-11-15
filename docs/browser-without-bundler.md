@@ -150,7 +150,7 @@ deployment root. Under a bundler the trade-offs are different — see
 </div>
 
 <script type="module">
-  import { createIslandRuntime } from "./vendor/domjuggler.js";
+  import { createIslandRuntime } from "/vendor/domjuggler.js";
 
   const runtime = createIslandRuntime({
     resolve: (name) => {
@@ -166,13 +166,14 @@ deployment root. Under a bundler the trade-offs are different — see
 </script>
 ```
 
-Each island module imports domjuggler the same way — by relative path to the
-vendored file, or via the import map:
+Each island module imports domjuggler from the same URL as the page —
+`/vendor/domjuggler.js` here — or through the import map. What has to match is
+the resolved URL: two different URLs load two copies of the reactive graph (see
+[One instance per page](./architecture.md#one-instance-per-page)).
 
 ```js
 // /islands/counter.js
-import { signal } from "/vendor/domjuggler.js";
-import { mount, on, text } from "/vendor/domjuggler.js";
+import { mount, on, signal, text } from "/vendor/domjuggler.js";
 
 function readStart(props) {
   if (!props || typeof props !== "object") return 0;

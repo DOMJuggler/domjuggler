@@ -9,7 +9,8 @@
       "!!.vitest",
       "!!coverage",
       "!!playwright-report",
-      "!!test-results"
+      "!!test-results",
+      "!**/*.md"
     ],
     "ignoreUnknown": true
   },

@@ -5,18 +5,9 @@ All notable changes to domjuggler are recorded here. This file follows the
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is maintained
 manually.
 
-domjuggler has not been published yet. Until 0.1.0 ships there is one section,
-below, and it describes the release as it will ship rather than the path taken
-to get there: further user-visible changes are folded into it — condensing the
-existing wording — instead of accumulating under a separate `Unreleased`
-heading or bumping the version. Entry-by-entry flow starts once 0.1.0 is on
-npm.
-
 ## [0.1.0] - Unreleased
 
-Initial release.
-
-### Added
+Initial release. It includes:
 
 - Reactive core: `signal()` with `Object.is` write equality, lazy cached
   `memo()`, `effect()` with automatic reruns and per-run cleanup, `batch()`,
