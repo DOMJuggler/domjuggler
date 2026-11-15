@@ -142,7 +142,12 @@ export function init(element, props) {
     const countEl = root.querySelector("[data-count]");
     const button = root.querySelector("[data-increment]");
 
-    if (!countEl || !button) return;
+    // A failing init() reaches the runtime's onError with this message.
+    if (!countEl || !button) {
+      throw new Error(
+        "The counter island needs [data-count] and [data-increment] inside it.",
+      );
+    }
 
     button.disabled = false;
     onCleanup(() => {

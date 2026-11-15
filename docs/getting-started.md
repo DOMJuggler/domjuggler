@@ -336,10 +336,11 @@ export function init(element, props) {
 }
 ```
 
-In every example above, `count`/`setCount` come from `signal()` — they are
-reactive state, not DOM nodes. The nodes are `root` / `element` — the container
-you pass in, such as the element matched by `#app` — and whatever you select
-from `scope` (when enhancing) or create inside the callback (when mounting).
+In every example above, `count`/`setCount` and `subscribed`/`setSubscribed`
+come from `signal()` — they are reactive state, not DOM nodes. The nodes are
+`root` / `form` / `element` — the container you pass in, such as the element
+matched by `#app` — and whatever you select from `scope` (when enhancing) or
+create inside the callback (when mounting).
 
 Read next:
 
