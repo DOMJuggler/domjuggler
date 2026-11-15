@@ -10,7 +10,9 @@ if (root) {
     const button = scope.querySelector('[data-increment]');
 
     if (!label || !button) {
-      return;
+      throw new Error(
+        '[data-counter-button] needs [data-count] and [data-increment] inside it.',
+      );
     }
 
     text(label, count);

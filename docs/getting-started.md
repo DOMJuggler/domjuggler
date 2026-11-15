@@ -72,16 +72,19 @@ import { enhance, on, text } from "domjuggler/dom";
 
 const root = document.querySelector("[data-counter]");
 
+// The counter is optional on a page; its parts are not.
 if (root) {
-  const [count, setCount] = signal(0);
-
   const cleanup = enhance(root, (scope) => {
     const label = scope.querySelector("[data-count]");
     const button = scope.querySelector("[data-increment]");
 
     if (!label || !button) {
-      return;
+      throw new Error(
+        "[data-counter] needs [data-count] and [data-increment] inside it.",
+      );
     }
+
+    const [count, setCount] = signal(Number(label.textContent));
 
     text(label, count);
     on(button, "click", () => setCount((value) => value + 1));
@@ -94,10 +97,67 @@ if (root) {
 
 What happens:
 
-- `signal(0)` creates reactive state
+- `signal(Number(label.textContent))` creates reactive state, starting from the
+  count the server rendered
 - `text(label, count)` keeps the label synced to the signal
 - `on(button, "click", handler)` registers an event listener
 - `enhance()` owns the binding and listener cleanup
+- a counter that is on the page but missing a part throws an error naming it.
+  `enhance()` disposes whatever setup had created and rethrows, so the error
+  reaches the console instead of leaving a widget that silently does nothing
+
+### Start From The State On The Page
+
+Server-rendered markup and form controls already hold the starting state, so
+read it from them instead of repeating it in JavaScript:
+
+- read before you bind: an accessor binding writes its node as soon as it is
+  created, so reading `label.textContent` after `text(label, count)` returns
+  the signal's value, not the server's
+- read live properties (`value`, `checked`, `selectedIndex`), not attributes:
+  the user may have typed before the script loaded, and browsers restore form
+  state on reload and on back/forward navigation
+- parse explicitly — `Number(…)`, a `data-*` attribute, JSON — and decide what
+  an unexpected value means
+
+```html
+<form data-newsletter>
+  <label><input type="checkbox" name="subscribe" checked /> Subscribe</label>
+  <p data-summary>You are subscribed.</p>
+</form>
+```
+
+```js verify
+import { signal } from "domjuggler/core";
+import { enhance, on, text } from "domjuggler/dom";
+
+const form = document.querySelector("[data-newsletter]");
+
+if (form) {
+  enhance(form, (scope) => {
+    const checkbox = scope.querySelector("input[name='subscribe']");
+    const summary = scope.querySelector("[data-summary]");
+
+    if (!(checkbox instanceof HTMLInputElement) || !summary) {
+      throw new Error(
+        "[data-newsletter] needs a subscribe checkbox and [data-summary].",
+      );
+    }
+
+    // The live property, not the attribute: a restored form can differ from
+    // the markup the server sent.
+    const [subscribed, setSubscribed] = signal(checkbox.checked);
+
+    text(summary, () =>
+      subscribed() ? "You are subscribed." : "You are not subscribed.",
+    );
+    on(checkbox, "change", () => setSubscribed(checkbox.checked));
+  });
+}
+```
+
+The [reactive-bindings](../examples/reactive-bindings/README.md) example seeds a
+text field the same way.
 
 ## Mount Owned DOM
 
@@ -171,6 +231,13 @@ For DOM that appears, disappears, or repeats, use the anchored region operators
 anchors and update only that slice — `when()` swaps branches when the condition
 flips, and `each()` reconciles a keyed list. See the
 [DOM Guide](./dom.md) and [Recipes](./recipes.md) for details.
+
+Neither discovers or hydrates existing markup. They render what their callbacks
+return, and those nodes become region-owned: removed when their branch or row
+is disposed. `each()` over a list that already holds server rows therefore adds
+its own rows after them. Either enhance server-rendered rows in place, or let
+`each()` own a list that arrives empty — see
+[Server-rendered lists](./dom.md#server-rendered-lists).
 
 ## Use Islands When Activation Should Be Deferred
 

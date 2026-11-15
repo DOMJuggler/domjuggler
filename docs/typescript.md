@@ -307,8 +307,12 @@ export const init: IslandInit = (element, props) => {
     const output = scope.querySelector("[data-count]");
     const inc = scope.querySelector("[data-inc]");
 
-    if (output) text(output, () => String(count()));
-    if (inc) on(inc, "click", () => setCount((n) => n + 1));
+    if (!output || !inc) {
+      throw new Error("The counter island needs [data-count] and [data-inc].");
+    }
+
+    text(output, () => String(count()));
+    on(inc, "click", () => setCount((n) => n + 1));
   });
 };
 ```

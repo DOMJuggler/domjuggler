@@ -29,7 +29,6 @@
       } from 'https://esm.sh/domjuggler@0.1.0';
 
       const counter = document.querySelector('[data-counter]');
-      const [count, setCount] = signal(0);
 
       if (counter) {
         enhance(counter, (root) => {
@@ -37,8 +36,13 @@
           const button = root.querySelector('[data-increment]');
 
           if (!countEl || !button) {
-            return;
+            throw new Error(
+              '[data-counter] needs [data-count] and [data-increment] inside it.',
+            );
           }
+
+          // Start from the count the server rendered.
+          const [count, setCount] = signal(Number(countEl.textContent));
 
           text(countEl, count);
           on(button, 'click', () => setCount((n) => n + 1));

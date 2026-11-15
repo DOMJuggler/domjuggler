@@ -10,8 +10,9 @@ manually.
 Initial release. It includes:
 
 - Reactive core: `signal()` with `Object.is` write equality, lazy cached
-  `memo()`, `effect()` with automatic reruns and per-run cleanup, `batch()`,
-  `untrack()`, `onCleanup()`, and `root()` as a disposable ownership boundary.
+  `memo()`, `effect()` with automatic reruns, per-run cleanup, and pending
+  effects flushed in creation order, `batch()`, `untrack()`, `onCleanup()`,
+  and `root()` as a disposable ownership boundary.
   Effects and roots are synchronous by contract; a Promise-returning callback
   is rejected rather than silently losing tracking and cleanup ownership.
 - DOM bindings that accept either a static value or an accessor and return a
@@ -20,10 +21,13 @@ Initial release. It includes:
 - `enhance()` for behavior over existing server-rendered HTML, and `mount()`
   for containers the client runtime owns (children are cleared before setup).
 - Anchored regions between paired comment anchors: `when()` for conditionals
-  and keyed `each()` for lists, each with one owner scope per branch or row.
-  `each()` passes live item and index accessors to `render` and uses native
-  `moveBefore()` where available, so reordering preserves focus and media
-  state; `insertBefore()` remains the fallback.
+  and keyed `each()` for lists, each with one owner scope per branch or row. A
+  region's controlling effect runs before the bindings inside it, so a branch
+  or row is disposed before its bindings can react to the state that removed
+  it. `each()` passes live item and index accessors to `render` and moves only
+  the rows whose relative order changed, using native `moveBefore()` where
+  available so moved rows keep focus and media state; `insertBefore()` remains
+  the fallback.
 - Islands runtime via `createIslandRuntime()`: `scan()`, `hydrate()`,
   `dispose()`, and `destroy()`, with `load` / `idle` / `visible` / `media`
   activation strategies, `idleTimeout` and `visibleRootMargin` options, an

@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { onCleanup, signal } from '../../src/core/index.js';
+import {
+  batch,
+  effect,
+  memo,
+  onCleanup,
+  signal,
+} from '../../src/core/index.js';
 import { each, enhance, text, when } from '../../src/dom/index.js';
 
 function el(tag: string, textContent?: string): HTMLElement {
@@ -476,6 +482,305 @@ function setupList(initial: readonly string[]): ListHarness {
     setItems,
   };
 }
+
+interface ChildListChanges {
+  readonly added: Node[];
+  readonly removed: Node[];
+}
+
+// Records what an update does to `parent`'s children. A move — through native
+// moveBefore() or the insertBefore() fallback — is recorded as a removal plus
+// an insertion, so `added` holds every node that was inserted or moved.
+function childListChanges(parent: Node, update: () => void): ChildListChanges {
+  const observer = new MutationObserver(() => {});
+  observer.observe(parent, { childList: true });
+
+  try {
+    update();
+    const records = observer.takeRecords();
+
+    return {
+      added: records.flatMap((record) => [...record.addedNodes]),
+      removed: records.flatMap((record) => [...record.removedNodes]),
+    };
+  } finally {
+    observer.disconnect();
+  }
+}
+
+function keysOf(nodes: readonly Node[]): (string | undefined)[] {
+  return nodes.map((node) => (node as HTMLElement).dataset.key);
+}
+
+// O(n²) oracle, deliberately independent of the patience sort under test.
+function longestIncreasingLength(values: readonly number[]): number {
+  const lengths = values.map(() => 1);
+
+  for (let index = 1; index < values.length; index += 1) {
+    for (let before = 0; before < index; before += 1) {
+      if ((values[before] as number) < (values[index] as number)) {
+        lengths[index] = Math.max(
+          lengths[index] as number,
+          (lengths[before] as number) + 1,
+        );
+      }
+    }
+  }
+
+  return Math.max(0, ...lengths);
+}
+
+describe('each() moves only rows whose relative order changed', () => {
+  test('removing the first and last rows moves no retained row', () => {
+    const list = setupList(['a', 'b', 'c', 'd', 'e', 'f']);
+
+    const changes = childListChanges(list.root, () =>
+      list.setItems(['b', 'c', 'd', 'e']),
+    );
+
+    expect(keysOf(changes.added)).toEqual([]);
+    expect(keysOf(changes.removed)).toEqual(['a', 'f']);
+    expect(list.order()).toEqual(['b', 'c', 'd', 'e']);
+  });
+
+  test('moving the last row to the front moves only that row', () => {
+    const list = setupList(['a', 'b', 'c', 'd', 'e']);
+
+    const changes = childListChanges(list.root, () =>
+      list.setItems(['e', 'a', 'b', 'c', 'd']),
+    );
+
+    expect(keysOf(changes.added)).toEqual(['e']);
+    expect(keysOf(changes.removed)).toEqual(['e']);
+    expect(list.order()).toEqual(['e', 'a', 'b', 'c', 'd']);
+  });
+
+  test('swapping two distant rows moves exactly those two', () => {
+    const list = setupList(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    const swapped = ['a', 'g', 'c', 'd', 'e', 'f', 'b', 'h'];
+
+    const changes = childListChanges(list.root, () => list.setItems(swapped));
+
+    expect(keysOf(changes.added).sort()).toEqual(['b', 'g']);
+    expect(list.order()).toEqual(swapped);
+  });
+
+  test('new rows are inserted once, straight into place, among unmoved rows', () => {
+    const list = setupList(['a', 'b', 'c', 'd', 'e']);
+
+    const changes = childListChanges(list.root, () =>
+      list.setItems(['b', 'x', 'c', 'y', 'd']),
+    );
+
+    expect(keysOf(changes.added)).toEqual(['x', 'y']);
+    expect(keysOf(changes.removed)).toEqual(['a', 'e']);
+    expect(list.order()).toEqual(['b', 'x', 'c', 'y', 'd']);
+    expect(list.created).toEqual(['a', 'b', 'c', 'd', 'e', 'x', 'y']);
+  });
+
+  test('reversing moves every row but one', () => {
+    const list = setupList(['a', 'b', 'c', 'd']);
+
+    const changes = childListChanges(list.root, () =>
+      list.setItems(['d', 'c', 'b', 'a']),
+    );
+
+    expect(changes.added).toHaveLength(3);
+    expect(changes.removed).toHaveLength(3);
+    expect(list.order()).toEqual(['d', 'c', 'b', 'a']);
+  });
+
+  test('a multi-node row moves all of its nodes, and only when reordered', () => {
+    const root = el('div');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item) => {
+          const fragment = document.createDocumentFragment();
+          fragment.append(el('span', `${item()}1`), el('span', `${item()}2`));
+          return fragment;
+        },
+      );
+    });
+
+    const changes = childListChanges(root, () => setItems(['c', 'a', 'b']));
+
+    expect(changes.added.map((node) => node.textContent)).toEqual(['c1', 'c2']);
+    expect(
+      [...root.querySelectorAll('span')].map((span) => span.textContent),
+    ).toEqual(['c1', 'c2', 'a1', 'a2', 'b1', 'b2']);
+  });
+
+  test('a row that renders nothing never forces a visible row to move', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['ghost', 'a', 'b']);
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item) => {
+          if (item() === 'ghost') {
+            return null;
+          }
+
+          const li = el('li', item());
+          li.dataset.key = item();
+          return li;
+        },
+      );
+    });
+
+    // Only the node-less row changed place, so no visible row has to move.
+    const changes = childListChanges(root, () => setItems(['a', 'ghost', 'b']));
+
+    expect(changes.added).toEqual([]);
+    expect([...root.children].map((li) => li.textContent)).toEqual(['a', 'b']);
+  });
+
+  test('a render failure during a reorder leaves committed rows in their old order', () => {
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
+
+    const stop = each(
+      root,
+      items,
+      (item) => item,
+      (item) => {
+        if (item() === 'bad') {
+          throw new Error('row render failed');
+        }
+
+        return el('li', item());
+      },
+    );
+
+    // `c` has to move, but `bad` renders before any row does.
+    expect(() => setItems(['c', 'bad', 'a', 'b'])).toThrow('row render failed');
+    expect([...root.children].map((li) => li.textContent)).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+
+    stop();
+  });
+
+  test('a reordered row detached by external code is reinserted, never used as an anchor', () => {
+    const list = setupList(['a', 'b', 'c', 'd']);
+    const detached = list.nodeFor('b');
+
+    detached?.remove();
+
+    // Still attached, `b` would stay put on the longest in-order run and
+    // anchor the new row `x`; detached, it has to move instead.
+    expect(() => list.setItems(['c', 'a', 'x', 'b', 'd'])).not.toThrow();
+    expect(list.order()).toEqual(['c', 'a', 'x', 'b', 'd']);
+    expect(list.nodeFor('b')).toBe(detached);
+  });
+
+  test('seeded updates move exactly the rows a minimal reorder must move', () => {
+    const keyPool = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+    const list = setupList(['a', 'b', 'c', 'd', 'e']);
+    let randomState = 0xc0ffee;
+
+    const nextRandom = (limit: number): number => {
+      randomState = (Math.imul(randomState, 1_664_525) + 1_013_904_223) >>> 0;
+      return randomState % limit;
+    };
+
+    for (let step = 0; step < 80; step += 1) {
+      const shuffled = [...keyPool];
+
+      for (let index = shuffled.length - 1; index > 0; index -= 1) {
+        const other = nextRandom(index + 1);
+        const held = shuffled[index] as string;
+        shuffled[index] = shuffled[other] as string;
+        shuffled[other] = held;
+      }
+
+      const next = shuffled.slice(0, nextRandom(keyPool.length + 1));
+      const previous = list.order() as string[];
+      const kept = next.filter((key) => previous.includes(key));
+      const minimalMoves =
+        kept.length -
+        longestIncreasingLength(kept.map((key) => previous.indexOf(key)));
+
+      const changes = childListChanges(list.root, () => list.setItems(next));
+      const added = keysOf(changes.added) as string[];
+      const moved = added.filter((key) => previous.includes(key));
+
+      expect(list.order()).toEqual(next);
+      expect(moved).toHaveLength(minimalMoves);
+      // Every new row is inserted exactly once and never moved afterwards.
+      expect(added.filter((key) => !previous.includes(key)).sort()).toEqual(
+        next.filter((key) => !previous.includes(key)).sort(),
+      );
+      expect((keysOf(changes.removed) as string[]).sort()).toEqual(
+        [...previous.filter((key) => !next.includes(key)), ...moved].sort(),
+      );
+    }
+  });
+
+  test('an untouched row keeps focus without native moveBefore()', () => {
+    // WebKit has no moveBefore(), and its insertBefore() fallback drops focus
+    // from any row it moves. Shadowing the method on this parent puts every
+    // engine on that path, so focus survives only if the row is not moved.
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>([
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+    ]);
+
+    Object.defineProperty(root, 'moveBefore', {
+      configurable: true,
+      value: undefined,
+    });
+    document.body.append(root);
+
+    try {
+      enhance(root, () => {
+        each(
+          root,
+          items,
+          (item) => item,
+          (item) => {
+            const li = el('li');
+            const input = document.createElement('input');
+            input.dataset.key = item();
+            li.append(input);
+            return li;
+          },
+        );
+      });
+
+      const focused = root.querySelector<HTMLInputElement>('[data-key="c"]');
+      focused?.focus();
+      expect(document.activeElement).toBe(focused);
+
+      // Removing the first and last rows leaves every other row in place.
+      setItems(['b', 'c', 'd']);
+      expect(document.activeElement).toBe(focused);
+
+      // Moving another row to the front moves that row alone.
+      setItems(['d', 'b', 'c']);
+      expect(document.activeElement).toBe(focused);
+      expect(
+        [...root.querySelectorAll('input')].map((input) => input.dataset.key),
+      ).toEqual(['d', 'b', 'c']);
+    } finally {
+      root.remove();
+    }
+  });
+});
 
 describe('each', () => {
   test('renders items in order', () => {
@@ -1398,6 +1703,262 @@ describe('each', () => {
     expect(() => setItems(['new'])).toThrow('replacement rollback failed');
     expect([...cleaned].sort()).toEqual(['new', 'old']);
     expect(root.childNodes).toHaveLength(0);
+  });
+});
+
+describe('region controllers run before the bindings they own', () => {
+  // Every scenario first reruns the controlling effect through an input its
+  // branch never reads. A rerun re-tracks the controller's sources, which
+  // moves it behind the branch's own bindings in subscription order — the
+  // order the flush used to follow.
+  interface User {
+    readonly name: string;
+    readonly roles: readonly string[];
+  }
+
+  const ada: User = { name: 'Ada', roles: ['admin', 'author'] };
+
+  // A guarded `when()` whose branch binding assumes the guard, as
+  // `text(p, () => user()!.name)` does. Records every user the binding saw.
+  function setupGuardedBranch() {
+    const root = el('main');
+    const [tab, setTab] = signal('profile');
+    const [user, setUser] = signal<User | null>(ada);
+    const observed: (User | null)[] = [];
+
+    enhance(root, () => {
+      when(
+        root,
+        () => tab() !== 'settings' && user() !== null,
+        () => {
+          const p = el('p');
+          text(p, () => {
+            const current = user();
+            observed.push(current);
+            return (current as User).name;
+          });
+          return p;
+        },
+        () => el('p', 'signed out'),
+      );
+    });
+
+    return { observed, root, setTab, setUser };
+  }
+
+  test('a when() branch binding never runs against the state that removes it', () => {
+    const branch = setupGuardedBranch();
+
+    branch.setTab('billing');
+    expect(() => branch.setUser(null)).not.toThrow();
+
+    expect(branch.observed).toEqual([ada]);
+    expect(branch.root.textContent).toBe('signed out');
+  });
+
+  test('a memo condition settles before the branch bindings run', () => {
+    const [tab, setTab] = signal('profile');
+    const [user, setUser] = signal<User | null>(ada);
+    const visible = memo(() => tab() !== 'settings' && user() !== null);
+    const root = el('main');
+    const observed: (User | null)[] = [];
+
+    enhance(root, () => {
+      when(root, visible, () => {
+        const p = el('p');
+        text(p, () => {
+          const current = user();
+          observed.push(current);
+          return (current as User).name;
+        });
+        return p;
+      });
+    });
+
+    setTab('billing');
+    expect(() => setUser(null)).not.toThrow();
+
+    expect(observed).toEqual([ada]);
+    expect(root.querySelector('p')).toBeNull();
+  });
+
+  test('a batch settles the controller before the branch bindings', () => {
+    const branch = setupGuardedBranch();
+
+    branch.setTab('billing');
+
+    // Writing the guarded state first notifies the binding before the
+    // controller.
+    expect(() =>
+      batch(() => {
+        branch.setUser(null);
+        branch.setTab('profile');
+      }),
+    ).not.toThrow();
+
+    expect(branch.observed).toEqual([ada]);
+    expect(branch.root.textContent).toBe('signed out');
+  });
+
+  test('state written mid-flush by a younger effect still settles the controller first', () => {
+    const root = el('main');
+    const [tab, setTab] = signal('profile');
+    const [user, setUser] = signal<User | null>(ada);
+    const [session, setSession] = signal(true);
+    const observed: (User | null)[] = [];
+
+    enhance(root, () => {
+      when(
+        root,
+        () => tab() !== 'settings' && user() !== null,
+        () => {
+          const p = el('p');
+          text(p, () => {
+            const current = user();
+            observed.push(current);
+            return (current as User).name;
+          });
+          return p;
+        },
+      );
+
+      // Created after the region, so it is younger than every binding in the
+      // branch, and it writes the guarded state while the flush is running.
+      effect(() => {
+        if (!session()) {
+          setUser(null);
+        }
+      });
+    });
+
+    setTab('billing');
+    expect(() => setSession(false)).not.toThrow();
+
+    expect(observed).toEqual([ada]);
+    expect(root.querySelector('p')).toBeNull();
+  });
+
+  test('an outer branch is removed before the regions nested inside it update', () => {
+    const root = el('main');
+    const [tab, setTab] = signal('profile');
+    const [user, setUser] = signal<User | null>(ada);
+    const observed: (User | null)[] = [];
+    const guardedUser = (): User => {
+      const current = user();
+      observed.push(current);
+      return current as User;
+    };
+
+    enhance(root, () => {
+      when(
+        root,
+        () => tab() !== 'settings' && user() !== null,
+        () => {
+          const list = el('ul');
+
+          // The nested list and its rows both assume the outer guard.
+          each(
+            list,
+            () => guardedUser().roles,
+            (role) => role,
+            (role) => {
+              const li = el('li');
+              text(li, () => `${guardedUser().name}: ${role()}`);
+              return li;
+            },
+          );
+
+          return list;
+        },
+      );
+    });
+
+    expect(root.textContent).toBe('Ada: adminAda: author');
+    observed.length = 0;
+
+    setTab('billing');
+    expect(() => setUser(null)).not.toThrow();
+
+    expect(observed).toEqual([]);
+    expect(root.querySelector('ul')).toBeNull();
+  });
+
+  test('an each() row is removed before its bindings read the entry it was removed for', () => {
+    const root = el('ul');
+    const [entries, setEntries] = signal<
+      Readonly<Record<string, { readonly title: string }>>
+    >({ a: { title: 'one' }, b: { title: 'two' } });
+    const [query, setQuery] = signal('');
+    const observed: (string | undefined)[] = [];
+
+    enhance(root, () => {
+      each(
+        root,
+        () =>
+          Object.keys(entries()).filter((id) =>
+            entries()[id]?.title.includes(query()),
+          ),
+        (id) => id,
+        (id) => {
+          const li = el('li');
+          text(li, () => {
+            const entry = entries()[id()];
+            observed.push(entry?.title);
+            return (entry as { readonly title: string }).title;
+          });
+          return li;
+        },
+      );
+    });
+
+    observed.length = 0;
+
+    // Both titles still match, so only the list effect reruns.
+    setQuery('o');
+    expect(() => setEntries({ a: { title: 'one' } })).not.toThrow();
+
+    expect(observed).toEqual(['one']);
+    expect([...root.children].map((li) => li.textContent)).toEqual(['one']);
+  });
+
+  test('retained each() rows read their updated index, never the stale one', () => {
+    const root = el('ul');
+    const [todos, setTodos] = signal<readonly string[]>(['a', 'b', 'c', 'd']);
+    const [revision, setRevision] = signal(0);
+    const observed: (string | undefined)[] = [];
+
+    enhance(root, () => {
+      each(
+        root,
+        () => {
+          revision();
+          return todos();
+        },
+        (todo) => todo,
+        (_todo, index) => {
+          const li = el('li');
+          text(li, () => {
+            const value = todos()[index()];
+            observed.push(value);
+            return value;
+          });
+          return li;
+        },
+      );
+    });
+
+    // Reruns only the list effect: every row keeps its item and index.
+    setRevision(1);
+    observed.length = 0;
+
+    setTodos(['b', 'c', 'd']);
+
+    expect(observed).toEqual(['b', 'c', 'd']);
+    expect([...root.children].map((li) => li.textContent)).toEqual([
+      'b',
+      'c',
+      'd',
+    ]);
   });
 });
 

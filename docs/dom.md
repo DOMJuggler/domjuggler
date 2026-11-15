@@ -112,13 +112,15 @@ comes from*, and it has consequences beyond the decision rule.
   readers without JavaScript, and for avoiding layout shift
 - but it couples your setup to that markup's structure: if a template renames or
   restructures an element your setup queries, that drift surfaces only in your
-  own selector code. The bindings themselves take a real node — `text()`,
-  `attr()`, and the rest throw if you hand them `null` — so an unguarded
-  `scope.querySelector(...)` that no longer matches throws, while a guarded
-  selector (`const el = scope.querySelector(...); if (!el) return;`) silently
-  skips its binding. domjuggler ships no dev-only warning for a missing target
-  (a deliberate choice — no zero-cost mechanism reaches the no-bundler
-  audience), so the markup contract is yours to keep
+  own selector code. The bindings themselves take a real node, so an unchecked
+  `scope.querySelector(...)` that no longer matches fails with an opaque
+  `TypeError` from inside the binding, and a check that quietly returns leaves
+  a dead widget with no error at all. Check the parts a widget requires and
+  throw an error that names them, as the
+  [Getting started](./getting-started.md#enhance-existing-html) counter does.
+  domjuggler ships no dev-only warning for a missing target (a deliberate
+  choice — no zero-cost mechanism reaches the no-bundler audience), so the
+  markup contract is yours to keep, and that check is how you keep it
 
 `mount()` renders the region from the client:
 
@@ -365,6 +367,12 @@ Behavior:
   explicit `effect()`
 - the active branch runs inside its own owner scope; swapping disposes the
   outgoing branch's effects, cleanups, and DOM before the next branch renders
+- the region's controlling effect runs before the effects inside its branches,
+  so a swap disposes the outgoing branch before any of its bindings can react to
+  the state that removed it: `text(p, () => user().name)` inside
+  `when(scope, () => user() !== null, …)` never runs against a `null` user. The
+  condition must be computed from signals and memos — see
+  [Effect order](./core.md#effect-order)
 - it re-renders only when the boolean actually flips, so an upstream change that
   leaves the condition unchanged keeps the current branch and its state
 - only the region between the anchors is touched; surrounding markup is left
@@ -419,14 +427,23 @@ Behavior:
 - identity comes from `key`, so a row survives reorders rather than being
   re-rendered; same-key replacements update `item()`, and reorders update
   `index()`
-- on browsers with `ParentNode.moveBefore()`, row moves preserve state such as
-  focus, animations, media playback, and iframe state; the WebKit fallback
-  preserves keyed DOM identity and order but cannot guarantee those stateful
-  moves until the native API is available
+- rows that keep their relative order are never moved, on any engine:
+  insertions and removals move no retained row, and a reorder keeps the largest
+  set of rows still in relative order where they are and moves the rest — the
+  fewest moves the new order allows. New rows are inserted once, straight into
+  place
+- on browsers with `ParentNode.moveBefore()`, the rows that do move keep state
+  such as focus, animations, media playback, and iframe state; the WebKit
+  fallback preserves keyed DOM identity and order but cannot guarantee those
+  stateful moves until the native API is available
 - each row runs inside its own owner scope; removing an item disposes that
   scope's effects, cleanups, and DOM
-- reconciliation uses start/end synchronisation plus a keyed map for the middle;
-  it favors correctness and linear common cases over minimal DOM moves
+- the list's controlling effect runs before the rows' own bindings: a removed
+  row is disposed before its bindings can react to the change that removed it,
+  and retained rows' bindings run after `item()` and `index()` are updated
+- markup already in `parent` is not discovered or hydrated; the nodes a row's
+  render returns become region-owned and are removed with that row — see
+  [Server-rendered lists](#server-rendered-lists)
 - calling the returned cleanup from a later `list`, `key`, `render`, or outgoing
   row-cleanup callback stops that reconciliation without a structural DOM error;
   any rows created by the interrupted attempt are rolled back, the region
@@ -465,6 +482,29 @@ a `render` or `fallback` callback stays fully supported: its children are adopte
 and tracked individually, so building a row in a fragment and handing it to
 `each()` works as before. A `ShadowRoot` is also a valid parent, because it never
 empties.
+
+## Server-rendered lists
+
+`when()` and `each()` do not automatically discover or hydrate existing markup.
+Their anchors go after the parent's existing children (or before
+`options.before`), and they render only what their callbacks return. Nodes
+returned by a render callback become region-owned — moved between the anchors
+and removed when that branch or row is disposed — whether the callback built
+them or found them in the page. So `each()` over a `<ul>` that already holds
+server rows, with a render that builds new nodes, adds a second copy of every
+row after them.
+
+Give each list one owner:
+
+- **The server owns the rows.** Keep them as plain HTML and `enhance()` them in
+  place: one delegated listener on the list (see
+  [`on()`](#ontarget-type-handler-options)) plus per-row bindings where a row
+  needs live state. Rows inserted later need the same enhancement.
+- **The client owns the rows.** Render the list with `each()`, and have the
+  server send it empty, or with placeholder content that `mount()` clears. Seed
+  the data from markup rendered for that purpose — a `data-*` attribute, or JSON
+  in a `<script type="application/json">` element — not by reading it back out
+  of rows you are about to replace.
 
 ## Region render failures
 

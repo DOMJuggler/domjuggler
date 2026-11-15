@@ -47,9 +47,10 @@ reconciliation performance.
 ## Reactive Design Rules
 
 The core runtime is a hybrid push-pull graph with lazy memos, synchronous
-outer-batch flushing, effect queue deduplication, `Object.is` equality for
-signal writes, explicit `check`/`dirty` states for diamond graphs, and
-owner-tree disposal propagation.
+outer-batch flushing, effect queue deduplication, creation-ordered effect
+flushing (which is what lets a region dispose a branch before its bindings
+rerun), `Object.is` equality for signal writes, explicit `check`/`dirty` states
+for diamond graphs, and owner-tree disposal propagation.
 
 Do not improvise a different reactive model without a deliberate decision and
 matching tests. [docs/architecture.md](./docs/architecture.md) § Internal

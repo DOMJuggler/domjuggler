@@ -19,7 +19,7 @@ if (form) {
     const submit = root.querySelector<HTMLButtonElement>('#submit');
 
     if (!input || !bar || !hint || !submit) {
-      return;
+      throw new Error('#form needs #name, #bar, #hint, and #submit inside it.');
     }
 
     // Seed from the DOM, not from ''. enhance() takes over markup the server

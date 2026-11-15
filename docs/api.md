@@ -89,6 +89,10 @@ Behavior:
 
 - returns cleanup
 - reruns are queued and deduplicated
+- pending effects run in creation order, so an effect runs before any effect
+  its own runs created — which is how a region's controlling effect gets to
+  dispose a branch before that branch's bindings run (see
+  [Effect order](./core.md#effect-order))
 - cleanups run before rerun and on disposal
 - returned cleanup functions and `onCleanup()` registrations are both owned
 - the callback must be synchronous; Promise-returning callbacks are rejected
@@ -431,6 +435,9 @@ Behavior:
   explicit `effect()`
 - re-renders only when the boolean flips; the active branch runs in its own
   owner scope and is disposed on swap
+- the controlling effect runs before the effects inside the branch, so a swap
+  disposes the outgoing branch before its bindings can react to the state that
+  removed it
 - `options.before` inserts the region before an existing child of `parent`
 - an initial render failure disposes its branch scope and removes both anchors
   before rethrowing
@@ -485,10 +492,18 @@ Behavior:
   `effect()`
 - `key` must be unique within the list; a duplicate key throws before
   reconciliation changes the committed rows
-- reconciles by `key`: persistent keys keep their DOM (moved as needed), new
-  keys mount in list order, removed keys dispose their owner scope; same-key
-  replacements update `item()` and reorders update `index()` without re-running
-  render
+- reconciles by `key`: persistent keys keep their DOM, new keys mount in list
+  order, removed keys dispose their owner scope; same-key replacements update
+  `item()` and reorders update `index()` without re-running render
+- rows that keep their relative order are never moved; a reorder keeps the
+  largest set of rows still in relative order in place and moves only the
+  rest, and new rows are inserted straight into place
+- the controlling effect runs before the rows' bindings: a removed row is
+  disposed before its bindings can react to the change that removed it, and
+  retained rows' bindings see the updated `item()` and `index()`
+- markup already in `parent` is not discovered or hydrated; nodes returned by
+  `render` become region-owned and are removed when their row is disposed (see
+  [Server-rendered lists](./dom.md#server-rendered-lists))
 - `options.before` inserts the list before an existing child of `parent`
 - an initial row-render failure rolls back every row and removes the anchors
 - a later row-render failure is terminal for structural reconciliation: new

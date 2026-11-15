@@ -16,11 +16,12 @@ Then open the printed URL and go to `/enhance-basic/`. The live files are
 
 ## How It Works
 
-[`index.html`](./index.html) owns the counter markup and loads the example's
-TypeScript entry. [`counter.ts`](./counter.ts) selects that existing root,
-creates the count signal, and uses `enhance()` to bind its label and button in
-place. The returned cleanup is what a host calls before removing or replacing
-the root.
+[`index.html`](./index.html) owns the counter markup, including the starting
+count, and loads the example's TypeScript entry. [`counter.ts`](./counter.ts)
+selects that existing root and uses `enhance()` to seed the count signal from
+the rendered number, then bind the label and button in place. A counter whose
+markup is missing a part throws an error naming it. The returned cleanup is
+what a host calls before removing or replacing the root.
 
 ## Why `enhance()`
 

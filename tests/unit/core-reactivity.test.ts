@@ -1192,6 +1192,116 @@ describe('core reactivity', () => {
     ]);
   });
 
+  test('pending effects run in creation order, not notification order', () => {
+    const [source, setSource] = signal(0);
+    const [other, setOther] = signal(0);
+    const calls: string[] = [];
+
+    effect(() => {
+      other();
+      source();
+      calls.push('older');
+    });
+
+    effect(() => {
+      source();
+      calls.push('younger');
+    });
+
+    // Rerunning the older effect alone re-tracks its sources, which moves it
+    // behind the younger effect among `source`'s subscribers.
+    setOther(1);
+    calls.length = 0;
+
+    setSource(1);
+
+    expect(calls).toEqual(['older', 'younger']);
+  });
+
+  test('an effect disposed by an older effect in the same flush never runs', () => {
+    const [user, setUser] = signal<{ name: string } | null>({ name: 'Ada' });
+    const [tick, setTick] = signal(0);
+    const observed: (string | null)[] = [];
+    let disposeGuarded: (() => void) | undefined;
+
+    // The guard is older than the work it disposes, the way a region's
+    // controlling effect is older than every branch it renders.
+    effect(() => {
+      tick();
+
+      if (user() === null) {
+        disposeGuarded?.();
+        disposeGuarded = undefined;
+      }
+    });
+
+    disposeGuarded = root((dispose) => {
+      effect(() => {
+        observed.push(user()?.name ?? null);
+      });
+
+      return dispose;
+    });
+
+    setTick(1);
+    setUser(null);
+
+    expect(observed).toEqual(['Ada']);
+  });
+
+  test('effects notified in reverse creation order still run oldest first', () => {
+    const sources = Array.from({ length: 50 }, () => signal(0));
+    const calls: number[] = [];
+
+    sources.forEach(([read], index) => {
+      effect(() => {
+        read();
+        calls.push(index);
+      });
+    });
+
+    calls.length = 0;
+
+    // Reversing a list updates its rows' indexes in this order.
+    batch(() => {
+      for (let index = sources.length - 1; index >= 0; index -= 1) {
+        const [, write] = sources[index] as (typeof sources)[number];
+        write(1);
+      }
+    });
+
+    expect(calls).toEqual(sources.map((_, index) => index));
+  });
+
+  test('an older effect queued mid-flush runs before younger effects already waiting', () => {
+    const [trigger, setTrigger] = signal(0);
+    const [derived, setDerived] = signal(0);
+    const calls: string[] = [];
+
+    effect(() => {
+      derived();
+      calls.push('oldest');
+    });
+
+    effect(() => {
+      if (trigger() > 0) {
+        setDerived(trigger());
+      }
+
+      calls.push('writer');
+    });
+
+    effect(() => {
+      trigger();
+      calls.push('youngest');
+    });
+
+    calls.length = 0;
+    setTrigger(1);
+
+    expect(calls).toEqual(['writer', 'oldest', 'youngest']);
+  });
+
   test('cleanup errors during rerun are treated as effect errors', () => {
     const [source, setSource] = signal(0);
     const [next, setNext] = signal(0);
@@ -1389,7 +1499,7 @@ describe('core reactivity', () => {
     const bystanderAfterFailure = bystanderRuns;
 
     // The offender has left the graph, while unrelated subscribers remain
-    // healthy after the unread queue tail was cleared.
+    // healthy after the rest of the pending queue was cleared.
     expect(() => setCount((current) => current + 1)).not.toThrow();
     expect(loopingRuns).toBe(runsAfterFailure);
     expect(bystanderRuns).toBe(bystanderAfterFailure + 1);

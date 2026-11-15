@@ -138,12 +138,21 @@ propagates to whoever triggered the run (the initial `effect()` call, or the
 `signal` write that scheduled it). A throwing memo remains directly retryable;
 the failed dependent effect does not recover with it.
 
+Errors are not aggregated. One error propagates from an update, while additional
+failures during flushing or cleanup — several effects or cleanups throwing
+together, or a `batch()` callback and its flush both failing — can be discarded
+without being reported. Which failure propagates depends on where each one
+happens, so do not rely on it being the earliest. Every effect that threw is
+still disposed: when an effect stops updating and no error explains it, look for
+another failure in the same update.
+
 A signal write commits before dependent effects flush. If an effect throws,
 the setter propagates that error but the new value remains committed.
 
 The runaway-update depth guard follows the same terminal rule: the effect that
-exceeds the per-flush limit is disposed before the unread queue tail is cleared
-and the error is thrown. Other effects remain live for later writes.
+exceeds the per-flush limit is disposed, the effects still pending in that flush
+are dropped without running, and the error is thrown. Those other effects remain
+live for later writes.
 
 Every reactive DOM binding (`text`, `attr`, `prop`, `classList`, `style`) runs
 inside an effect, so a binding whose accessor throws stops updating permanently —
@@ -186,6 +195,20 @@ Writes made inside a running effect (or any tracked computation) are queued
 and deduplicated instead, and flush once the outermost run completes. Wrap
 multi-write event handlers in `batch()` to coalesce their flushes into one —
 domjuggler does not auto-batch event handlers the way some frameworks do.
+
+### Effect order
+
+When several effects are pending, they run in the order they were created, not
+the order they were notified. An effect always exists before anything its own
+runs create, so an outer effect runs before the effects nested inside it. That
+is what lets a `when()` or `each()` region remove a branch or row before the
+branch's own bindings can react to the state that removed it. Effects queued
+while a flush is running take their place in the same order.
+
+That guarantee covers guards computed from signals and memos, which are read on
+demand. A guard fed by an effect that writes another signal changes only when
+that effect runs, which can be after the bindings it guards — derive guards
+with `memo()` or a plain accessor instead.
 
 ## `untrack(fn)`
 

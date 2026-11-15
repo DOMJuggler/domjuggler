@@ -19,16 +19,19 @@ import { enhance, on, text } from "domjuggler/dom";
 const root = document.querySelector("[data-counter]");
 
 if (root) {
-  const [count, setCount] = signal(0);
-
   enhance(root, (scope) => {
     const label = scope.querySelector("[data-count]");
     const dec = scope.querySelector("[data-dec]");
     const inc = scope.querySelector("[data-inc]");
 
     if (!label || !dec || !inc) {
-      return;
+      throw new Error(
+        "[data-counter] needs [data-count], [data-dec], and [data-inc] inside it.",
+      );
     }
+
+    // Start from the server-rendered count; read it before text() rewrites it.
+    const [count, setCount] = signal(Number(label.textContent));
 
     text(label, count);
     on(dec, "click", () => setCount((value) => value - 1));
@@ -61,7 +64,9 @@ if (root) {
     const panel = scope.querySelector(".panel");
 
     if (!button || !(panel instanceof HTMLElement)) {
-      return;
+      throw new Error(
+        "[data-disclosure] needs a <button> and an HTML .panel inside it.",
+      );
     }
 
     text(button, () => (open() ? "Close" : "Open"));
@@ -106,7 +111,7 @@ if (form) {
 
     // prop() writes an IDL property, so narrow to the concrete element type.
     if (!(button instanceof HTMLButtonElement)) {
-      return;
+      throw new Error("[data-save-form] needs a submit <button> inside it.");
     }
 
     prop(button, "disabled", saving);
@@ -218,7 +223,7 @@ if (clock) {
     const label = scope.querySelector("time"); // <time> selected from scope
 
     if (!label) {
-      return;
+      throw new Error("[data-clock] needs a <time> inside it.");
     }
 
     const id = setInterval(() => {
@@ -390,7 +395,7 @@ if (panel) {
     const toggle = scope.querySelector("#toggle"); // <button id="toggle">
 
     if (!toggle) {
-      return;
+      throw new Error("[data-panel] needs #toggle inside it.");
     }
 
     on(toggle, "click", () => setOpen((value) => !value));
@@ -463,6 +468,10 @@ function addTodo(label) {
 Because rows are keyed, render runs once per `id`. Its item and index arguments
 are accessors: a fresh object with the same key updates `todo()`, and reordering
 updates the index accessor while moving existing DOM instead of rebuilding it.
+
+The `<ul>` starts empty on purpose: `each()` does not discover or hydrate rows
+already in it, so server-rendered rows would stay alongside the ones it renders
+— see [Server-rendered lists](./dom.md#server-rendered-lists).
 
 Use `options.before` on either operator to insert the region before an existing
 child of the parent instead of appending it.
@@ -572,7 +581,9 @@ if (list && template instanceof HTMLTemplateElement) {
       const remove = clone.querySelector("button");
 
       if (!row || !label || !remove) {
-        return;
+        throw new Error(
+          "[data-todo-row] needs an <li> with [data-label] and a <button>.",
+        );
       }
 
       text(label, () => todo().label); // live item accessor
@@ -625,7 +636,9 @@ if (section) {
     const status = scope.querySelector("[role='status']");
 
     if (!button || !status) {
-      return;
+      throw new Error(
+        "[data-profile] needs a <button> and a [role='status'] inside it.",
+      );
     }
 
     const [message, setMessage] = signal("Not loaded.");

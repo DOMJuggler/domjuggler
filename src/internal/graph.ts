@@ -44,6 +44,9 @@ export interface MemoNode<T> {
 
 export interface EffectNode {
   readonly fn: () => unknown;
+  // Creation order, which is also the order pending effects run in. See
+  // flushEffects() for why that order, rather than notification order.
+  readonly id: number;
   readonly kind: 'effect';
   readonly owner: Owner;
   readonly sources: Map<SourceNode, number>;
@@ -56,7 +59,13 @@ const maxEffectRunsPerFlush = 1_000;
 let batchDepth = 0;
 let executionDepth = 0;
 let flushing = false;
+let nextEffectId = 0;
+// Pending effects, oldest `id` first: see enqueueEffect(). While they arrive in
+// creation order the queue is a plain array read from `queueHead`; after an
+// out-of-order arrival it is a binary min-heap until the queue empties.
 const effectQueue: EffectNode[] = [];
+let queueHead = 0;
+let queueIsHeap = false;
 
 export function createSignal<T>(initial: T): [Accessor<T>, Setter<T>] {
   const node: SignalNode<T> = {
@@ -98,6 +107,9 @@ export function createEffect(fn: () => unknown): Cleanup {
   const owner = createOwner();
   const node: EffectNode = {
     fn,
+    // Assigned before the first run, so everything that run creates — a
+    // region's branch or rows included — gets a larger id than this effect.
+    id: nextEffectId++,
     kind: 'effect',
     owner,
     queued: false,
@@ -538,13 +550,109 @@ function markEffectCheck(node: EffectNode): void {
   enqueueEffect(node);
 }
 
+// Subscribers usually notify in ascending id order, so the common case is an
+// append and the flush reads the array by cursor, both O(1). The first effect
+// that arrives older than one still pending switches the queue to a min-heap,
+// which keeps arbitrary arrival orders — reversing a large list updates its
+// rows' indexes in reverse creation order — at O(log n) instead of shifting a
+// sorted array on every insertion.
 function enqueueEffect(node: EffectNode): void {
   if (node.queued || node.state === 'disposed') {
     return;
   }
 
   node.queued = true;
+
+  if (!queueIsHeap) {
+    // Test for "nothing pending" first: reading index -1 of an empty array is
+    // a slow property lookup on this hot path.
+    if (
+      queueHead === effectQueue.length ||
+      (effectQueue[effectQueue.length - 1] as EffectNode).id < node.id
+    ) {
+      effectQueue.push(node);
+      return;
+    }
+
+    // Drop the consumed prefix. What is left is sorted, and a sorted array
+    // already satisfies the heap property, so no reordering is needed.
+    effectQueue.copyWithin(0, queueHead);
+    effectQueue.length -= queueHead;
+    queueHead = 0;
+    queueIsHeap = true;
+  }
+
+  let index = effectQueue.length;
   effectQueue.push(node);
+
+  while (index > 0) {
+    const parentIndex = (index - 1) >> 1;
+    const parent = effectQueue[parentIndex] as EffectNode;
+
+    if (parent.id < node.id) {
+      break;
+    }
+
+    effectQueue[index] = parent;
+    index = parentIndex;
+  }
+
+  effectQueue[index] = node;
+}
+
+function hasPendingEffects(): boolean {
+  return queueIsHeap ? effectQueue.length > 0 : queueHead < effectQueue.length;
+}
+
+// Removes and returns the oldest pending effect. Callers check
+// hasPendingEffects() first.
+function dequeueEffect(): EffectNode {
+  if (!queueIsHeap) {
+    const oldest = effectQueue[queueHead] as EffectNode;
+    queueHead += 1;
+    return oldest;
+  }
+
+  const oldest = effectQueue[0] as EffectNode;
+  const last = effectQueue.pop() as EffectNode;
+  const length = effectQueue.length;
+
+  if (length === 0) {
+    return oldest;
+  }
+
+  let index = 0;
+
+  while (true) {
+    let child = index * 2 + 1;
+
+    if (child >= length) {
+      break;
+    }
+
+    const right = child + 1;
+
+    if (
+      right < length &&
+      (effectQueue[right] as EffectNode).id <
+        (effectQueue[child] as EffectNode).id
+    ) {
+      child = right;
+    }
+
+    const childNode = effectQueue[child] as EffectNode;
+
+    if (last.id < childNode.id) {
+      break;
+    }
+
+    effectQueue[index] = childNode;
+    index = child;
+  }
+
+  effectQueue[index] = last;
+
+  return oldest;
 }
 
 function flushIfNeeded(): void {
@@ -554,7 +662,7 @@ function flushIfNeeded(): void {
 }
 
 function flushEffects(): void {
-  if (flushing || batchDepth > 0 || effectQueue.length === 0) {
+  if (flushing || batchDepth > 0 || !hasPendingEffects()) {
     return;
   }
 
@@ -563,19 +671,20 @@ function flushEffects(): void {
   let firstError: unknown;
   let hasError = false;
   const effectRuns = new Map<EffectNode, number>();
-  let readIndex = 0;
 
   try {
-    // Drain by cursor instead of removing the first array item. Effects may
-    // append more work while this loop is running; the growing length keeps
-    // that work in the same flush without making wide fan-out quadratic.
-    while (readIndex < effectQueue.length) {
-      const node = effectQueue[readIndex];
-      readIndex += 1;
-
-      if (!node) {
-        continue;
-      }
+    // Pending effects run oldest first, not in notification order. Notification
+    // order is subscription order, and that drifts: every rerun drops a
+    // computation's sources and re-tracks them, moving it behind subscribers
+    // that never reran. Creation order cannot drift, and an effect always
+    // exists before anything its own run creates. So a when()/each()
+    // controlling effect runs before the bindings in its branches and rows,
+    // and disposes an outgoing branch or row before those bindings can run
+    // against the state that removed it. Work queued during the flush joins
+    // the same queue, so an older effect queued mid-flush still runs before
+    // younger ones that were already waiting.
+    while (hasPendingEffects()) {
+      const node = dequeueEffect();
 
       node.queued = false;
 
@@ -595,9 +704,9 @@ function flushEffects(): void {
         // queue so its subscriptions and current-run cleanup cannot make the
         // same cycle fail another thousand times on every later write.
         // Teardown errors must not replace the depth error, and work enqueued
-        // by teardown is deliberately cleared with the unread tail below.
+        // by teardown is deliberately cleared with the rest of the queue.
         disposeOwnerAfterError(node.owner);
-        clearEffectQueue(readIndex);
+        clearEffectQueue();
         break;
       }
 
@@ -612,9 +721,9 @@ function flushEffects(): void {
     }
   } finally {
     // Normal completion has consumed every entry. On an unexpected internal
-    // failure, also release queued flags on the unread tail so future writes
-    // are not suppressed by stale queue state.
-    clearEffectQueue(readIndex);
+    // failure, also release queued flags on what is left so future writes are
+    // not suppressed by stale queue state.
+    clearEffectQueue();
     flushing = false;
   }
 
@@ -625,16 +734,16 @@ function flushEffects(): void {
   }
 }
 
-function clearEffectQueue(startIndex: number): void {
-  for (let index = startIndex; index < effectQueue.length; index += 1) {
-    const node = effectQueue[index];
-
-    if (node) {
-      node.queued = false;
-    }
+// Every entry, consumed ones included: a consumed effect queued again is
+// pending further along, and clearing its flag twice is harmless.
+function clearEffectQueue(): void {
+  for (const node of effectQueue) {
+    node.queued = false;
   }
 
   effectQueue.length = 0;
+  queueHead = 0;
+  queueIsHeap = false;
 }
 
 function clearOwnerAfterError(owner: Owner): void {

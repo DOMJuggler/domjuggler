@@ -22,17 +22,60 @@ One runtime covers three shapes of client-side work:
 Updates are surgical. A signal change writes to the one text node, attribute, or
 list row that depends on it, never to a parent subtree.
 
+## Why domjuggler?
+
+It is built for pages where the server renders the HTML and JavaScript adds
+behavior to it without taking it over.
+
+- **Behavior lives in JavaScript modules, not in markup.** Scripts select
+  elements and bind to them, so you import, type-check, and test them like any
+  other code. No expressions are evaluated from attributes — the runtime has no
+  `eval`, no `new Function`, and no HTML strings — so it keeps working under a
+  strict CSP with Trusted Types enforced.
+- **One call cleans up.** `enhance()`, `mount()`, and `root()` own every
+  binding, listener, effect, and region created inside them. Call their cleanup
+  before you replace a fragment or swap a route, and nothing keeps running
+  behind the removed DOM.
+- **Lists keep their state.** `each()` moves only the rows whose order changed.
+  Untouched rows keep focus, media, and iframe state on every engine, and moved
+  rows keep it too where the browser has native `moveBefore()`.
+- **Types do real work.** `on()` infers each event's type from the element and
+  event name, `prop()` checks property names and value types, and island props
+  stay `unknown` until you validate them.
+- **No toolchain required.** One self-contained file of about 6 KB gzipped runs
+  from a CDN or your own server; with a bundler, import only the layer you need.
+
+It is not the right tool when:
+
+- **you want components or templates** — there is no component model, template
+  syntax, or JSX; you bind DOM that already exists or that you create
+- **you need domjuggler itself to render HTML on the server**, or to hydrate
+  that HTML automatically from client render code — your host renders it, and
+  `when()`/`each()` do not discover or hydrate
+  [server-rendered markup](https://github.com/domjuggler/domjuggler/blob/main/docs/dom.md#server-rendered-lists)
+- **you want a framework's batteries** — there is no router, store, or async
+  resource layer, and reactive callbacks are synchronous: async work belongs in
+  event handlers, cancelled through an `AbortController`
+- **your app is mostly a large client-side state graph** — the primary focus is
+  enhancement and islands, so benchmark large reactive graphs against your own
+  workload before choosing it
+
 ## Size
 
 Gzipped and minified, counting each entry's full import closure:
 
 | Import | Gzip |
 | --- | --- |
-| `domjuggler` — everything | 7.29 KB |
-| `domjuggler/core` — reactivity only | 2.52 KB |
-| `domjuggler/dom` | 5.13 KB |
+| `domjuggler` — everything | 7.77 KB |
+| `domjuggler/core` — reactivity only | 2.71 KB |
+| `domjuggler/dom` | 5.60 KB |
 | `domjuggler/islands` | 2.52 KB |
-| `domjuggler/standalone` — single file, no bundler | 5.89 KB |
+| `domjuggler/standalone` — single file, no bundler | 6.36 KB |
+
+Each split entry is the sum of its separately gzipped files, while
+`domjuggler/standalone` is the same code gzipped as one file — which is why
+"everything" measures larger than standalone. The rows overlap
+(`domjuggler/dom` already includes core), so do not add them together.
 
 Zero runtime dependencies. `npm run size` reproduces this table, and per-entry
 budgets gate CI — smallness is a product claim, not an accident.
@@ -56,46 +99,73 @@ self-contained file into a static site — see
 
 ## Quick start
 
-The server-rendered HTML stays in place; the script binds reactivity to it.
+Two files, no build step. The server renders the counter, current value
+included, and a module script binds behavior to that markup in place. Serve the
+folder with any static server (`npx serve`, `python3 -m http.server`) — module
+scripts do not run from `file://`.
 
 ```html
-<main>
-  <p>Count: <span id="count">0</span></p>
-  <button id="inc">+1</button>
-</main>
-<script type="module" src="/app.js"></script>
+<!-- index.html -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Counter</title>
+    <!-- Resolves the bare "domjuggler" import to one pinned copy. -->
+    <script type="importmap">
+      { "imports": { "domjuggler": "https://esm.sh/domjuggler@0.1.0" } }
+    </script>
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main data-counter>
+      <p>Count: <span data-count>3</span></p>
+      <button type="button" data-increment>+1</button>
+    </main>
+  </body>
+</html>
 ```
 
 ```js verify
 // app.js
-import { signal } from "domjuggler/core";
-import { enhance, on, text } from "domjuggler/dom";
+import { enhance, on, signal, text } from "domjuggler";
 
-const main = document.querySelector("main");
+const counter = document.querySelector("[data-counter]");
 
-if (!main) {
-  throw new Error("Expected the counter root.");
+// A page without a counter has nothing to enhance.
+if (counter) {
+  enhance(counter, (scope) => {
+    const label = scope.querySelector("[data-count]");
+    const button = scope.querySelector("[data-increment]");
+
+    // A counter missing part of its markup is a bug: name the missing part.
+    if (!label || !button) {
+      throw new Error(
+        "[data-counter] needs [data-count] and [data-increment] inside it.",
+      );
+    }
+
+    // Start from the count the server rendered. Read it before binding:
+    // text() writes as soon as it is created.
+    const [count, setCount] = signal(Number(label.textContent));
+
+    text(label, count);
+    on(button, "click", () => setCount((n) => n + 1));
+  });
 }
-
-const [count, setCount] = signal(0);
-
-enhance(main, (root) => {
-  const label = root.querySelector("#count");
-  const button = root.querySelector("#inc");
-
-  if (!label || !button) {
-    return;
-  }
-
-  text(label, count);
-  on(button, "click", () => setCount((n) => n + 1));
-});
 ```
 
-`signal()` holds reactive state, `enhance()` attaches behavior to existing DOM
-inside a disposable scope, and `text()`/`on()` bind to it. The
+`signal()` holds reactive state — seeded from the markup, so the HTML stays the
+source of truth — `enhance()` attaches behavior to existing DOM inside a
+disposable scope, and `text()`/`on()` bind to it.
+
+With a bundler, drop the import map: after `npm install domjuggler` the same
+`app.js` works unchanged. To self-host instead of using a CDN, point the map at
+a copy of `dist/standalone/domjuggler.js` — see
+[Browser without a bundler](https://github.com/domjuggler/domjuggler/blob/main/docs/browser-without-bundler.md).
+The
 [Getting started](https://github.com/domjuggler/domjuggler/blob/main/docs/getting-started.md)
-guide covers the `mount`, islands, conditional/list, and shared-state patterns.
+guide covers `mount()`, islands, conditional and list regions, and shared state.
 
 ## What you get
 
@@ -105,7 +175,9 @@ guide covers the `mount`, islands, conditional/list, and shared-state patterns.
   `style`, `on`
 - `enhance()` for existing HTML and `mount()` for client-owned containers
 - anchored `when()` conditionals and keyed `each()` lists — they update a slice
-  of the DOM, never re-rendering the parent
+  of the DOM, never re-rendering the parent, and a reorder moves only the rows
+  whose order changed. They do not automatically discover or hydrate
+  [server-rendered markup](https://github.com/domjuggler/domjuggler/blob/main/docs/dom.md#server-rendered-lists)
 - a small islands runtime with `load`, `idle`, `visible`, and `media`
   strategies plus idle-timeout and visibility-margin options
 - automatic cleanup through an owner tree: disposing a scope tears down its

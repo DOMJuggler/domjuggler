@@ -30,14 +30,26 @@ specifier:
 <script type="module">
   import { signal, enhance, on, text } from "https://esm.sh/domjuggler@0.1.0";
 
-  const [count, setCount] = signal(0);
+  const counter = document.querySelector("[data-counter]");
 
-  enhance(document.querySelector("[data-counter]"), (root) => {
-    text(root.querySelector("[data-count]"), count);
-    on(root.querySelector("[data-increment]"), "click", () =>
-      setCount((n) => n + 1),
-    );
-  });
+  if (counter) {
+    enhance(counter, (root) => {
+      const label = root.querySelector("[data-count]");
+      const button = root.querySelector("[data-increment]");
+
+      if (!label || !button) {
+        throw new Error(
+          "[data-counter] needs [data-count] and [data-increment] inside it.",
+        );
+      }
+
+      // Start from the count the server rendered.
+      const [count, setCount] = signal(Number(label.textContent));
+
+      text(label, count);
+      on(button, "click", () => setCount((n) => n + 1));
+    });
+  }
 </script>
 ```
 
@@ -84,14 +96,25 @@ curl -fsSL -o vendor/domjuggler.js https://unpkg.com/domjuggler@0.1.0/dist/stand
 <script type="module">
   import { signal, enhance, on, text } from "./vendor/domjuggler.js";
 
-  const [count, setCount] = signal(0);
+  const counter = document.querySelector("[data-counter]");
 
-  enhance(document.querySelector("[data-counter]"), (root) => {
-    text(root.querySelector("[data-count]"), count);
-    on(root.querySelector("[data-increment]"), "click", () =>
-      setCount((n) => n + 1),
-    );
-  });
+  if (counter) {
+    enhance(counter, (root) => {
+      const label = root.querySelector("[data-count]");
+      const button = root.querySelector("[data-increment]");
+
+      if (!label || !button) {
+        throw new Error(
+          "[data-counter] needs [data-count] and [data-increment] inside it.",
+        );
+      }
+
+      const [count, setCount] = signal(Number(label.textContent));
+
+      text(label, count);
+      on(button, "click", () => setCount((n) => n + 1));
+    });
+  }
 </script>
 ```
 

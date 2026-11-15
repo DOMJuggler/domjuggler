@@ -54,7 +54,7 @@ if (app) {
     const output = root.querySelector('#output');
 
     if (!loadButton || !failToggle || !output) {
-      return;
+      throw new Error('#app needs #load, #fail, and #output inside it.');
     }
 
     // Owned cancellation: the controller lives in the synchronous setup and

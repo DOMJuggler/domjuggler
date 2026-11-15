@@ -24,7 +24,9 @@ if (app) {
     const status = root.querySelector('#status');
 
     if (!form || !input || !reverse || !list || !status) {
-      return;
+      throw new Error(
+        '#app needs a form with an input, plus #reverse, #list, and #status.',
+      );
     }
 
     on(form, 'submit', (event) => {

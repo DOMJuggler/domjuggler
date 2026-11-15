@@ -39,6 +39,12 @@ type CreateRow<Item, Key> = (
 
 const EACH_DISPOSED: unique symbol = Symbol('domjuggler.eachDisposed');
 
+// Markers for mixed-middle slots that take no part in choosing stable rows:
+// a new row or a reused row without nodes, and a reused row that external DOM
+// code has partly detached.
+const UNPLACED = -1;
+const DETACHED = -2;
+
 /**
  * Anchored keyed list region. Renders one scope per item of `list` (static or
  * reactive) between paired comment anchors, then reconciles on every change:
@@ -347,10 +353,68 @@ function refAfter<Item, Key>(
   return end;
 }
 
-// Keyed reconciliation using start/end synchronisation plus a keyed map for the
-// middle (no longest-increasing-subsequence pass). Correctness and linear
-// common-case behaviour are preferred over minimal DOM moves: reused rows in a
-// reordered middle may move more than strictly necessary.
+function isAttached(parent: Node, nodes: readonly Node[]): boolean {
+  for (const node of nodes) {
+    if (node.parentNode !== parent) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+// Marks one longest strictly increasing subsequence of the non-negative
+// entries of `sources` (patience sorting, O(n log n)). Applied to the old
+// positions of the reused rows in their new order, it picks the most rows that
+// can keep their DOM in place, so every other reused row moves exactly once.
+function longestIncreasingSubsequence(sources: readonly number[]): boolean[] {
+  const inSubsequence = sources.map(() => false);
+  // Slot whose value ends the best subsequence of each length found so far.
+  const tails: number[] = [];
+  const previous = sources.map(() => -1);
+
+  for (let slot = 0; slot < sources.length; slot += 1) {
+    const value = sources[slot] as number;
+
+    if (value < 0) {
+      continue;
+    }
+
+    let low = 0;
+    let high = tails.length;
+
+    while (low < high) {
+      const middle = (low + high) >> 1;
+
+      if ((sources[tails[middle] as number] as number) < value) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+
+    if (low > 0) {
+      previous[slot] = tails[low - 1] as number;
+    }
+
+    tails[low] = slot;
+  }
+
+  let slot = tails.length > 0 ? (tails[tails.length - 1] as number) : -1;
+
+  while (slot >= 0) {
+    inSubsequence[slot] = true;
+    slot = previous[slot] as number;
+  }
+
+  return inSubsequence;
+}
+
+// Keyed reconciliation: synchronise the common start and end, then reconcile
+// the middle through a keyed map. Reused middle rows on a longest increasing
+// subsequence of their old positions keep their DOM where it is, so only rows
+// whose relative order changed are moved — none at all for pure insertions and
+// removals — and new rows are inserted once, straight into place.
 function reconcile<Item, Key>(
   parent: Node,
   end: Node,
@@ -432,19 +496,24 @@ function reconcile<Item, Key>(
       }
     }
   } else {
-    // 5. Mixed middle: map remaining new keys, reuse matching old rows, dispose
-    //    the rest, then place every middle slot right-to-left. Removed rows are
-    //    collected first and disposed only after every new row renders, so a
-    //    render failure leaves the previously committed list intact.
+    // 5. Mixed middle: map remaining new keys, reuse matching old rows, create
+    //    the new ones, then move only the reused rows that left relative
+    //    order. Every move happens after every new row has rendered, and
+    //    removed rows are disposed last, so a render failure leaves the
+    //    previously committed list intact and in its old order.
     const keyToNewIndex = new Map<Key, number>();
     const removedRows: Row<Item, Key>[] = [];
+    const middleLength = newEnd - i + 1;
+    // Per middle slot: the old index of the row reused there, UNPLACED for a
+    // new row or a reused row without nodes, or DETACHED.
+    const sources = Array.from({ length: middleLength }, () => UNPLACED);
+    let patched = 0;
+    let lastNewIndex = -1;
+    let crossed = false;
 
     for (let index = i; index <= newEnd; index += 1) {
       keyToNewIndex.set(newKeys[index] as Key, index);
     }
-
-    const toBePatched = newEnd - i + 1;
-    let patched = 0;
 
     for (let index = i; index <= oldEnd; index += 1) {
       const oldRow = oldRows[index];
@@ -454,50 +523,92 @@ function reconcile<Item, Key>(
       }
 
       const newIndex =
-        patched >= toBePatched ? undefined : keyToNewIndex.get(oldRow.key);
+        patched >= middleLength ? undefined : keyToNewIndex.get(oldRow.key);
 
       if (newIndex === undefined) {
         removedRows.push(oldRow);
+        continue;
+      }
+
+      result[newIndex] = oldRow;
+      patched += 1;
+
+      const nodes = oldRow.scope.nodes;
+
+      // A row that rendered no nodes has no position to keep or lose, so it
+      // takes no part in choosing which rows stay.
+      if (nodes.length === 0) {
+        continue;
+      }
+
+      // External DOM code may have detached part of a row. Such a row cannot
+      // anchor the others; it always moves, which reinserts it.
+      if (!isAttached(parent, nodes)) {
+        sources[newIndex - i] = DETACHED;
+        continue;
+      }
+
+      sources[newIndex - i] = index;
+
+      if (newIndex < lastNewIndex) {
+        crossed = true;
       } else {
-        result[newIndex] = oldRow;
-        patched += 1;
+        lastNewIndex = newIndex;
       }
     }
 
-    // Create the unmatched rows in forward order so render runs in list order.
-    // They are positioned by the placement pass below.
+    // Stable rows keep their DOM in place. Without a crossing, every reused
+    // row already sits in relative order, so all of them are stable.
+    const stable = crossed
+      ? longestIncreasingSubsequence(sources)
+      : sources.map((source) => source >= 0);
+
+    // A new row goes in before the nearest stable row to its right that has
+    // nodes, or before the synced tail. Stable rows never move, so that spot is
+    // already final and the move pass below never has to touch a new row.
+    // Carrying the reference leftward keeps this linear across runs of rows
+    // that render no nodes.
+    const tailReference = refAfter(result, newEnd, end);
+    const createBefore: Node[] = [];
+    let reference = tailReference;
+
+    for (let index = newEnd; index >= i; index -= 1) {
+      const row = result[index];
+      const slot = index - i;
+
+      if (row === undefined) {
+        createBefore[slot] = reference;
+      } else if (stable[slot]) {
+        reference = row.scope.nodes[0] ?? reference;
+      }
+    }
+
+    // Create the new rows in forward order so render runs in list order.
     for (let index = i; index <= newEnd; index += 1) {
       if (result[index] === undefined) {
         result[index] = createRow(
           items[index] as Item,
           index,
           newKeys[index] as Key,
-          end,
+          createBefore[index - i] as Node,
         );
       }
     }
 
-    // Place every middle slot right-to-left, carrying the reference node
-    // leftward instead of rescanning. Seed it once from the synced tail (or the
-    // end anchor); each placed row then becomes the reference for the row to its
-    // left. This keeps placement linear even when a run of rows renders no
-    // nodes — a per-row forward rescan could otherwise degrade toward O(n^2).
-    let reference = refAfter(result, newEnd, end);
+    // Right-to-left, move each reused row that left relative order to just
+    // before the row that now follows it. Stable and new rows are already in
+    // place; they only carry the reference leftward.
+    reference = tailReference;
 
     for (let index = newEnd; index >= i; index -= 1) {
-      const row = result[index];
+      const row = result[index] as Row<Item, Key>;
+      const source = sources[index - i] as number;
 
-      if (row === undefined) {
-        continue;
+      if (source === DETACHED || (source >= 0 && !stable[index - i])) {
+        moveBefore(parent, row.scope, reference);
       }
 
-      moveBefore(parent, row.scope, reference);
-
-      const firstNode = row.scope.nodes[0];
-
-      if (firstNode !== undefined) {
-        reference = firstNode;
-      }
+      reference = row.scope.nodes[0] ?? reference;
     }
 
     for (const removed of removedRows) {

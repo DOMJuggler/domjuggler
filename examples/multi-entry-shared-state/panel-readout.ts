@@ -10,7 +10,7 @@ if (root) {
     const label = scope.querySelector('[data-total]');
 
     if (!label) {
-      return;
+      throw new Error('[data-counter-readout] needs [data-total] inside it.');
     }
 
     text(label, () => `Total is ${count()}`);

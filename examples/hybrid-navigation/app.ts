@@ -129,7 +129,9 @@ function likeIslandInit(element: Element) {
     const button = root.querySelector<HTMLButtonElement>('[data-like]');
 
     if (!countEl || !button) {
-      return;
+      throw new Error(
+        'The like island needs [data-like-count] and [data-like] inside it.',
+      );
     }
 
     button.disabled = false;
@@ -206,7 +208,7 @@ if (shell) {
     const routeLinks = root.querySelectorAll<HTMLAnchorElement>('[data-route]');
 
     if (!routeView || !lifecycleLog) {
-      return;
+      throw new Error('#shell needs #route-view and #lifecycle-log inside it.');
     }
 
     let disposeRoute = (): void => {};

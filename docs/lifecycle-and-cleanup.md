@@ -181,7 +181,7 @@ const cleanup = enhance(demo, (root) => {
 
   // style() writes inline CSS, so the panel has to be an HTMLElement.
   if (!button || !(panel instanceof HTMLElement)) {
-    return;
+    throw new Error("#demo needs a <button> and an HTML .panel inside it.");
   }
 
   text(button, () => (open() ? "Close" : "Open"));
@@ -273,7 +273,8 @@ its own lifecycle.
 active branch or list row runs inside its own owner scope.
 
 - swapping a `when()` branch disposes the previous branch's effects, cleanups,
-  and DOM before the next branch renders
+  and DOM before the next branch renders, and before any of that branch's own
+  bindings can react to the change that removed it
 - if an incoming branch or row throws during a reactive update, its partial
   scope is disposed and structural reconciliation stops; `when()` remains empty,
   while `each()` keeps its previously committed rows and their bindings alive.
