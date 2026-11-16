@@ -60,7 +60,8 @@ if (root) {
 
   enhance(root, (scope) => {
     const button = scope.querySelector("button");
-    // style() writes inline CSS, so the panel has to be an HTMLElement.
+    // style() and the `hidden` property both need more than the bare Element
+    // querySelector() returns, so the panel is narrowed below.
     const panel = scope.querySelector(".panel");
 
     if (!button || !(panel instanceof HTMLElement)) {
@@ -419,15 +420,17 @@ changes leave the open panel — and any state inside it — untouched.
 
 If a branch throws during a later flip, structural reconciliation stops and the
 region must be disposed and recreated. See
-[Region render failures](./dom.md#region-render-failures) for the shared
-`when()` / `each()` failure rule.
+[Region failures](./dom.md#region-failures) for the shared `when()` / `each()`
+failure rule, which covers a throwing condition and cleanup as well.
 
 ## Render a keyed list with `each()`
 
 `each()` renders one owner scope per item and reconciles by `key`. Persistent
 keys keep their DOM (moved when needed), new keys mount in list order, and
 removed keys dispose. Keys must be unique; a duplicate throws before
-reconciliation changes the committed DOM.
+reconciliation changes the committed DOM. On an update that error also stops the
+list for good — later writes are ignored — so de-duplicate before you set (see
+[Region failures](./dom.md#region-failures)).
 
 ```html
 <ul data-todos></ul>

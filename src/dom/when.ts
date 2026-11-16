@@ -30,7 +30,10 @@ import {
  * Render failures are terminal. An initial render that throws removes its scope
  * and the anchors before rethrowing. A later one disposes the failed incoming
  * scope and stops the controlling effect; the outgoing branch is already gone,
- * so the region stays empty — dispose and recreate it before retrying.
+ * so the region stays empty — dispose and recreate it before retrying. Any
+ * other error escaping a later update — a throwing condition, a throwing
+ * outgoing cleanup — stops the region the same way: it surfaces once, and later
+ * writes are ignored without another error.
  *
  * Calling the returned cleanup from a condition, render, fallback, or outgoing
  * cleanup stops the current swap without a structural DOM error, rolling back

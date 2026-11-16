@@ -43,6 +43,10 @@ export interface MemoNode<T> {
 }
 
 export interface EffectNode {
+  // Length of the chain of effect runs that queued this effect: 1 when the
+  // write came from outside a flush, otherwise one more than the effect whose
+  // run made it. Set on every enqueue; flushEffects() budgets reruns with it.
+  depth: number;
   readonly fn: () => unknown;
   // Creation order, which is also the order pending effects run in. See
   // flushEffects() for why that order, rather than notification order.
@@ -54,12 +58,16 @@ export interface EffectNode {
   state: NodeState;
 }
 
+// How often one effect may run in a flush before the runaway guard looks at it
+// at all. Past that, the same number squared is its budget of runs × depth.
 const maxEffectRunsPerFlush = 1_000;
 
 let batchDepth = 0;
 let executionDepth = 0;
 let flushing = false;
 let nextEffectId = 0;
+// Depth of the effect the flush is running right now; 0 outside a flush.
+let runningDepth = 0;
 // Pending effects, oldest `id` first: see enqueueEffect(). While they arrive in
 // creation order the queue is a plain array read from `queueHead`; after an
 // out-of-order arrival it is a binary min-heap until the queue empties.
@@ -106,6 +114,7 @@ export function createMemo<T>(fn: () => T): Accessor<T> {
 export function createEffect(fn: () => unknown): Cleanup {
   const owner = createOwner();
   const node: EffectNode = {
+    depth: 0,
     fn,
     // Assigned before the first run, so everything that run creates — a
     // region's branch or rows included — gets a larger id than this effect.
@@ -562,6 +571,7 @@ function enqueueEffect(node: EffectNode): void {
   }
 
   node.queued = true;
+  node.depth = runningDepth + 1;
 
   if (!queueIsHeap) {
     // Test for "nothing pending" first: reading index -1 of an empty array is
@@ -691,9 +701,22 @@ function flushEffects(): void {
       const runs = (effectRuns.get(node) ?? 0) + 1;
       effectRuns.set(node, runs);
 
-      // Guard repeated execution, not queue width: a signal may legitimately
-      // fan out to thousands of independent effects that each run once.
-      if (runs > maxEffectRunsPerFlush) {
+      // A runaway update is an effect that keeps coming back through an ever
+      // longer chain of effect runs, so neither number is a loop on its own.
+      // A signal may fan out to thousands of effects that each run once; a
+      // thousand effects writing one signal rerun its older reader a thousand
+      // times, always at the same shallow depth; a long cascade runs every
+      // effect once. Past the run limit the guard therefore budgets runs ×
+      // depth. An effect a cycle reruns once per lap gains a level every run,
+      // so it trips on its first run past the limit; one rerun many times per
+      // lap trips later, within the same budget. The budget is not proof of a
+      // cycle: an update that is deep and wide at once can exhaust it and
+      // still be finite. Telling the two apart would take tracking which run
+      // queued which.
+      if (
+        runs > maxEffectRunsPerFlush &&
+        runs * node.depth > maxEffectRunsPerFlush * maxEffectRunsPerFlush
+      ) {
         if (!hasError) {
           firstError = new Error('Reactive update depth exceeded.');
           hasError = true;
@@ -710,6 +733,8 @@ function flushEffects(): void {
         break;
       }
 
+      runningDepth = node.depth;
+
       try {
         runEffect(node);
       } catch (error) {
@@ -725,6 +750,7 @@ function flushEffects(): void {
     // not suppressed by stale queue state.
     clearEffectQueue();
     flushing = false;
+    runningDepth = 0;
   }
 
   // A separate flag (not a firstError !== undefined check) so an effect that

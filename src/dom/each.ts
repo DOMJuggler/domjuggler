@@ -59,10 +59,14 @@ const DETACHED = -2;
  * A later row-render failure is terminal for structural reconciliation: rows
  * from that attempt are disposed and the controlling effect stops, while
  * already-committed rows remain and keep updating their own bindings until the
- * region is disposed — recreate the region before retrying. Calling the
- * returned cleanup from a list, key, render, or row-cleanup callback stops
- * reconciliation without a structural DOM error, rolling back rows created
- * earlier in that attempt; user cleanup errors still surface.
+ * region is disposed — recreate the region before retrying. A duplicate key, a
+ * throwing list or key callback, or a throwing outgoing row cleanup on a later
+ * update is terminal in the same way: it surfaces once, and later writes are
+ * ignored without another error.
+ *
+ * Calling the returned cleanup from a list, key, render, or row-cleanup
+ * callback stops reconciliation without a structural DOM error, rolling back
+ * rows created earlier in that attempt; user cleanup errors still surface.
  *
  * Row construction runs untracked and may return a Node, a DocumentFragment, a
  * readonly array of nodes, or nothing. It must be synchronous: a

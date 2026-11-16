@@ -8,21 +8,22 @@ import { bindValue } from './bind.js';
 export type StyleValue = Record<string, string | number | null | undefined>;
 
 /**
- * Applies inline styles to an HTMLElement. Custom properties and kebab-case
- * names go through `setProperty()`; camelCase names are assigned to the
- * `CSSStyleDeclaration`; non-style CSSOM members such as `cssText` are ignored.
- * `null`/`undefined` values clear the property. Takes a static value (one-shot
- * write) or an accessor (kept in sync).
+ * Applies inline styles to an element that has them — HTML, SVG, or MathML.
+ * Custom properties and kebab-case names go through `setProperty()`; camelCase
+ * names are assigned to the `CSSStyleDeclaration`; non-style CSSOM members such
+ * as `cssText` are ignored. `null`/`undefined` values clear the property. Takes
+ * a static value (one-shot write) or an accessor (kept in sync).
  *
  * Units are not inferred — numbers are stringified as-is, so length-valued
  * properties need strings like `'14px'`.
  *
- * @param node - The element whose inline style is patched.
+ * @param node - The element whose inline style is patched. A bare `Element`,
+ * as `querySelector()` returns, has no `style` and needs narrowing first.
  * @param value - A `StyleValue`, static or reactive.
  * @returns A cleanup that stops the binding.
  */
 export function style(
-  node: HTMLElement,
+  node: ElementCSSInlineStyle,
   value: MaybeAccessor<StyleValue>,
 ): Cleanup {
   let previousKeys = new Set<string>();
@@ -44,7 +45,11 @@ export function style(
   });
 }
 
-function applyStyleValue(node: HTMLElement, name: string, value: string): void {
+function applyStyleValue(
+  node: ElementCSSInlineStyle,
+  name: string,
+  value: string,
+): void {
   // CSS custom properties and kebab-case names are not CSSStyleDeclaration
   // members, so they can only be written through setProperty.
   if (name.startsWith('--') || name.includes('-')) {

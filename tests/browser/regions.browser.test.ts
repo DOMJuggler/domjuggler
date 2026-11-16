@@ -2181,6 +2181,136 @@ describe('region render errors', () => {
   });
 });
 
+// A region is driven by one controlling effect, and an effect that throws is
+// disposed. Render failures are one way to get there; these are the others.
+// They leave different DOM behind, but stop the region the same way: the error
+// surfaces once, and later writes are ignored without another one.
+describe('region errors outside render are terminal too', () => {
+  interface Entry {
+    readonly id: string;
+    readonly label: string;
+  }
+
+  test('a throwing when() condition keeps the current branch and ignores later writes', () => {
+    const root = el('main');
+    const [user, setUser] = signal<{ name: string } | null>({ name: 'Ada' });
+
+    const stop = when(
+      root,
+      () => (user() as { name: string }).name.length > 0,
+      () => el('p', 'shown'),
+      () => el('p', 'hidden'),
+    );
+
+    expect(() => setUser(null)).toThrow(TypeError);
+    expect(root.textContent).toBe('shown');
+
+    // A valid value that would flip the branch no longer reaches the region.
+    expect(() => setUser({ name: '' })).not.toThrow();
+    expect(root.textContent).toBe('shown');
+
+    stop();
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('a throwing outgoing when() cleanup completes the swap, then ignores later flips', () => {
+    const root = el('main');
+    const [open, setOpen] = signal(true);
+
+    const stop = when(
+      root,
+      open,
+      () => {
+        onCleanup(() => {
+          throw new Error('branch cleanup failed');
+        });
+        return el('p', 'open');
+      },
+      () => el('p', 'closed'),
+    );
+
+    expect(() => setOpen(false)).toThrow('branch cleanup failed');
+    expect(root.textContent).toBe('closed');
+
+    expect(() => setOpen(true)).not.toThrow();
+    expect(root.textContent).toBe('closed');
+
+    stop();
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('a throwing each() key keeps the committed rows and ignores later updates', () => {
+    const root = el('ul');
+    const [entries, setEntries] = signal<readonly (Entry | null)[]>([
+      { id: 'a', label: 'one' },
+    ]);
+    const labels = () =>
+      [...root.querySelectorAll('li')].map((li) => li.textContent);
+
+    const stop = each(
+      root,
+      entries,
+      (entry) => (entry as Entry).id,
+      (entry) => {
+        const li = el('li');
+        text(li, () => (entry() as Entry).label);
+        return li;
+      },
+    );
+
+    expect(() => setEntries([{ id: 'a', label: 'one' }, null])).toThrow(
+      TypeError,
+    );
+    expect(labels()).toEqual(['one']);
+
+    // Neither a new row nor a same-key replacement gets through any more.
+    expect(() =>
+      setEntries([
+        { id: 'a', label: 'renamed' },
+        { id: 'b', label: 'two' },
+      ]),
+    ).not.toThrow();
+    expect(labels()).toEqual(['one']);
+
+    stop();
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('a throwing each() list accessor keeps the committed rows and ignores later updates', () => {
+    const root = el('ul');
+    const [source, setSource] = signal<readonly Entry[] | null>([
+      { id: 'a', label: 'one' },
+    ]);
+    const labels = () =>
+      [...root.querySelectorAll('li')].map((li) => li.textContent);
+
+    const stop = each(
+      root,
+      () => (source() as readonly Entry[]).filter((entry) => entry.label),
+      (entry) => entry.id,
+      (entry) => {
+        const li = el('li');
+        text(li, () => entry().label);
+        return li;
+      },
+    );
+
+    expect(() => setSource(null)).toThrow(TypeError);
+    expect(labels()).toEqual(['one']);
+
+    expect(() =>
+      setSource([
+        { id: 'a', label: 'renamed' },
+        { id: 'b', label: 'two' },
+      ]),
+    ).not.toThrow();
+    expect(labels()).toEqual(['one']);
+
+    stop();
+    expect(root.childNodes.length).toBe(0);
+  });
+});
+
 describe('region teardown errors', () => {
   test('each cleanup is best-effort when a row cleanup throws', () => {
     const root = el('ul');
@@ -2333,7 +2463,15 @@ describe('region teardown errors', () => {
       [...root.querySelectorAll('li')].map((li) => li.textContent),
     ).toEqual(['a', 'c']);
 
+    // The error escaped the list's controlling effect, so that update was its
+    // last: a later one is ignored, and without a second error.
+    expect(() => setItems(['a', 'c', 'd'])).not.toThrow();
+    expect(
+      [...root.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['a', 'c']);
+
     stop();
+    expect(root.childNodes.length).toBe(0);
   });
 
   test('when cleanup is best-effort when the branch cleanup throws', () => {

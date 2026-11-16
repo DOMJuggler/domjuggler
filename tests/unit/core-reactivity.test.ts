@@ -1456,12 +1456,18 @@ describe('core reactivity', () => {
 
   test('self-triggering effects stop at the update-depth limit', () => {
     const [count, setCount] = signal(0);
+    let runs = 0;
 
     expect(() => {
       effect(() => {
+        runs += 1;
         setCount(count() + 1);
       });
     }).toThrow('Reactive update depth exceeded.');
+
+    // The initial run, then the 1,000 reruns one flush allows a cycle: it is
+    // stopped on its first run past the limit, not somewhere beyond it.
+    expect(runs).toBe(1_001);
   });
 
   test('an update-depth failure disposes a later-looping effect permanently', () => {
@@ -1530,6 +1536,208 @@ describe('core reactivity', () => {
     for (const dispose of disposers) {
       dispose();
     }
+  });
+
+  test('many effects writing one signal are not mistaken for a recursive update', () => {
+    const writers = 1_500;
+    const [trigger, setTrigger] = signal(0);
+    const [total, setTotal] = signal(0);
+    const seen: number[] = [];
+    let writerRuns = 0;
+
+    const dispose = root((disposeRoot) => {
+      // Created first, so each write below reruns it ahead of the writers
+      // still pending: once per writer, with no cycle anywhere.
+      effect(() => {
+        seen.push(total());
+      });
+
+      for (let index = 0; index < writers; index += 1) {
+        effect(() => {
+          if (trigger() > 0) {
+            writerRuns += 1;
+            setTotal((current) => current + 1);
+          }
+        });
+      }
+
+      return disposeRoot;
+    });
+
+    expect(() => setTrigger(1)).not.toThrow();
+    expect(writerRuns).toBe(writers);
+    expect(total()).toBe(writers);
+    expect(seen.at(-1)).toBe(writers);
+
+    // The reader stays subscribed after the wide flush.
+    setTotal(-1);
+    expect(seen.at(-1)).toBe(-1);
+
+    dispose();
+  });
+
+  test('a long cascade of effects is not mistaken for a recursive update', () => {
+    const length = 1_500;
+    const links = Array.from({ length: length + 1 }, () => signal(0));
+    const runs = Array.from({ length }, () => 0);
+
+    const dispose = root((disposeRoot) => {
+      // Each effect wakes the next: a chain longer than the run limit in
+      // which every effect still runs only once per update.
+      for (let index = 0; index < length; index += 1) {
+        const [read] = links[index] as (typeof links)[number];
+        const [, writeNext] = links[index + 1] as (typeof links)[number];
+
+        effect(() => {
+          const value = read();
+          runs[index] = (runs[index] ?? 0) + 1;
+
+          if (value > 0) {
+            writeNext(value);
+          }
+        });
+      }
+
+      return disposeRoot;
+    });
+
+    const [, start] = links[0] as (typeof links)[number];
+    const [end] = links[length] as (typeof links)[number];
+
+    expect(() => start(1)).not.toThrow();
+    expect(end()).toBe(1);
+    expect(runs.every((count) => count === 2)).toBe(true);
+
+    dispose();
+  });
+
+  test('the depth one update reached does not carry into the next', () => {
+    const length = 1_500;
+    const links = Array.from({ length: length + 1 }, () => signal(0));
+    const [trigger, setTrigger] = signal(0);
+    const [total, setTotal] = signal(0);
+    let readerRuns = 0;
+
+    const dispose = root((disposeRoot) => {
+      effect(() => {
+        total();
+        readerRuns += 1;
+      });
+
+      for (let index = 0; index < length; index += 1) {
+        const [read] = links[index] as (typeof links)[number];
+        const [, writeNext] = links[index + 1] as (typeof links)[number];
+
+        // Doubles as a link in a cascade and as one writer of a wide update.
+        effect(() => {
+          const value = read();
+
+          if (value > 0) {
+            writeNext(value);
+          }
+
+          if (trigger() > 0) {
+            setTotal((current) => current + 1);
+          }
+        });
+      }
+
+      return disposeRoot;
+    });
+
+    const [, start] = links[0] as (typeof links)[number];
+
+    // First a deep update, then a wide one. Each is within budget by itself;
+    // the wide one would not be if it started from the depth the first left.
+    expect(() => start(1)).not.toThrow();
+    readerRuns = 0;
+
+    expect(() => setTrigger(1)).not.toThrow();
+    expect(readerRuns).toBe(length);
+    expect(total()).toBe(length);
+
+    dispose();
+  });
+
+  test('a long cycle that settles within the run limit is not cut off', () => {
+    const size = 100;
+    const laps = 150;
+    const ring = Array.from({ length: size }, () => signal(0));
+    let highest = 0;
+
+    const dispose = root((disposeRoot) => {
+      // A token travels round the ring until it has made every lap: a chain
+      // of 15,000 effect runs in which no effect comes back 1,000 times.
+      for (let index = 0; index < size; index += 1) {
+        const [read] = ring[index] as (typeof ring)[number];
+        const [, writeNext] = ring[(index + 1) % size] as (typeof ring)[number];
+
+        effect(() => {
+          const token = read();
+          highest = Math.max(highest, token);
+
+          if (token > 0 && token < size * laps) {
+            writeNext(token + 1);
+          }
+        });
+      }
+
+      return disposeRoot;
+    });
+
+    const [, start] = ring[0] as (typeof ring)[number];
+
+    expect(() => start(1)).not.toThrow();
+    expect(highest).toBe(size * laps);
+
+    dispose();
+  });
+
+  test('a cycle through a wide update is cut off within its budget', () => {
+    const width = 2_000;
+    const [tick, setTick] = signal(0);
+    const [total, setTotal] = signal(0);
+    const [echo, setEcho] = signal(0);
+    let readerRuns = 0;
+
+    const dispose = root((disposeRoot) => {
+      // Older than the writers, so it reruns after each one of them.
+      effect(() => {
+        readerRuns += 1;
+        setEcho(total());
+      });
+
+      for (let index = 0; index < width; index += 1) {
+        effect(() => {
+          if (tick() > 0) {
+            setTotal((current) => current + 1);
+          }
+        });
+      }
+
+      // Youngest, so it runs once every writer has: it starts the next lap,
+      // which makes this an update that never settles.
+      effect(() => {
+        if (echo() > 0) {
+          setTick((current) => current + 1);
+        }
+      });
+
+      return disposeRoot;
+    });
+
+    readerRuns = 0;
+
+    expect(() => setTick(1)).toThrow('Reactive update depth exceeded.');
+
+    // One lap alone reruns the reader past the run limit, and that is
+    // tolerated. The cycle is what trips the guard: every lap lengthens the
+    // chain, and runs × depth may not pass the limit squared. The reader is
+    // never shallower than depth 2, so that bounds it at half of it.
+    expect(readerRuns).toBeGreaterThan(1_000);
+    expect(readerRuns).toBeLessThanOrEqual(500_000);
+
+    dispose();
   });
 
   // A proxy for linear draining, not a measurement: it bans the two calls a

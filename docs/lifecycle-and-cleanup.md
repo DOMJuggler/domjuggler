@@ -179,7 +179,8 @@ const cleanup = enhance(demo, (root) => {
   const button = root.querySelector("button"); // <button>
   const panel = root.querySelector(".panel"); // .panel element
 
-  // style() writes inline CSS, so the panel has to be an HTMLElement.
+  // style() and the `hidden` property both need more than the bare Element
+  // querySelector() returns, so narrow the panel.
   if (!button || !(panel instanceof HTMLElement)) {
     throw new Error("#demo needs a <button> and an HTML .panel inside it.");
   }
@@ -279,6 +280,10 @@ active branch or list row runs inside its own owner scope.
   scope is disposed and structural reconciliation stops; `when()` remains empty,
   while `each()` keeps its previously committed rows and their bindings alive.
   Dispose and recreate the region before retrying
+- any other error that escapes a region's update stops it the same way — a
+  duplicate key, a throwing `condition`, `list`, or `key` callback, a throwing
+  outgoing cleanup. It surfaces once; later writes are then ignored without
+  another error (see [Region failures](./dom.md#region-failures))
 - if a later `when()` condition, render, fallback, or outgoing branch cleanup
   calls the region's own cleanup, the current swap stops, any in-progress scope
   is rolled back, and the disposed region stays empty

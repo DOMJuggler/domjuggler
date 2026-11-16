@@ -65,8 +65,8 @@ attributes, so DOMPurify does not remove an injected `data-island`. Strip
 
 ```js
 const islands = {
-  counter: () => import("/islands/counter.js"),
-  "lazy-panel": () => import("/islands/lazy-panel.js"),
+  counter: () => import("./islands/counter.js"),
+  "lazy-panel": () => import("./islands/lazy-panel.js"),
 };
 
 const runtime = createIslandRuntime({

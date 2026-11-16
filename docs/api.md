@@ -93,12 +93,22 @@ Behavior:
   its own runs created — which is how a region's controlling effect gets to
   dispose a branch before that branch's bindings run (see
   [Effect order](./core.md#effect-order))
+- an effect queued again during a flush runs ahead of the younger effects still
+  pending, so many effects writing a signal that an older effect reads rerun it
+  once per write
 - cleanups run before rerun and on disposal
 - returned cleanup functions and `onCleanup()` registrations are both owned
 - the callback must be synchronous; Promise-returning callbacks are rejected
 - an error from the body or an upstream memo disposes the effect and its cleanup
-- exceeding the runaway-update depth limit disposes the offending effect;
-  unrelated effects stay live for later writes
+- runaway updates are stopped by a work budget, not by detecting cycles: past
+  1,000 runs in one flush, an effect runs again only while its run count times
+  its depth — the length of the chain of effect runs that queued it — stays
+  within 1,000,000. Otherwise it is disposed and the update throws
+  `Reactive update depth exceeded.` A cycle that reruns the effect once per lap
+  is stopped after 1,000 runs; a wide, shallow update passes; an update that is
+  both deep and wide can be rejected although it would settle. Unrelated
+  effects stay live for later writes (see
+  [Effects that throw are disposed](./core.md#effects-that-throw-are-disposed))
 - a rerun is abandoned rather than run again if the previous run's cleanup
   closed the effect's owner
 
@@ -373,6 +383,9 @@ Accepted values:
 
 Behavior:
 
+- `node` is any element with inline styles: HTML, SVG, or MathML. A bare
+  `Element`, as `querySelector()` returns, has no `style` and needs narrowing
+  first
 - unrelated inline styles are preserved
 - missing controlled properties are cleared on later updates
 - custom properties and kebab-case names use `setProperty`
@@ -445,6 +458,11 @@ Behavior:
   failed scope is disposed and the controlling effect stops. Because the
   outgoing branch was already disposed, the region remains empty; dispose and
   recreate it before retrying
+- any other error that escapes a later update is terminal in the same way. A
+  throwing `condition` leaves the current branch in place; an outgoing branch
+  cleanup that throws surfaces after the swap has completed. Either way the
+  error propagates once and later writes are ignored without another error
+  (see [Region failures](./dom.md#region-failures))
 - calling the returned cleanup from a later condition, render, fallback, or
   outgoing branch cleanup stops the swap without a structural DOM error; the
   incoming scope is rolled back, the region stays disposed, and user cleanup
@@ -491,7 +509,8 @@ Behavior:
   is not tracked — connect it through `text()`, another binding, or an explicit
   `effect()`
 - `key` must be unique within the list; a duplicate key throws before
-  reconciliation changes the committed rows
+  reconciliation changes the committed rows, and on a later update it is
+  terminal like a row-render failure
 - reconciles by `key`: persistent keys keep their DOM, new keys mount in list
   order, removed keys dispose their owner scope; same-key replacements update
   `item()` and reorders update `index()` without re-running render
@@ -510,6 +529,12 @@ Behavior:
   rows are rolled back and the controlling effect stops, while the previously
   committed rows remain and their own bindings keep updating until disposal;
   dispose and recreate the region before retrying
+- any other error that escapes a later update is terminal in the same way. A
+  duplicate key or a throwing `list` or `key` callback leaves the committed
+  rows as they were; an outgoing row cleanup that throws surfaces after the
+  update has been applied. Either way the error propagates once, later writes
+  are ignored without another error, and `item()` and `index()` stop updating
+  (see [Region failures](./dom.md#region-failures))
 - calling the returned cleanup from a later list, key, render, or outgoing row
   cleanup stops reconciliation without a structural DOM error; new rows are
   rolled back, the region stays disposed, and rollback cleanup errors still

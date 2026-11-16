@@ -173,6 +173,11 @@ classList(panel, () => ({ "is-open": open(), "is-busy": saving() }));
 style(panel, () => ({ opacity: open() ? 1 : 0, "--gap": "8px" }));
 ```
 
+`style()` accepts any element with inline styles — an `HTMLElement`, an
+`SVGElement`, a `MathMLElement` — but not a bare `Element`, which is what
+`querySelector()` returns without a type argument. Narrow it first, with
+`instanceof` or `querySelector<SVGRectElement>(…)`.
+
 ## Events Infer Native Event Types
 
 `on(target, type, handler)` maps native event names through the target's DOM

@@ -284,6 +284,7 @@ Supported values:
 
 Notes:
 
+- works on any element with inline styles: HTML, SVG, and MathML
 - custom properties and kebab-case names use `setProperty`
 - camelCase names are assigned directly
 - non-style CSSOM members such as `cssText` are ignored
@@ -381,8 +382,9 @@ Behavior:
   outgoing branch-cleanup callback stops that swap without a structural DOM
   error; an in-progress incoming scope is rolled back, the region remains
   disposed, and user cleanup errors still surface
-- a render failure is terminal for the region — see
-  [Region render failures](#region-render-failures)
+- an error that escapes the region's controlling effect is terminal for the
+  region: a render failure, a throwing `condition`, or an outgoing branch
+  cleanup that throws — see [Region failures](#region-failures)
 - returns a cleanup that disposes the active branch and removes the anchors
 
 Use `options.before` to insert the region before an existing child of `parent`
@@ -416,7 +418,9 @@ Behavior:
   set to a *new* array to notify — see
   [Objects and arrays need a new reference](./core.md#objects-and-arrays-need-a-new-reference)
 - `key(item, index)` gives each item a stable identity; keys must be unique
-  within the list, and a duplicate throws before reconciliation changes the DOM
+  within the list, and a duplicate throws before reconciliation changes the DOM.
+  On a later update that error also stops the list for good, so de-duplicate
+  before you set
 - `render(item, index, key)` receives live `Accessor<Item>` and
   `Accessor<number>` values plus the stable key; it returns a `Node`, a
   `DocumentFragment`, a readonly array of nodes, or nothing, and runs once per
@@ -448,8 +452,10 @@ Behavior:
   row-cleanup callback stops that reconciliation without a structural DOM error;
   any rows created by the interrupted attempt are rolled back, the region
   remains disposed, and user cleanup errors from that rollback still surface
-- a render failure is terminal for the region — see
-  [Region render failures](#region-render-failures)
+- an error that escapes the region's controlling effect is terminal for the
+  region: a render failure, a duplicate key, a throwing `list` or `key`
+  callback, or an outgoing row cleanup that throws — see
+  [Region failures](#region-failures)
 - returns a cleanup that disposes every row and removes the anchors
 
 Use `options.before` to insert the list before an existing child of `parent`.
@@ -506,19 +512,38 @@ Give each list one owner:
   in a `<script type="application/json">` element — not by reading it back out
   of rows you are about to replace.
 
-## Region render failures
+## Region failures
 
-A render failure is terminal for the region's structural reconciliation. On an
-initial render, the partially created scope and anchors are removed before the
-error is rethrown because no cleanup handle can be returned. During a reactive
-update, the failed incoming scope is disposed, the controlling effect stops,
-and the region must be disposed and recreated before retrying.
+A region stops for good when an error escapes its controlling effect. A render
+callback that throws is the obvious case, and it is not the only one: a
+duplicate `each()` key, a `condition`, `list`, or `key` callback that
+throws, and an outgoing branch or row cleanup that throws all end the region
+the same way.
 
-Already-committed content is not otherwise touched. `when()` disposes its
-outgoing branch before rendering the incoming branch, so nothing remains after
-a failed swap. `each()` defers row removal until every new row renders, so its
-previous rows remain and their own bindings keep updating until the region is
-disposed.
+The error propagates once, from the write that triggered the update. After that
+the region no longer reacts: later writes are ignored **without another error**,
+and the rows of an `each()` stop receiving `item()` and `index()` updates.
+Dispose the region and create it again to recover. As with any binding, the
+cure is a callback that cannot throw, and for a list, keys de-duplicated before
+the write.
+
+What the failed update leaves in the DOM depends on where it failed:
+
+- while the region is being created, the partially created scope and the
+  anchors are removed before the error is rethrown, because no cleanup handle
+  can be returned
+- a `when()` branch that fails to render leaves the region empty: the outgoing
+  branch is disposed before the incoming one renders
+- an `each()` row that fails to render is rolled back along with the other rows
+  of that attempt, and the previously committed rows remain, because row
+  removal waits until every new row has rendered
+- a duplicate key, or a throwing `condition`, `list`, or `key` callback, fails
+  before anything changes, so the current branch or rows stay as they were
+- a throwing outgoing cleanup surfaces after the update has completed, so the
+  new branch or the updated rows are in place
+
+Whatever remains keeps its own bindings and is still owned by the region: its
+cleanup, or the enclosing scope, removes it.
 
 ## Static Values vs Accessors
 

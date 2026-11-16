@@ -337,6 +337,52 @@ describe('DOM bindings', () => {
     expect(panel.style.fontSize).toBe('14px');
   });
 
+  // Inline style is not an HTML-only feature. Passing these elements with no
+  // cast is part of what this pins: the signature has to admit them.
+  test('style bindings patch SVG and MathML elements', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const bar = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    const fraction = document.createElementNS(
+      'http://www.w3.org/1998/Math/MathML',
+      'mfrac',
+    );
+    const [fill, setFill] = signal('red');
+    const [strokeWidth, setStrokeWidth] = signal<string | null>('3px');
+
+    bar.style.opacity = '0.5';
+    svg.append(bar);
+
+    const cleanup = enhance(svg, () => {
+      style(bar, () => ({
+        '--accent': fill(),
+        fill: fill(),
+        'stroke-width': strokeWidth(),
+      }));
+      style(fraction, () => ({ color: fill() }));
+    });
+
+    expect(bar.style.opacity).toBe('0.5');
+    expect(bar.style.fill).toBe('red');
+    expect(bar.style.strokeWidth).toBe('3px');
+    expect(bar.style.getPropertyValue('--accent')).toBe('red');
+    expect(fraction.style.color).toBe('red');
+
+    setFill('blue');
+    setStrokeWidth(null);
+
+    expect(bar.style.opacity).toBe('0.5');
+    expect(bar.style.fill).toBe('blue');
+    expect(bar.style.strokeWidth).toBe('');
+    expect(bar.style.getPropertyValue('--accent')).toBe('blue');
+    expect(fraction.style.color).toBe('blue');
+
+    cleanup();
+    setFill('green');
+
+    expect(bar.style.fill).toBe('blue');
+    expect(fraction.style.color).toBe('blue');
+  });
+
   test('prop treats direct functions as accessors and () => handler as a value', () => {
     const root = document.createElement('main');
     const host = document.createElement('section') as HTMLElement & {

@@ -149,15 +149,37 @@ another failure in the same update.
 A signal write commits before dependent effects flush. If an effect throws,
 the setter propagates that error but the new value remains committed.
 
-The runaway-update depth guard follows the same terminal rule: the effect that
-exceeds the per-flush limit is disposed, the effects still pending in that flush
-are dropped without running, and the error is thrown. Those other effects remain
-live for later writes.
+The runaway-update guard follows the same terminal rule. It is there to stop an
+update that never settles, and it does so with a work budget rather than by
+detecting cycles. Each pending effect carries a depth: the length of the chain
+of effect runs that queued it. Every effect may run 1,000 times in one flush.
+Past that, it runs again only while its run count times its depth stays within
+1,000,000, so at depth d it gets the larger of 1,000 and 1,000,000 ÷ d runs.
+
+- A cycle that reruns an effect once per lap takes it one level deeper on every
+  run, so the effect is stopped after 1,000 runs.
+- A cycle that reruns an effect many times per lap takes more runs to stop —
+  about 26,000 for a reader that 2,000 writers rerun on every lap — but is
+  still stopped.
+- A wide, shallow update passes. A thousand effects writing one signal rerun an
+  older reader of it a thousand times at depth 2, where the budget is 500,000
+  runs. A long cascade passes too, since each effect in it runs once.
+- An update that is both deep and wide can be rejected although it would
+  settle. A reader that 1,500 writers rerun at the end of a 1,500-step cascade
+  runs at a depth of about 1,500, where only the 1,000-run floor remains.
+
+The effect that trips the guard is disposed, the effects still pending in that
+flush are dropped without running, and `Reactive update depth exceeded.` is
+thrown. Those other effects remain live for later writes. Keeping a wide
+aggregate inside the budget depends on how its inputs are written, not on
+whether it is a `memo()` — see the end of [Effect order](#effect-order).
 
 Every reactive DOM binding (`text`, `attr`, `prop`, `classList`, `style`) runs
 inside an effect, so a binding whose accessor throws stops updating permanently —
-even after the underlying data recovers. Guard inside the computation instead of
-letting it throw:
+even after the underlying data recovers. A `when()` or `each()` region is driven
+by an effect too, so the same holds for its `condition`, `list`, and `key`
+callbacks — see [Region failures](./dom.md#region-failures). Guard inside the
+computation instead of letting it throw:
 
 ```js
 // Fragile: one null value disposes the binding for good.
@@ -209,6 +231,26 @@ That guarantee covers guards computed from signals and memos, which are read on
 demand. A guard fed by an effect that writes another signal changes only when
 that effect runs, which can be after the bindings it guards — derive guards
 with `memo()` or a plain accessor instead.
+
+Creation order has a cost when effects write signals. An effect queued again
+during a flush does not wait behind the younger effects still pending, so when
+many effects each write a signal that an older effect reads, that effect reruns
+after every one of them: a thousand rows adding to a total rerun the total's
+reader a thousand times, not once. The result is the same; the work is not, and
+deep enough in a chain of effect runs it can exceed the
+[runaway-update budget](#effects-that-throw-are-disposed).
+
+Turning the total into a `memo()` does not fix that on its own. A memo is
+recomputed when it is read, and the older reader reads it after each of those
+writes, so separate effects writing its inputs during a flush still rerun the
+reader once per write. The reader runs once only when nothing runs between the
+writes, so:
+
+- derive the aggregate from the signals the update itself writes — for a
+  select-all, a `memo()` or plain accessor over the rows' `checked` signals —
+  rather than from signals that per-row effects write
+- make those writes inside one `batch()`; a plain event handler flushes after
+  each write, which reruns the reader every time
 
 ## `untrack(fn)`
 
