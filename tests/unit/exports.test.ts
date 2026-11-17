@@ -381,6 +381,7 @@ describe('public entry points', () => {
       // biome-ignore lint/complexity/noBannedTypes: the broad Function shape is exactly what this regression guards.
       broad: Function | null;
       onSelect: ((value: string) => void) | null;
+      state: 'idle' | 'ready';
     }
 
     const assertTypes = (widget: Widget, button: HTMLButtonElement): void => {
@@ -395,6 +396,11 @@ describe('public entry points', () => {
       dom.prop(widget, 'broad', () => handler);
       dom.prop(button, 'onclick', null);
 
+      // Allowed: a literal-returning accessor keeps its literal type. This
+      // regressed once, when the binding type was split into a union.
+      dom.prop(button, 'type', () => 'button');
+      dom.prop(widget, 'state', () => 'ready');
+
       // @ts-expect-error a bare typed callback must use the accessor form.
       dom.prop(widget, 'onSelect', handler);
 
@@ -405,6 +411,51 @@ describe('public entry points', () => {
       dom.prop(button, 'onclick', (event: MouseEvent) => {
         void event;
       });
+    };
+
+    expect(assertTypes).toBeTypeOf('function');
+  });
+
+  test('signal setters reject bare callables and keep non-function values direct', () => {
+    // Compile-only, and the same rule as prop(): the runtime calls every
+    // directly passed function as the updater, so a function value arrives
+    // wrapped. The generic directive pins docs/typescript.md (Generic
+    // Wrappers): if it ever goes unused, that section needs rewriting.
+    // biome-ignore lint/complexity/noBannedTypes: the broad Function shape is exactly what this regression guards.
+    type Broad = Function | null;
+
+    const assertTypes = (): void => {
+      const handler = (): void => {};
+      const format = (n: number): string => `#${n}`;
+      const [, setCount] = core.signal(0);
+      const [, setHandler] = core.signal<(() => void) | null>(null);
+      const [, setFormat] = core.signal<(n: number) => string>(format);
+      const [, setBroad] = core.signal<Broad>(null);
+
+      // Allowed: plain values, updaters, and wrapped function values.
+      setCount(1);
+      setCount((n) => n + 1);
+      setHandler(null);
+      setHandler(() => handler);
+      setFormat(() => format);
+      setBroad(() => handler);
+
+      // @ts-expect-error a bare callback would run as the updater, not be stored.
+      setHandler(handler);
+
+      // @ts-expect-error a bare formatter would run as the updater, not be stored.
+      setFormat(format);
+
+      // @ts-expect-error a bare value on a broad Function signal must be wrapped too.
+      setBroad(handler);
+
+      function reset<T extends number>(set: core.Setter<T>, value: T): T {
+        // @ts-expect-error a type parameter defers the check, even under a constraint.
+        set(value);
+        return set(() => value);
+      }
+
+      void reset;
     };
 
     expect(assertTypes).toBeTypeOf('function');

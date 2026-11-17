@@ -59,7 +59,9 @@ interface IslandRuntimeBaseOptions<Props> {
   getStrategy?: ((element: Element) => IslandActivationStrategy) | undefined;
   /**
    * Maximum wait passed to `requestIdleCallback` for `'idle'` islands.
-   * Omit it to let the browser choose when idle work runs.
+   * Omit it to let the browser choose when idle work runs. It does not apply
+   * where `requestIdleCallback` is missing, as in Safari at the time of
+   * writing: `'idle'` islands then activate on a one-millisecond timer.
    */
   idleTimeout?: number | undefined;
   /**

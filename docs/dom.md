@@ -234,9 +234,12 @@ prop(picker, "onSelect", () => handleSelect);
 ```
 
 For properties whose type can hold a function, the TypeScript signature
-requires this accessor form for the callable members, while the union's
+rejects a bare function that cannot also be an accessor, while the union's
 non-function members stay directly assignable — clearing a handler with
-`prop(picker, "onSelect", null)` still type-checks.
+`prop(picker, "onSelect", null)` still type-checks. A bare function that does
+fit, taking no arguments and returning something the property accepts, still
+compiles and runs as the accessor, so always wrap. Signal setters follow the
+same rule; see [`signal(initial)`](./core.md#signalinitial).
 
 ## `classList(node, value)`
 

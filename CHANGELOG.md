@@ -47,6 +47,9 @@ Initial release. It includes:
   separately declared function with no `return`. Admitting that shape means a
   `void`-annotated async function type-checks, so each of them also rejects a
   PromiseLike result at runtime, observing its rejection rather than letting it
-  escape unhandled.
+  escape unhandled. Where a value can itself be a function — a signal's value
+  or a `prop()` target — the runtime calls any function it is handed, so
+  function values are passed wrapped as `() => fn`, and the types reject a bare
+  one that cannot also be the updater or accessor.
 
 [0.1.0]: https://github.com/domjuggler/domjuggler/releases/tag/v0.1.0

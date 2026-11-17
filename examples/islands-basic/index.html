@@ -42,8 +42,8 @@
         <p>
           Same module, <code>data-client="idle"</code>: activates through
           <code>requestIdleCallback</code>, with a two-second
-          <code>idleTimeout</code> (near-eager fallback where the API is
-          missing):
+          <code>idleTimeout</code> (a near-eager timer where the API is
+          missing, as in Safari at the time of writing):
         </p>
         <div data-island="counter" data-client="idle" data-props='{"start":40}'>
           <p role="status">Count: <span data-count>40</span></p>

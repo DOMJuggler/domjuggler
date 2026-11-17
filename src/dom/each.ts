@@ -308,7 +308,8 @@ export function each<Item, Key>(
 
             // Commit live row values only after structural reconciliation
             // succeeds. The surrounding controlling effect defers dependent
-            // work until this reconciliation completes.
+            // work until this reconciliation completes. The item goes through
+            // an updater so a function-valued item is stored, not called.
             for (let index = 0; index < rows.length; index += 1) {
               const row = rows[index] as Row<Item, Key>;
               row.setItem(() => items[index] as Item);

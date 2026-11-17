@@ -73,6 +73,26 @@ setUser({ id: 1, name: "Ada" }); // ok
 // setCount("2");                // ✗ string is not number
 ```
 
+A function handed to the setter is always called as the updater, so a signal
+that holds a function takes a new one wrapped in an updater. As with
+[`prop()`](#dom-bindings), the types reject a bare function that cannot also be
+an updater. One that fits the updater signature — `() => undefined` for an
+optional handler — still compiles and runs at once, so always wrap:
+
+```ts verify
+import { signal } from "domjuggler/core";
+
+const deleteItem = (): void => {};
+const [onConfirm, setOnConfirm] = signal<(() => void) | null>(null);
+
+setOnConfirm(() => deleteItem); // stores deleteItem
+
+// @ts-expect-error deleteItem would run now, as the updater, not be stored.
+setOnConfirm(deleteItem);
+
+onConfirm()?.();
+```
+
 ### Passing A Signal Around
 
 domjuggler intentionally exports no `Signal<T>` tuple type — a signal is just
@@ -92,7 +112,7 @@ function wireToggle([open, setOpen]: Signal<boolean>, button: HTMLElement) {
 
 More often you only need to pass the reader, which is exactly `Accessor<T>`, or
 accept "a value or a reactive value", which is `MaybeAccessor<T>` — the same type
-the DOM bindings take.
+the DOM bindings take, which always treat a function as the accessor.
 
 ## Memos And Effects
 
@@ -168,6 +188,25 @@ The same shape covers the others: `Parameters<typeof effect<R>>[0]` for
 `Parameters<typeof mount<E, R>>[1]` for a setup callback. Casting the callback
 instead (`fn as …`) also compiles, but it switches the async check off for every
 caller of the wrapper.
+
+Setters meet the same deferred check. In generic code, `set(value)` with
+`value: T` is rejected even under a bound such as `T extends number`, because
+the check against function values cannot be resolved while `T` is a type
+parameter. Return the value from an updater instead, which stores it whatever
+`T` turns out to be:
+
+```ts verify
+import { signal } from "domjuggler/core";
+
+function resettable<T>(initial: T) {
+  const [value, setValue] = signal(initial);
+  return [value, () => setValue(() => initial)] as const;
+}
+
+const [count, reset] = resettable(0);
+reset();
+console.log(count());
+```
 
 ## DOM Bindings
 

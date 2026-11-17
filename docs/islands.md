@@ -114,7 +114,7 @@ project's root layout, which is why the
 margin can start loading shortly before the element reaches the viewport.
 These are runtime-wide defaults for their respective strategies; they do not
 change `load` or `media` islands. On platforms without the relevant API, the
-fallback behavior below still applies.
+[fallback behavior](#exact-fallback-semantics) below still applies.
 
 ## Island Module
 
@@ -210,7 +210,9 @@ The degraded behavior is a scheduled load — activation still happens, just
 without the deferral:
 
 - `idle` without `requestIdleCallback` becomes a one-millisecond timer:
-  near-eager rather than meaningfully idle
+  near-eager rather than meaningfully idle, and `idleTimeout` does not apply.
+  At the time of writing that includes Safari, which does not ship
+  `requestIdleCallback`
 - `visible` without `IntersectionObserver` becomes a scheduled load
 
 A `media` island without a non-empty query is a configuration error: it reports

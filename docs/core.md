@@ -31,13 +31,22 @@ Behavior:
 
 - reading inside an effect or memo tracks a dependency
 - setting the same value by `Object.is` does not notify subscribers
-- function-valued signals use the wrapper convention:
+- the setter calls any function it is handed as the updater, so a signal that
+  holds a function stores a new one by returning it from an updater — the same
+  rule `prop()` applies. TypeScript rejects a bare function only when it cannot
+  also be an updater, so always wrap:
 
 ```js
 const [handler, setHandler] = signal(() => "first");
 
 setHandler(() => () => "next");
 ```
+
+The setter returns what it stored, so an arrow that ends in that call returns
+the function as well — and an effect body, an `enhance()`/`mount()` setup, or
+an island `init()` treats a returned function as its cleanup. Use braces there
+(`effect(() => { setHandler(() => next); })`), or derive the function with
+`memo()`.
 
 ### Objects and arrays need a new reference
 

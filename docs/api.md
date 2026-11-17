@@ -41,7 +41,11 @@ const [count, setCount] = signal(0);
 Behavior:
 
 - getter reads current value
-- setter accepts a value or updater function
+- setter accepts a value or updater function. A directly passed function is
+  always called as the updater; to store a function value, return it from one,
+  `setHandler(() => handler)`. The types reject a bare function that cannot
+  also be an updater, as they do for `prop()`; non-function members such as
+  `null` stay direct
 - reads inside `memo()` or `effect()` track dependencies
 - writes compare with `Object.is`
 - same-value writes do not notify subscribers
@@ -190,8 +194,9 @@ ambient computations and nested `onCleanup()` calls are dropped.
 
 - `Cleanup = () => void`
 - `Accessor<T> = () => T`
-- `Setter<T>`
-- `MaybeAccessor<T> = T | Accessor<T>`
+- `Setter<T>` — a value or an updater; a function value is passed wrapped
+- `MaybeAccessor<T> = T | Accessor<T>` — a function is always the accessor, so
+  a function-valued `T` is passed as `() => fn`
 
 ## DOM
 
@@ -329,9 +334,9 @@ Use for live DOM state such as form control values and booleans.
 
 A directly passed function is treated as a reactive accessor and invoked; to
 assign a function value, use the accessor form `prop(node, "onSelect", () =>
-handler)`. Function-typed properties require that form at the type level for
-their callable members; non-function members such as `null` remain directly
-assignable.
+handler)`. For function-typed properties the types reject a bare function that
+cannot also be an accessor, as they do for signal setters; non-function members
+such as `null` remain directly assignable.
 
 ### `classList(node, value)`
 
@@ -748,7 +753,8 @@ Behavior:
 - `getStrategy(element)`
 - `getMediaQuery(element)`
 - `idleTimeout` — maximum wait passed to `requestIdleCallback` for `idle`
-  islands
+  islands; it does not apply to the timer used where that API is missing (see
+  [Exact fallback semantics](./islands.md#exact-fallback-semantics))
 - `visibleRootMargin` — `IntersectionObserver` root margin for `visible`
   islands, useful for starting shortly before they enter the viewport
 - `onError(error, element, name)` — reports scheduled background hydration

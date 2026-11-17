@@ -1,17 +1,23 @@
-import type { Accessor, Cleanup, MaybeAccessor } from '../core/types.js';
+import type {
+  Accessor,
+  AnyCallable,
+  Cleanup,
+  MaybeAccessor,
+} from '../core/types.js';
 import { bindValue } from './bind.js';
 
-// The bare `Function` interface has no structural call signature, so it must be
-// matched explicitly — otherwise broad `Function`-typed properties would accept
-// a direct handler that the runtime then invokes as an accessor.
-// biome-ignore lint/complexity/noBannedTypes: mirroring the runtime's `typeof value === 'function'` check requires matching the broad Function type too.
-type AnyCallable = ((...args: never[]) => unknown) | Function;
-
-// Because the runtime reads every directly passed function as an accessor, the
-// callable members of a property's type require the `() => handler` form.
-// Non-callable members of the same union (an event-handler property's `null`,
-// say) stay directly assignable, since non-functions are written statically.
-// The `0 extends 1 & V` arm keeps `any`-typed property maps permissive.
+// The runtime reads every directly passed function as an accessor, so the
+// callable members of a property's type require the `() => handler` form — the
+// same rule a signal setter follows, with the same limit: a bare function that
+// also fits as an accessor still type-checks. Non-callable members of the same
+// union (an event-handler property's `null`, say) stay directly assignable. The
+// `0 extends 1 & V` arm keeps `any`-typed property maps permissive.
+//
+// Keep this one conditional rather than a union such as
+// `Accessor<V> | NonCallable<V>`. A conditional is resolved as a whole once
+// `node` and `name` are inferred; a union's accessor member stays generic at
+// that point, so a literal-returning accessor (`() => 'button'`) widens to
+// `string` and no longer matches a literal-typed property.
 type PropBinding<V> = 0 extends 1 & V
   ? MaybeAccessor<V>
   : [Extract<V, AnyCallable>] extends [never]

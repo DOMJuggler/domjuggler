@@ -17,7 +17,9 @@ Then open the printed URL and go to `/islands-basic/`.
 
 - **load** — the first counter activates as soon as the page is scanned.
 - **idle** — the second counter (same module) activates through
-  `requestIdleCallback`, with a two-second `idleTimeout`.
+  `requestIdleCallback`, with a two-second `idleTimeout`. Where the API is
+  missing — Safari, at the time of writing — it activates on a near-eager
+  timer instead, and the timeout does not apply.
 - **media** — the third counter activates only once
   `(max-width: 700px)` matches; shrink the window to arm it.
 - **visible** — `lazy-panel` is a separate module fetched close to view, using
