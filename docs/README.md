@@ -21,8 +21,10 @@ JavaScript-owned single-page app when you want one.
 ## Task Guides
 
 - [Recipes](./recipes.md) shows common user-facing patterns:
-  counters, toggles, forms, delegated events, standalone bindings, shared state,
-  and rescanning inserted HTML.
+  counters, toggles, forms, delegated events, standalone bindings, timers,
+  shared state, rescanning inserted island HTML, `when()` and `each()` regions,
+  building nested DOM or cloning a `<template>` for rows, and cancellable async
+  work.
 - [TypeScript](./typescript.md) covers typing signals, bindings, and island
   props — the types ship with the package, so no `@types` install is needed.
 - [API Reference](./api.md) is the canonical public-surface reference and lists

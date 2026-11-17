@@ -226,7 +226,11 @@ export function each<Item, Key>(
 
   try {
     state.stop = effect(() => {
-      if (state.disposed) {
+      // While the region owner is being disposed, cleanups of rows and other
+      // newer scopes run before this effect and this region's own teardown,
+      // and a signal they write reruns it. Adding rows to that owner would
+      // throw out of the disposal: see the matching guard in when().
+      if (state.disposed || state.regionOwner?.disposed) {
         return;
       }
 

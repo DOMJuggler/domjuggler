@@ -690,7 +690,8 @@ Behavior:
 - `init()` must return a cleanup function, `null`, or `undefined`; nullish
   values mean no cleanup, while Promises and other values fail hydration
 - returned `init()` cleanup runs without dependency tracking or an active owner,
-  including when a scan handle or `destroy()` is called from reactive code
+  including when a scan handle, `dispose(element)`, or `destroy()` is called
+  from reactive code
 - scan cleanup handles cannot dispose a newer island generation
 - stale async module resolutions cannot initialize a disposed generation and
   do not block a replacement resolution

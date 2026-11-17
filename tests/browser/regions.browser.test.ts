@@ -2495,6 +2495,153 @@ describe('region teardown errors', () => {
   });
 });
 
+// An owner disposes its newest children first and runs its cleanups last, and a
+// region's own teardown is one of those cleanups. Until the owner reaches the
+// region's controlling effect, the cleanups of everything created after it —
+// the region's own branches and rows included — run while it is still live. A
+// signal such a cleanup writes outside a batch reruns the controller at once,
+// and the owner already rejects new work: rendering then threw an ownership
+// error out of the disposal, for a region the same teardown was removing.
+describe('regions torn down by their owner', () => {
+  test('a branch cleanup that flips its own when() does not throw on disposal', () => {
+    const root = el('main');
+    const [open, setOpen] = signal(true);
+    let fallbackRenders = 0;
+
+    const dispose = enhance(root, () => {
+      when(
+        root,
+        open,
+        () => {
+          // A dialog that goes away is closed.
+          onCleanup(() => {
+            setOpen(false);
+          });
+          return el('dialog', 'dialog');
+        },
+        () => {
+          fallbackRenders += 1;
+          return el('button', 'open');
+        },
+      );
+    });
+
+    expect(root.textContent).toBe('dialog');
+
+    expect(() => dispose()).not.toThrow();
+    // The write commits, and the region being removed renders nothing for it.
+    expect(open()).toBe(false);
+    expect(fallbackRenders).toBe(0);
+    expect(root.childNodes.length).toBe(0);
+  });
+
+  test('a row cleanup that flips an earlier when() updates it while live and does not throw on disposal', () => {
+    const root = el('main');
+    const toolbar = el('div');
+    const list = el('ul');
+    root.append(toolbar, list);
+
+    const [items, setItems] = signal([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    const [selected, setSelected] = signal<number | null>(1);
+    let emptyRenders = 0;
+
+    const dispose = enhance(root, () => {
+      when(
+        toolbar,
+        () => selected() === null,
+        () => {
+          emptyRenders += 1;
+          return el('p', 'Nothing selected');
+        },
+        () => el('p', 'Selection toolbar'),
+      );
+
+      each(
+        list,
+        items,
+        (item) => item.id,
+        (item) => {
+          // A removed row cannot stay selected.
+          onCleanup(() => {
+            if (selected() === item().id) {
+              setSelected(null);
+            }
+          });
+          return el('li', String(item().id));
+        },
+      );
+    });
+
+    // While the scope is live, the cleanup drives the older region as usual.
+    setItems([{ id: 2 }, { id: 3 }]);
+    expect(toolbar.textContent).toBe('Nothing selected');
+    expect(emptyRenders).toBe(1);
+
+    setSelected(2);
+    expect(toolbar.textContent).toBe('Selection toolbar');
+
+    // Disposal reaches row 2 before the older when() controller, so its
+    // cleanup clears the selection while that controller is still live.
+    expect(() => dispose()).not.toThrow();
+    expect(selected()).toBeNull();
+    expect(emptyRenders).toBe(1);
+    expect(toolbar.childNodes.length).toBe(0);
+    expect(list.childNodes.length).toBe(0);
+  });
+
+  test('a row cleanup that adds to an earlier each() updates it while live and does not throw on disposal', () => {
+    const root = el('main');
+    const log = el('ol');
+    const list = el('ul');
+    root.append(log, list);
+
+    const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
+    const [entries, setEntries] = signal<readonly string[]>([]);
+    let logRenders = 0;
+
+    const dispose = enhance(root, () => {
+      each(
+        log,
+        entries,
+        (entry) => entry,
+        (entry) => {
+          logRenders += 1;
+          return el('li', entry());
+        },
+      );
+
+      each(
+        list,
+        items,
+        (item) => item,
+        (item) => {
+          onCleanup(() => {
+            setEntries((current) => [...current, `removed ${item()}`]);
+          });
+          return el('li', item());
+        },
+      );
+    });
+
+    // While the scope is live, the cleanup adds a row to the older list.
+    setItems(['b', 'c']);
+    expect(log.textContent).toBe('removed a');
+    expect(logRenders).toBe(1);
+
+    // Disposal runs the remaining row cleanups before the older each()
+    // controller is disposed.
+    expect(() => dispose()).not.toThrow();
+    expect([...entries()].sort()).toEqual([
+      'removed a',
+      'removed b',
+      'removed c',
+    ]);
+    expect(logRenders).toBe(1);
+    expect(log.childNodes.length).toBe(0);
+    expect(list.childNodes.length).toBe(0);
+  });
+});
+
 // A region keeps a reference to its parent for its whole life, so an ordinary
 // DocumentFragment cannot be one: inserting it moves the anchors into the
 // destination and empties the fragment, after which the region is pointing at a

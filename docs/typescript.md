@@ -165,8 +165,8 @@ prop(input, "value", () => email());  // value must resolve to a string
 ```
 
 `classList()` takes a `ClassListValue` (a class string, a `readonly string[]`,
-or a `Record<string, boolean>` map) and `style()` takes a `StyleValue`
-(`Record<string, string | number | null | undefined>`):
+or a `Record<string, boolean | null | undefined>` map) and `style()` takes a
+`StyleValue` (`Record<string, string | number | null | undefined>`):
 
 ```ts
 classList(panel, () => ({ "is-open": open(), "is-busy": saving() }));
@@ -181,7 +181,8 @@ style(panel, () => ({ opacity: open() ? 1 : 0, "--gap": "8px" }));
 ## Events Infer Native Event Types
 
 `on(target, type, handler)` maps native event names through the target's DOM
-event map. A button `click` receives `MouseEvent`, an input `keydown`
+event map. A button `click` receives `MouseEvent` (recent TypeScript DOM libs
+type it as `PointerEvent`, a subtype of `MouseEvent`), an input `keydown`
 receives `KeyboardEvent`, and `window` / `document` use their own maps.
 Function listeners also infer `this` as the target:
 

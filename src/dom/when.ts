@@ -140,7 +140,13 @@ export function when(
 
   try {
     state.stop = effect(() => {
-      if (state.disposed) {
+      // An owner disposes its newest children first and runs its cleanups —
+      // this region's teardown among them — last. Cleanups of anything created
+      // after this effect, the region's own branches included, therefore run
+      // while it is still live, and a signal they write reruns it at once. The
+      // owner already rejects new work, so rendering would throw out of the
+      // disposal, for a region the same teardown is about to remove.
+      if (state.disposed || state.regionOwner?.disposed) {
         return;
       }
 

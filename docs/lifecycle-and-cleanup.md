@@ -580,5 +580,5 @@ Before removing or replacing DOM, ask:
 - Did I create a `when()` or `each()` region outside a scope? Call its cleanup.
 - Did I create timers, observers, sockets, or third-party widgets? Register or
   call their cleanup.
-- Did an island runtime discover this DOM? Call the scan cleanup or
-  `runtime.destroy()`.
+- Did an island runtime scan or hydrate this DOM? Call the scan cleanup,
+  `runtime.dispose(element)`, or `runtime.destroy()`.
