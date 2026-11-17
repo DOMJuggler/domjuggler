@@ -667,6 +667,10 @@ Behavior:
 - supported strategies are `load`, `idle`, `visible`, and `media`
 - `scan()` returns idempotent cleanup for the generations discovered by that
   call
+- neither a `scan()` cleanup nor a `hydrate()` generation is registered with an
+  enclosing owner scope; inside `enhance()`, `mount()`, or `root()`, register
+  the release with `onCleanup()` (see
+  [Who Owns Cleanup?](./lifecycle-and-cleanup.md#who-owns-cleanup))
 - `destroy()` invalidates every generation that runtime tracks: schedules are
   cancelled and active islands torn down, while an in-flight request is
   invalidated rather than aborted

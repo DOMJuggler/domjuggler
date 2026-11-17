@@ -15,7 +15,9 @@ larger widgets.
    by `enhance()` or `mount()` before removing that DOM.
 3. Inside `enhance()`, `mount()`, or `root()`, DOM bindings and `on()` are
    owned automatically. Nested `enhance()` / `mount()` scopes and their
-   setup-returned cleanups are owned too.
+   setup-returned cleanups are owned too. Islands are the exception: a
+   `scan()` or `hydrate()` made inside a scope is not released with it, so
+   register its release with `onCleanup()` (see the table below).
 4. For timers, observers, subscriptions, sockets, or anything else the library
    did not create, register cleanup with `onCleanup()`.
 5. Cleanups are safe to call more than once.
@@ -118,6 +120,8 @@ generation.
 | `when(parent, condition, render)` | scope owns it | keep returned cleanup |
 | `each(parent, list, key, render)` | scope owns it | keep returned cleanup |
 | `setInterval`, observers, external subscriptions | use `onCleanup()` | clean up yourself |
+| `runtime.scan(root)` | **not owned**: `onCleanup(runtime.scan(root))` | keep returned cleanup |
+| `runtime.hydrate(element)` | **not owned**: `onCleanup(() => runtime.dispose(element))` | call `runtime.dispose(element)` |
 | island `init()` | return cleanup from `init()` | runtime calls returned cleanup |
 
 Static DOM writes such as `text(label, "Ready")` return a no-op cleanup.

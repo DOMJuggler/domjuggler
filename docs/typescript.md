@@ -133,6 +133,42 @@ TypeScript intentionally allows an async function to be assigned to a
 checking, so the runtime also rejects PromiseLike results and disposes work
 created synchronously before the callback returned.
 
+### Generic Wrappers
+
+A helper that forwards its callback to one of these four calls meets the same
+check from the other side. While the callback's return type is still a type
+parameter, TypeScript cannot resolve the check, so a wrapper typed with a plain
+generic callback is rejected even if every caller is synchronous, and even with
+a bound such as `T extends string`:
+
+```text
+error TS2345: Argument of type '(dispose: Cleanup) => T' is not assignable to
+parameter of type 'SynchronousRoot<T>'.
+```
+
+Type the wrapper's parameter with the call's own parameter type instead. The
+check then travels into the wrapper, so its callers keep both inference and the
+async rejection:
+
+```ts verify
+import { root } from "domjuggler/core";
+
+function withRoot<T>(fn: Parameters<typeof root<T>>[0]): T {
+  return root<T>(fn);
+}
+
+const answer: number = withRoot(() => 42);
+
+// @ts-expect-error async callbacks are still rejected.
+withRoot(async () => 42);
+```
+
+The same shape covers the others: `Parameters<typeof effect<R>>[0]` for
+`effect()`, and `Parameters<typeof enhance<E, R>>[1]` or
+`Parameters<typeof mount<E, R>>[1]` for a setup callback. Casting the callback
+instead (`fn as …`) also compiles, but it switches the async check off for every
+caller of the wrapper.
+
 ## DOM Bindings
 
 The bindings split into two groups by how strict their value type is.

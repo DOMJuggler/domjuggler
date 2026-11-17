@@ -36,11 +36,13 @@ export type DomContentResult =
 
 /** Shared options for anchored region operators (`when`/`each`). */
 export interface RegionOptions {
+  // `| undefined` so callers compiling with `exactOptionalPropertyTypes` can
+  // forward an optional node; an explicit `undefined` behaves as omitted.
   /**
    * Insert the region before this existing child of `parent`. When omitted
    * the region is appended to the end of `parent`.
    */
-  before?: Node | null;
+  before?: Node | null | undefined;
 }
 
 // A rendered branch or list item: the DOM nodes it produced plus a dispose

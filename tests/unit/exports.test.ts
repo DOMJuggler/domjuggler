@@ -258,6 +258,15 @@ describe('public entry points', () => {
         resolve: async () => ({ init: () => undefined }),
       });
 
+      // The optional options admit an explicit `undefined` (see the next
+      // test); this member must not, or a concrete props type could be
+      // satisfied without any reader at all.
+      islands.createIslandRuntime<CounterProps>({
+        // @ts-expect-error a concrete props type needs a reader, not undefined.
+        getProps: undefined,
+        resolve: async () => ({ init: () => undefined }),
+      });
+
       islands.createIslandRuntime({
         resolve: async () => ({
           init(_element, props) {
@@ -266,6 +275,98 @@ describe('public entry points', () => {
           },
         }),
       });
+    };
+
+    expect(assertTypes).toBeTypeOf('function');
+  });
+
+  test('optional options accept an explicit undefined', () => {
+    // Compile-only, as above. This repository compiles with
+    // `exactOptionalPropertyTypes`, under which a member declared `name?: T`
+    // rejects an explicit `undefined`. The runtime treats `undefined` as
+    // omitted, so forwarding optional configuration has to type-check too.
+    const assertTypes = (
+      settings: { idle?: number; margin?: string },
+      parent: Node,
+      anchor: Node | undefined,
+    ): void => {
+      islands.createIslandRuntime({
+        getMediaQuery: undefined,
+        getName: undefined,
+        getProps: undefined,
+        getStrategy: undefined,
+        idleTimeout: settings.idle,
+        onError: undefined,
+        resolve: async () => ({ init: () => undefined }),
+        selector: undefined,
+        visibleRootMargin: settings.margin,
+      });
+
+      dom.when(parent, true, () => null, undefined, { before: anchor });
+      dom.each(
+        parent,
+        [1],
+        (item) => item,
+        () => null,
+        { before: anchor },
+      );
+    };
+
+    expect(assertTypes).toBeTypeOf('function');
+  });
+
+  test('generic wrappers keep the synchronous check through the public parameter types', () => {
+    // Compile-only, as above. docs/typescript.md (Generic Wrappers) documents
+    // both halves: a wrapper typed with a plain generic callback is rejected,
+    // while one typed with the library's own parameter type compiles and still
+    // rejects async callbacks. If the first directive ever goes unused, the
+    // limitation is gone and that section needs rewriting.
+    const assertTypes = (element: HTMLElement): void => {
+      function plainWrapper<T>(fn: (dispose: core.Cleanup) => T): T {
+        // @ts-expect-error a bare type parameter defers the synchronous check.
+        return core.root(fn);
+      }
+
+      function withRoot<T>(fn: Parameters<typeof core.root<T>>[0]): T {
+        return core.root<T>(fn);
+      }
+
+      function track<R>(
+        fn: Parameters<typeof core.effect<R>>[0],
+      ): core.Cleanup {
+        return core.effect<R>(fn);
+      }
+
+      function enhanceWith<R>(
+        setup: Parameters<typeof dom.enhance<HTMLElement, R>>[1],
+      ): core.Cleanup {
+        return dom.enhance<HTMLElement, R>(element, setup);
+      }
+
+      function mountWith<R>(
+        setup: Parameters<typeof dom.mount<HTMLElement, R>>[1],
+      ): core.Cleanup {
+        return dom.mount<HTMLElement, R>(element, setup);
+      }
+
+      const answer: number = withRoot(() => 42);
+      track(() => undefined);
+      enhanceWith(() => () => {});
+      mountWith(() => {});
+
+      // @ts-expect-error async root callbacks are still rejected.
+      withRoot(async () => 42);
+
+      // @ts-expect-error async effect bodies are still rejected.
+      track(async () => {});
+
+      // @ts-expect-error async enhance setups are still rejected.
+      enhanceWith(async () => {});
+
+      // @ts-expect-error async mount setups are still rejected.
+      mountWith(async () => {});
+
+      void [plainWrapper, answer];
     };
 
     expect(assertTypes).toBeTypeOf('function');

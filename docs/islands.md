@@ -506,6 +506,24 @@ active island created that way therefore has no handle of its own: its cleanup
 runs through `dispose(element)`, through `destroy()`, or through a later
 `scan()` cleanup that discovers the same generation.
 
+The runtime is host-agnostic: it never registers with `enhance()`, `mount()`,
+or `root()`. Islands scanned or hydrated inside one of them therefore keep
+running after it is disposed unless you register their release there:
+
+```js
+mount(view, (root) => {
+  // …append the route's markup, island hosts included…
+  onCleanup(runtime.scan(root));
+});
+```
+
+Returning the handle from an `enhance()` or `mount()` setup works too, since a
+returned function becomes the setup cleanup; `root()` hands its callback's
+return value back to you instead. For `hydrate(element)`, register
+`onCleanup(() => runtime.dispose(element))`. Do not return its promise from a
+setup: that is rejected as an async setup, and the hydration it started still
+completes, unowned.
+
 `dispose(element)` is the element-scoped release, and the only *targeted* one
 that reaches an island the selector excludes. That matters for the
 manual-island pattern — a selector such as `[data-island]:not([data-manual])`

@@ -38,6 +38,9 @@ export type IslandModuleLike<Props = unknown> =
   | IslandModule<Props>
   | { default: IslandInit<Props> };
 
+// Every optional member also admits an explicit `undefined`, which the runtime
+// treats as omitted, so callers compiling with `exactOptionalPropertyTypes` can
+// forward optional configuration without a conditional spread.
 /**
  * Shared configuration for `createIslandRuntime`.
  */
@@ -46,19 +49,19 @@ interface IslandRuntimeBaseOptions<Props> {
    * Reads the media query string for `'media'` islands — defaults to the
    * `data-media` attribute.
    */
-  getMediaQuery?: (element: Element) => string | null;
+  getMediaQuery?: ((element: Element) => string | null) | undefined;
   /** Resolves an island's name — defaults to the `data-island` attribute. */
-  getName?: (element: Element) => string | null;
+  getName?: ((element: Element) => string | null) | undefined;
   /**
    * Picks the activation strategy — defaults to the `data-client` attribute,
    * falling back to `'load'` when the attribute is absent.
    */
-  getStrategy?: (element: Element) => IslandActivationStrategy;
+  getStrategy?: ((element: Element) => IslandActivationStrategy) | undefined;
   /**
    * Maximum wait passed to `requestIdleCallback` for `'idle'` islands.
    * Omit it to let the browser choose when idle work runs.
    */
-  idleTimeout?: number;
+  idleTimeout?: number | undefined;
   /**
    * Reports background hydration failures from scheduled `scan()` paths — a
    * bad island name or strategy, a rejected `resolve`, an unsupported module
@@ -74,7 +77,9 @@ interface IslandRuntimeBaseOptions<Props> {
    * synchronously during scheduling or from a promise continuation, and an
    * exception from it is not caught.
    */
-  onError?: (error: unknown, element: Element, name: string | null) => void;
+  onError?:
+    | ((error: unknown, element: Element, name: string | null) => void)
+    | undefined;
   /**
    * Loads the module for a named island. The name comes from markup
    * (`data-island` by default), so treat it as untrusted input: validate it
@@ -83,12 +88,12 @@ interface IslandRuntimeBaseOptions<Props> {
    */
   resolve: (name: string, element: Element) => Promise<IslandModuleLike<Props>>;
   /** CSS selector for island elements — defaults to `'[data-island]'`. */
-  selector?: string;
+  selector?: string | undefined;
   /**
    * `IntersectionObserver` root margin for `'visible'` islands, such as
    * `'200px'` to begin hydration shortly before an island enters the viewport.
    */
-  visibleRootMargin?: string;
+  visibleRootMargin?: string | undefined;
 }
 
 type IslandPropsReader<Props> = unknown extends Props
@@ -97,9 +102,11 @@ type IslandPropsReader<Props> = unknown extends Props
        * Parses an island's props. Without this validator/reader, JSON from
        * `data-props` is passed to `init` as `unknown`.
        */
-      getProps?: (element: Element) => Props;
+      getProps?: ((element: Element) => Props) | undefined;
     }
   : {
+      // Deliberately without `| undefined`, unlike the optional members: a
+      // concrete props type must come with a reader that actually runs.
       /**
        * Validates or constructs the concrete props type passed to `init`.
        * Required whenever `Props` is narrower than `unknown`.

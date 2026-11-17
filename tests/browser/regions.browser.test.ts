@@ -2892,4 +2892,51 @@ describe('region parents', () => {
     setItems([]);
     expect(rows()).toEqual([]);
   });
+
+  test('when() and each() anchor directly to a ShadowRoot', () => {
+    // A shadow root is a DocumentFragment too, but it never empties: inserting
+    // or moving its host leaves the shadow children in place. Unlike a plain
+    // fragment it therefore stays the region's real container, so both
+    // operators must accept it as a parent rather than reject it.
+    const host = el('div');
+    document.body.append(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
+    const [open, setOpen] = signal(false);
+
+    const dispose = enhance(shadow, () => {
+      when(
+        shadow,
+        open,
+        () => el('p', 'open'),
+        () => document.createTextNode('closed'),
+      );
+      each(
+        shadow,
+        items,
+        (item) => item,
+        (item) => el('li', item()),
+      );
+    });
+
+    const rows = (): string[] =>
+      [...shadow.querySelectorAll('li')].map((row) => row.textContent ?? '');
+
+    expect(rows()).toEqual(['a', 'b', 'c']);
+    expect(shadow.textContent).toContain('closed');
+
+    // One update that moves, removes, and inserts rows inside the shadow root.
+    setItems(['c', 'a', 'd']);
+    expect(rows()).toEqual(['c', 'a', 'd']);
+
+    setOpen(true);
+    expect(shadow.querySelector('p')?.textContent).toBe('open');
+    expect(shadow.textContent).not.toContain('closed');
+
+    // Disposal removes every row, branch, and anchor it put there.
+    dispose();
+    expect(shadow.childNodes.length).toBe(0);
+
+    host.remove();
+  });
 });

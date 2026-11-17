@@ -765,6 +765,40 @@ describe('islands defaults and discovery', () => {
     cleanup();
     runtime.destroy();
   });
+
+  test('explicitly undefined options fall back to their defaults', async () => {
+    setBody(`<div data-island="counter" data-props='{"start":3}'></div>`);
+
+    const received: Array<[string, unknown]> = [];
+    // Every optional member set to undefined, as a caller forwarding optional
+    // configuration does. Each must fall back to its default exactly as an
+    // omitted member does; a defaults-object spread, for one, would let these
+    // undefined values override the defaults instead.
+    const runtime = createIslandRuntime({
+      getMediaQuery: undefined,
+      getName: undefined,
+      getProps: undefined,
+      getStrategy: undefined,
+      idleTimeout: undefined,
+      onError: undefined,
+      resolve: async (name) => ({
+        init(_element, props) {
+          received.push([name, props]);
+        },
+      }),
+      selector: undefined,
+      visibleRootMargin: undefined,
+    });
+
+    // Default selector, name, props, and `load` strategy all have to apply
+    // for this island to hydrate with these arguments.
+    const dispose = runtime.scan(document);
+    await waitFor(() => received.length === 1);
+
+    expect(received).toEqual([['counter', { start: 3 }]]);
+
+    dispose();
+  });
 });
 
 describe('islands activation strategies', () => {
