@@ -2640,6 +2640,177 @@ describe('regions torn down by their owner', () => {
     expect(log.childNodes.length).toBe(0);
     expect(list.childNodes.length).toBe(0);
   });
+
+  // The ordering guarantee — a region disposes what a change removed before
+  // that content's own bindings rerun — has to hold during teardown as well.
+  // Declining to render is not enough: the region must dispose the branch or
+  // rows the write removed. Each writer below is created after its region, so
+  // disposal reaches the writer's cleanup while the region is still live.
+  test('a guarded when() branch is disposed before its binding sees a selection a later row cleared on disposal', () => {
+    const root = el('main');
+    const detail = el('div');
+    const list = el('ul');
+    root.append(detail, list);
+
+    interface Item {
+      readonly id: number;
+      readonly name: string;
+    }
+
+    const [items] = signal<readonly Item[]>([
+      { id: 1, name: 'Ada' },
+      { id: 2, name: 'Grace' },
+    ]);
+    const [selected, setSelected] = signal<Item | null>({ id: 1, name: 'Ada' });
+    const observed: (string | null)[] = [];
+
+    const dispose = enhance(root, () => {
+      when(
+        detail,
+        () => selected() !== null,
+        () => {
+          const p = el('p');
+          text(p, () => {
+            const current = selected();
+            observed.push(current?.name ?? null);
+            return `Selected: ${(current as Item).name}`;
+          });
+          return p;
+        },
+      );
+
+      each(
+        list,
+        items,
+        (item) => item.id,
+        (item) => {
+          // A removed row cannot stay selected.
+          onCleanup(() => {
+            if (selected()?.id === item().id) {
+              setSelected(null);
+            }
+          });
+          return el('li', item().name);
+        },
+      );
+    });
+
+    expect(detail.textContent).toBe('Selected: Ada');
+
+    expect(() => dispose()).not.toThrow();
+    expect(selected()).toBeNull();
+    expect(observed).toEqual(['Ada']);
+    expect(detail.childNodes.length).toBe(0);
+    expect(list.childNodes.length).toBe(0);
+
+    expect(() => dispose()).not.toThrow();
+    expect(observed).toEqual(['Ada']);
+  });
+
+  test('a guarded when() with a fallback renders neither branch for a user a later scope signed out on disposal', () => {
+    const root = el('main');
+    const panel = el('section');
+    const sidebar = el('aside');
+    root.append(panel, sidebar);
+
+    const [user, setUser] = signal<{ readonly name: string } | null>({
+      name: 'Ada',
+    });
+    const observed: (string | null)[] = [];
+    let fallbackRenders = 0;
+
+    const dispose = enhance(root, () => {
+      when(
+        panel,
+        () => user() !== null,
+        () => {
+          const p = el('p');
+          text(p, () => {
+            const current = user();
+            observed.push(current?.name ?? null);
+            return (current as { readonly name: string }).name;
+          });
+          return p;
+        },
+        () => {
+          fallbackRenders += 1;
+          return el('p', 'Signed out');
+        },
+      );
+
+      // A nested scope that signs out as it is torn down.
+      enhance(sidebar, () => {
+        onCleanup(() => {
+          setUser(null);
+        });
+      });
+    });
+
+    expect(panel.textContent).toBe('Ada');
+
+    expect(() => dispose()).not.toThrow();
+    expect(user()).toBeNull();
+    expect(observed).toEqual(['Ada']);
+    expect(fallbackRenders).toBe(0);
+    expect(panel.childNodes.length).toBe(0);
+
+    expect(() => dispose()).not.toThrow();
+    expect(observed).toEqual(['Ada']);
+    expect(fallbackRenders).toBe(0);
+  });
+
+  test('an each() row is disposed before its binding sees a record a later scope deleted on disposal', () => {
+    const root = el('main');
+    const [users, setUsers] = signal<
+      Readonly<Record<string, { readonly name: string }>>
+    >({
+      a: { name: 'Ada' },
+      b: { name: 'Grace' },
+    });
+    const observed: string[] = [];
+
+    const dispose = enhance(root, () => {
+      const ids = memo(() => Object.keys(users()));
+
+      each(
+        root,
+        ids,
+        (id) => id,
+        (id) => {
+          const li = el('li');
+          // Reads the shared record the list is derived from, not the row's
+          // own item accessor.
+          text(li, () => {
+            const record = users()[id()];
+            observed.push(`${id()}:${record?.name ?? 'missing'}`);
+            return (record as { readonly name: string }).name;
+          });
+          return li;
+        },
+      );
+
+      // A scope that deletes a record as it is torn down.
+      effect(() => {
+        onCleanup(() => {
+          setUsers((current) =>
+            Object.fromEntries(
+              Object.entries(current).filter(([id]) => id !== 'b'),
+            ),
+          );
+        });
+      });
+    });
+
+    expect(root.textContent).toBe('AdaGrace');
+
+    expect(() => dispose()).not.toThrow();
+    expect(Object.keys(users())).toEqual(['a']);
+    expect(observed).not.toContain('b:missing');
+    expect(root.childNodes.length).toBe(0);
+
+    expect(() => dispose()).not.toThrow();
+    expect(observed).not.toContain('b:missing');
+  });
 });
 
 // A region keeps a reference to its parent for its whole life, so an ordinary

@@ -66,9 +66,9 @@ Gzipped and minified, counting each entry's full import closure:
 
 | Import | Gzip |
 | --- | --- |
-| `domjuggler` — everything | 7.81 KB |
+| `domjuggler` — everything | 7.82 KB |
 | `domjuggler/core` — reactivity only | 2.75 KB |
-| `domjuggler/dom` | 5.65 KB |
+| `domjuggler/dom` | 5.66 KB |
 | `domjuggler/islands` | 2.52 KB |
 | `domjuggler/standalone` — single file, no bundler | 6.41 KB |
 
