@@ -244,8 +244,9 @@ its own rows after them. Either enhance server-rendered rows in place, or let
 HTML:
 
 ```html
-<!-- The placeholder gives a `visible` island a real box before hydration; an
-     empty zero-height element is unreliable with IntersectionObserver. -->
+<!-- The placeholder is visible before (and if) JavaScript runs. A `visible`
+     island watches this element's own box, so the host must not be
+     `display: contents`. -->
 <div data-island="counter" data-client="visible" data-props='{"start":10}'>
   <p>Loading…</p>
 </div>

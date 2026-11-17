@@ -65,7 +65,7 @@ disabled button that hydration arms:
   </div>
 
   <!-- separate module, fetched only when scrolled into view; the placeholder
-       gives it a real box so IntersectionObserver can detect it -->
+       shows until the island hydrates -->
   <div data-island="lazy-panel" data-client="visible">
     <p>Placeholder — not hydrated yet.</p>
   </div>

@@ -36,7 +36,7 @@ Default markup:
   data-client="visible"
   data-props='{"start":10}'
 >
-  <!-- Placeholder so a `visible` island has a real box before hydration. -->
+  <!-- Placeholder, visible before (and if) JavaScript runs. -->
   <p>Loading…</p>
 </div>
 ```
@@ -226,15 +226,23 @@ Example media island:
 ></div>
 ```
 
-### `visible` islands need a sized element
+### `visible` islands need a host that renders a box
 
-The `visible` strategy observes the island element with `IntersectionObserver`.
-An **empty island element has zero height**, and a zero-area box is unreliable
-with `IntersectionObserver` — it may never report as visible, so the island
-never activates and its module is never fetched.
+The `visible` strategy observes the island element itself with
+`IntersectionObserver`, so that element must generate a layout box of its own.
+A host styled **`display: contents`** generates none. It is never reported as
+visible, so the island never activates and its module is never fetched — even
+when its children are sized and on screen. Neither placeholder content nor a
+`min-height` on the host changes that. Put `data-island` on an element that
+renders, such as the wrapper's child, or give that island a different
+activation strategy.
 
-Give every `visible` (and any deferred) island server-rendered placeholder
-content so the element has a real box before hydration:
+Size alone is not the requirement. An empty island element has zero height and
+still activates when it scrolls into view, because `IntersectionObserver`
+reports a target that touches the viewport even when the intersection has zero
+area.
+
+Placeholder content is still worth shipping:
 
 ```html
 <!-- Activates and fetches its module only when scrolled into view. -->
@@ -243,11 +251,9 @@ content so the element has a real box before hydration:
 </div>
 ```
 
-`mount()` clears the placeholder when the island activates, so it is replaced by
-the island's own DOM. This is also the right progressive-enhancement shape: the
-placeholder is visible before (and if) JavaScript runs. If you cannot ship
-placeholder content, give the element a non-zero size another way (for example a
-`min-height` in CSS).
+It is the right progressive-enhancement shape: the placeholder is visible
+before (and if) JavaScript runs. `mount()` clears it when the island activates,
+so it is replaced by the island's own DOM.
 
 ## Runtime Methods
 

@@ -584,13 +584,14 @@ describe('islands error reporting', () => {
     runtime.destroy();
   });
 
-  test('defaults onError to console.error', async () => {
+  test('defaults onError to console.error with the host and island name', async () => {
     setBody('<div data-island="demo"></div>');
+    const host = getElement('[data-island="demo"]');
 
-    const calls: unknown[] = [];
+    const calls: unknown[][] = [];
     const original = console.error;
     console.error = (...args: unknown[]) => {
-      calls.push(args[0]);
+      calls.push(args);
     };
 
     try {
@@ -603,7 +604,14 @@ describe('islands error reporting', () => {
       runtime.scan(document);
 
       await waitFor(() => calls.length > 0);
-      expect(firstError(calls).message).toBe('resolve failed');
+
+      // Every onError argument reaches the console, so a page with many
+      // islands shows which host failed, not only what went wrong.
+      const [error, element, name] = calls[0] ?? [];
+      expect(calls[0]).toHaveLength(3);
+      expect(firstError([error]).message).toBe('resolve failed');
+      expect(element).toBe(host);
+      expect(name).toBe('demo');
 
       runtime.destroy();
     } finally {

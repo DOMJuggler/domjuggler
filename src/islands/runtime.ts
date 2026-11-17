@@ -235,11 +235,13 @@ export function createIslandRuntime<Props = unknown>(
   // including when hydrate() activates one early or joins its pending
   // hydration; the caller's promise rejects too. A generation hydrate() started
   // on its own reports only through that promise.
-  // Defaults to console.error when no handler is supplied.
+  // Defaults to console.error with all three arguments, so the console names
+  // the failing host and island, not just the error. The wrapper reads
+  // console.error at call time, so a console patched later still receives it.
   const onError =
     options.onError ??
-    ((error: unknown) => {
-      console.error(error);
+    ((error: unknown, element: Element, name: string | null) => {
+      console.error(error, element, name);
     });
 
   // Resolves the island name defensively for error reporting. getName may
