@@ -899,6 +899,131 @@ describe('DOM bindings', () => {
     expect(capturedClicks).toBe(1);
   });
 
+  test('scopes that share a handler keep separate listeners', () => {
+    const first = document.createElement('section');
+    const second = document.createElement('section');
+    const button = document.createElement('button');
+    let clicks = 0;
+    // One function registered by two scopes: the shape two instances of an
+    // island module produce with a module-level handler.
+    const handler = (): void => {
+      clicks += 1;
+    };
+
+    const disposeFirst = enhance(first, () => {
+      on(button, 'click', handler);
+    });
+    const disposeSecond = enhance(second, () => {
+      on(button, 'click', handler);
+    });
+
+    button.click();
+    expect(clicks).toBe(2);
+
+    // Disposing one scope must not take the other scope's listener with it.
+    disposeFirst();
+    button.click();
+    expect(clicks).toBe(3);
+
+    disposeSecond();
+    button.click();
+    expect(clicks).toBe(3);
+  });
+
+  test('function listeners are called with the current target as this', () => {
+    const button = document.createElement('button');
+    const received: unknown[] = [];
+
+    const stops = [
+      on(button, 'click', function () {
+        received.push(this);
+      }),
+      on(window, 'online', function () {
+        received.push(this);
+      }),
+      on(document, 'visibilitychange', function () {
+        received.push(this);
+      }),
+    ];
+
+    button.click();
+    window.dispatchEvent(new Event('online'));
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    for (const stop of stops) {
+      stop();
+    }
+
+    expect(received).toHaveLength(3);
+    expect(received[0]).toBe(button);
+    expect(received[1]).toBe(window);
+    expect(received[2]).toBe(document);
+  });
+
+  test('listener objects get handleEvent called on them, read at dispatch', () => {
+    const button = document.createElement('button');
+    const calls: string[] = [];
+    const listener = {
+      handleEvent(this: unknown, event: Event): void {
+        calls.push(`first ${this === listener} ${event.type}`);
+      },
+    };
+
+    const cleanup = on(button, 'click', listener);
+    button.click();
+
+    // The DOM looks handleEvent up when the event fires, so a replaced method
+    // takes effect without registering the object again.
+    listener.handleEvent = function (this: unknown): void {
+      calls.push(`second ${this === listener}`);
+    };
+    button.click();
+
+    cleanup();
+    button.click();
+
+    expect(calls).toEqual(['first true click', 'second true']);
+  });
+
+  test('once and signal options still apply to the registered listener', () => {
+    const button = document.createElement('button');
+    const controller = new AbortController();
+    let onceClicks = 0;
+    let signalClicks = 0;
+
+    const stopOnce = on(
+      button,
+      'click',
+      () => {
+        onceClicks += 1;
+      },
+      { once: true },
+    );
+    const stopSignal = on(
+      button,
+      'click',
+      () => {
+        signalClicks += 1;
+      },
+      { signal: controller.signal },
+    );
+
+    button.click();
+    controller.abort();
+    button.click();
+
+    expect(onceClicks).toBe(1);
+    expect(signalClicks).toBe(1);
+
+    // The platform has removed both already; their cleanups stay harmless.
+    stopOnce();
+    stopSignal();
+    button.click();
+
+    expect(onceClicks).toBe(1);
+    expect(signalClicks).toBe(1);
+  });
+
   test('mount clears existing children before setup while enhance preserves them', () => {
     const enhanced = document.createElement('main');
     const mounted = document.createElement('main');

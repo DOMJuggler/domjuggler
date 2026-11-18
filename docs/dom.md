@@ -311,6 +311,15 @@ on(form, "submit", handleSubmit, { capture: true });
 Inside `enhance()`, `mount()`, or `root()`, cleanup is automatic. Outside a
 scope, keep and call the returned cleanup.
 
+Each call registers a listener of its own, even when calls pass the same
+handler — two instances of one island module sharing a module-level handler,
+say. The browser would otherwise merge them into one listener, which the first
+scope to be disposed would remove for both. So a shared handler runs once per
+call, and `removeEventListener()` with the original handler does not match an
+`on()` listener: remove it through its cleanup or owner scope instead. The
+`once` option and an aborted `signal` still remove it, as with
+`addEventListener()`.
+
 For many buttons, prefer event delegation:
 
 ```js

@@ -18,6 +18,8 @@ Initial release. It includes:
 - DOM bindings that accept either a static value or an accessor and return a
   cleanup: `text()`, `attr()`, `prop()`, `classList()`, and `style()`.
 - `on()` for event listeners, registering removal with the current owner scope.
+  Each call is its own registration, so scopes that share a handler never
+  remove each other's listener.
 - `enhance()` for behavior over existing server-rendered HTML, and `mount()`
   for containers the client runtime owns (children are cleared before setup).
 - Anchored regions between paired comment anchors: `when()` for conditionals

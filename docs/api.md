@@ -417,6 +417,13 @@ Behavior:
 
 - returns listener cleanup
 - registers cleanup with current owner when one exists
+- every call registers its own listener, so a handler shared by several calls
+  runs once per call and disposing one scope never removes another scope's
+  listener; `removeEventListener()` with the original handler does not match
+  it, so remove it through its cleanup
+- a function handler is called with the current target as `this`, and an
+  object's `handleEvent` is looked up when the event fires, as with
+  `addEventListener()`
 - native event names infer their DOM event type and listener `this` target in
   TypeScript; custom names fall back to `Event`
 - cleanup is safe to call more than once

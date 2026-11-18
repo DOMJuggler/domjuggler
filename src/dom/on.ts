@@ -22,6 +22,10 @@ type EventHandler<Target extends EventTarget, EventType> = (
  * an owner scope such as `enhance()`, that removal is registered automatically;
  * outside one, keep and call the cleanup yourself.
  *
+ * Each call registers its own listener, so scopes that share a handler never
+ * remove each other's listener, and a shared handler runs once per call.
+ * `removeEventListener()` with the original handler does not match it.
+ *
  * Native event names infer their DOM event type and listener `this` target;
  * arbitrary names and generic `EventTarget` instances get the base `Event`.
  *
@@ -52,9 +56,13 @@ export function on(
   handler: unknown,
   options?: AddEventListenerOptions | boolean,
 ): Cleanup {
-  const listener = handler as EventListenerOrEventListenerObject;
-
   assertCurrentOwnerActive();
+
+  // A listener of this call's own. The DOM keeps one registration per type,
+  // listener, and capture flag, so registering the handler itself would leave
+  // two scopes that share it holding a single listener, and whichever cleanup
+  // ran first would remove it from the other.
+  const listener = listenerFor(handler as EventListenerOrEventListenerObject);
   target.addEventListener(type, listener, options);
 
   // Removal arguments live in a mutable shell the cleanup empties on first run.
@@ -87,9 +95,24 @@ export function on(
 
 interface ListenerState {
   capture: boolean;
-  listener: EventListenerOrEventListenerObject | null;
+  listener: EventListener | null;
   target: EventTarget | null;
   type: string;
+}
+
+// Module-scope factory, so the wrapper's context holds the handler alone. It
+// calls the handler the way the DOM would have: a function with the current
+// target as `this`, an object through `handleEvent`, read at dispatch time.
+function listenerFor(
+  handler: EventListenerOrEventListenerObject,
+): EventListener {
+  return function (this: EventTarget, event: Event): void {
+    if (typeof handler === 'function') {
+      handler.call(this, event);
+    } else {
+      handler.handleEvent(event);
+    }
+  };
 }
 
 // Module-scope factory so the returned cleanup's scope chain holds only the
