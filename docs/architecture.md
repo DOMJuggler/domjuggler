@@ -183,6 +183,8 @@ source guard (`check:sinks`), validates Markdown links/anchors (`check:links`),
 type-checks opted-in doc snippets (`check:snippets`),
 typechecks the library, example sources, and Node-side tooling scripts
 (`typecheck:scripts`), runs the full Chromium + Firefox + WebKit test matrix,
-validates package/type exports, and verifies publish contents. GitHub Actions
-runs this same gate on pushes and pull requests, and `prepublishOnly` runs it
-before publishing.
+reruns the browser suite on all three engines against the built standalone and
+split output, where a bundler or minifier change could alter behavior the
+source tests cannot see (`test:dist`), validates package/type exports, and
+verifies publish contents. GitHub Actions runs this same gate on pushes and pull
+requests, and `prepublishOnly` runs it before publishing.

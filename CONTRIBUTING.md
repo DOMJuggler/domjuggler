@@ -24,8 +24,8 @@ The npm scripts use POSIX shell syntax for inline environment variables (for
 example `DOMJUGGLER_BROWSERS=… vitest run` and `npm_config_dry_run= attw …`), so
 run them from a POSIX shell — on Windows use Git Bash or WSL, since `cmd.exe` and
 PowerShell do not parse that form. Most scripts need no env var (`vitest run`
-defaults to Chromium), so in practice only `npm test` and `npm run lint:types`
-are affected.
+defaults to Chromium), so in practice only `npm test`, `npm run test:dist`, and
+`npm run lint:types` are affected.
 
 ## Key Commands
 
@@ -44,6 +44,7 @@ npm run examples:static       # serve the no-bundler demos over HTTP (file:// wo
 npm test                # unit + browser on Chromium, Firefox, and WebKit
 npm run test:unit       # unit only (Node) — focused core/public-surface work
 npm run test:browser    # browser only, Chromium — DOM and islands behavior
+npm run test:dist       # browser suite on built standalone + split output, 3 engines
 npm run test:watch      # unit tests in watch mode
 npm run test:coverage   # whole-src coverage, unit + Chromium (never gates)
 
@@ -75,8 +76,16 @@ npm run size        # gzip size report (never gates)
 npm run bench       # benchmark harness (never gates)
 ```
 
-Run `check:size` and `check:retention` after `npm run build` — they measure
-built output.
+Run `check:size`, `check:retention`, and `test:dist` after `npm run build` —
+they work on built output.
+
+`test:dist` exists because a bundler or minifier change can alter behavior
+while every source test still passes. It reruns the unchanged browser suite
+with the tests' imports of `src/index.js` and `src/{core,dom,islands}/index.js`
+redirected to the build, so browser tests must reach the library through those
+entries only, from `tests/browser/`. Under that redirect, anything else that
+resolves into `src/`, including an import inside a helper a test uses, fails
+the run with an error naming the import.
 
 ## Documentation Checks
 
