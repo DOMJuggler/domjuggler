@@ -98,6 +98,10 @@ deliberately causes. Leaving it uncaught turns every disposal into an unhandled
 rejection. [Cancellable Async Work](recipes.md#cancellable-async-work) shows the
 same shape with stale-result guards and a status message.
 
+Reactive work a handler starts — an effect, a memo, a binding — has no owner
+for the same reason, so disposing the enclosing scope does not reach it. Give
+it its own `root()`, as [Root Without DOM](#root-without-dom) shows.
+
 Island `init()` is synchronous too. The runtime owns the cleanup it returns;
 start cancellable async work inside a synchronous `mount()` / `enhance()` scope
 so disposal can abort it immediately. Module `resolve()` remains asynchronous,
@@ -395,27 +399,65 @@ widgets.
 
 ## Root Without DOM
 
-Use `root()` when you need a lifecycle boundary outside DOM helpers.
+Use `root()` for work whose lifetime is not one element's. Work that lives and
+dies with an element belongs in that element's `enhance()` or `mount()` instead;
+see [Where `root()` fits](./dom.md#where-root-fits).
 
-```js
+A login session is one such lifetime: it runs from login to logout, whatever
+widgets are on the page.
+
+```js verify
 import { effect, onCleanup, root, signal } from "domjuggler/core";
 
-const [count] = signal(0);
+const [user] = signal({ name: "Ada" });
 
-const cleanup = root((dispose) => {
-  effect(() => {
-    console.log(count());
-  });
+const stopSession = root((dispose) => {
+  const id = setInterval(() => {
+    fetch("/api/keep-alive").catch(console.error);
+  }, 60_000);
+  onCleanup(() => clearInterval(id));
 
-  const intervalId = setInterval(tick, 1000);
-  onCleanup(() => clearInterval(intervalId));
+  effect(() => localStorage.setItem("user", user().name));
 
   return dispose;
 });
 
-// Later:
-cleanup();
+// On logout, one call stops the timer and the effect:
+stopSession();
 ```
+
+`root()` returns whatever its callback returns, so returning `dispose` is what
+gives you the handle. A function returned in its place is not run as cleanup;
+register teardown with `onCleanup()`.
+
+Work a click starts is the other common case. An event handler runs after setup
+has returned, so it has no owner even when it was registered inside
+`enhance()`: an effect, memo, or binding created there is not disposed with the
+scope. Create that work in its own `root()` and release it from both the stop
+control and the scope:
+
+```js
+const cleanup = enhance(panel, () => {
+  let stopLive = () => {};
+
+  on(startButton, "click", () => {
+    stopLive(); // a second click restarts instead of leaking the first run
+    stopLive = root((dispose) => {
+      const id = setInterval(refresh, 5000);
+      onCleanup(() => clearInterval(id));
+      effect(() => console.log(`${unread()} unread`));
+      return dispose;
+    });
+  });
+
+  on(stopButton, "click", () => stopLive());
+  onCleanup(() => stopLive());
+});
+```
+
+A click that starts a single effect can keep that effect's returned cleanup
+instead. Use `root()` once a click starts several pieces of work, or a
+`memo()`, which has no disposer of its own.
 
 ## Islands
 

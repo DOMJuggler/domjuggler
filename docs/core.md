@@ -297,8 +297,10 @@ const cleanup = root((dispose) => {
 cleanup();
 ```
 
-Use `root()` when you need owner-managed cleanup without `enhance()` or
-`mount()`. The setup callback is synchronous; Promise-returning callbacks are
+Use `root()` for work whose lifetime is not one element's, such as a login
+session or a feature a click switches on; work tied to an element belongs in
+its `enhance()` or `mount()` (see [Where `root()` fits](./dom.md#where-root-fits)).
+The setup callback is synchronous; Promise-returning callbacks are
 rejected because owner context cannot cross an `await`. Calling `dispose` closes
 the owner immediately; creating a nested root, effect, memo, or cleanup afterward
 throws rather than leaving detached work behind.

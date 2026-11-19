@@ -144,6 +144,26 @@ marker that already contains server-rendered content can `enhance(el, …)`, whi
 an empty marker uses `mount(el, …)`. See [Islands](./islands.md) and
 [Architecture](./architecture.md).
 
+### Where `root()` fits
+
+`enhance()` and `mount()` are built on `root()`, the core owner scope: each is a
+`root()` tied to a container. To choose among the three, ask whose lifetime the
+work follows:
+
+- work that lives and dies with one element — its bindings, listeners, and
+  timers — belongs in that element's `enhance()` or `mount()` and stops when
+  that scope is disposed
+- work that follows something else — a login session, a feature a click
+  switches on — has no container to hand either helper, so it goes in a
+  `root()`, which collects everything created inside behind one `dispose`
+
+`root()` also handles its callback differently. It passes `dispose` in and
+returns whatever the callback returns, so return `dispose` to keep a handle.
+Unlike an `enhance()` or `mount()` setup, a function the callback returns is
+not run as cleanup; register teardown with `onCleanup()`.
+[Root Without DOM](./lifecycle-and-cleanup.md#root-without-dom) shows both
+cases.
+
 ## `text(node, value)`
 
 Sets `textContent`.

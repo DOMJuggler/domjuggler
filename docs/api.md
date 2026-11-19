@@ -163,6 +163,11 @@ const cleanup = root((dispose) => {
 });
 ```
 
+`fn` receives `dispose`, and `root()` returns whatever `fn` returns, so return
+`dispose` to keep a handle. Unlike an `enhance()` / `mount()` setup, a returned
+function is not registered as cleanup; register teardown with `onCleanup()`. A
+`root()` created inside another owner is also disposed with that owner.
+
 The callback must be synchronous; Promise-returning callbacks are rejected.
 Calling `dispose` closes the owner immediately; later owned work throws.
 
