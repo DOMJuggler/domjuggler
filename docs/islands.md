@@ -4,6 +4,9 @@ The `islands` entry point discovers static HTML markers and activates matching
 modules later. It is host-agnostic: any static-site generator or server can emit
 the required attributes.
 
+In domjuggler, hydrating an island just means running its JavaScript: the
+runtime loads the module and calls `init()`. Nothing is rendered again.
+
 For island disposal and general lifecycle guidance, see
 [Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
 
