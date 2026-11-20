@@ -22,6 +22,12 @@ One runtime covers three shapes of client-side work:
 Updates are surgical. A signal change writes to the one text node, attribute, or
 list row that depends on it, never to a parent subtree.
 
+**Using an AI coding agent?** The package ships a guide for agents,
+[`skills/domjuggler/SKILL.md`](https://github.com/domjuggler/domjuggler/blob/main/skills/domjuggler/SKILL.md),
+and
+[Getting started](https://github.com/domjuggler/domjuggler/blob/main/docs/getting-started.md#use-with-an-ai-coding-agent)
+shows how to point your agent at it.
+
 ## Why domjuggler?
 
 It is built for pages where the server renders the HTML and JavaScript adds
@@ -203,6 +209,7 @@ up an import map — all three are covered in
 
 - [Docs home](https://github.com/domjuggler/domjuggler/blob/main/docs/README.md) — the full guide index
 - [Getting started](https://github.com/domjuggler/domjuggler/blob/main/docs/getting-started.md)
+- [Agent guide](https://github.com/domjuggler/domjuggler/blob/main/skills/domjuggler/SKILL.md) — for AI coding agents
 - [Browser without a bundler](https://github.com/domjuggler/domjuggler/blob/main/docs/browser-without-bundler.md)
 - [API reference](https://github.com/domjuggler/domjuggler/blob/main/docs/api.md)
 - [Architecture](https://github.com/domjuggler/domjuggler/blob/main/docs/architecture.md)

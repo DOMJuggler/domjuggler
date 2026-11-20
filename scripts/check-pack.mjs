@@ -2,20 +2,25 @@
 //
 // Unlike the size script, this one GATES: an unexpected file in the published
 // tarball is a release blocker. The published package must contain only the
-// built `dist/` output plus the metadata npm always includes (package.json and
-// the README / LICENSE files). Source, examples, tests, and tooling configs
-// must never ship.
+// built `dist/` output, the agent guide, and the metadata npm always includes
+// (package.json and the README / LICENSE files). Source, examples, tests, and
+// tooling configs must never ship.
 //
 // It runs `npm pack --dry-run --json`, inspects the resolved file list, and
-// exits non-zero if anything is outside the allow-list or if a required entry
-// point is missing from the build.
+// exits non-zero if anything is outside the allow-list or if a required file
+// is missing.
 
 import { execFileSync } from 'node:child_process';
 
 // Root-level files npm includes regardless of the `files` field. Everything
-// else must live under dist/.
+// else must live under dist/ or be listed in REQUIRED_EXTRA.
 const ALLOWED_ROOT =
   /^(package\.json|readme(\..+)?|licen[cs]e(\..+)?|notice(\..+)?)$/i;
+
+// The only files outside dist/ that ship on purpose: the Agent Skills guide
+// for AI coding agents, which tools discover in node_modules. Required, so a
+// change to `files` cannot silently drop it.
+const REQUIRED_EXTRA = ['skills/domjuggler/SKILL.md'];
 
 // Entry points that must always be present in a publishable build.
 const REQUIRED_DIST = [
@@ -55,9 +60,14 @@ function packFileList() {
 const { filename, entryCount, files } = packFileList();
 
 const unexpected = files.filter(
-  (path) => !path.startsWith('dist/') && !ALLOWED_ROOT.test(path),
+  (path) =>
+    !path.startsWith('dist/') &&
+    !ALLOWED_ROOT.test(path) &&
+    !REQUIRED_EXTRA.includes(path),
 );
-const missing = REQUIRED_DIST.filter((path) => !files.includes(path));
+const missing = [...REQUIRED_DIST, ...REQUIRED_EXTRA].filter(
+  (path) => !files.includes(path),
+);
 
 console.log('\npublish-contents check');
 console.log(`  tarball: ${filename}`);
@@ -68,7 +78,7 @@ let failed = false;
 if (unexpected.length > 0) {
   failed = true;
   console.error(
-    `\n  ✗ ${unexpected.length} unexpected file(s) would be published (must be dist/ only):`,
+    `\n  ✗ ${unexpected.length} unexpected file(s) would be published (only dist/, the agent guide, and package metadata may ship):`,
   );
   for (const path of unexpected) console.error(`      ${path}`);
 }
@@ -76,7 +86,7 @@ if (unexpected.length > 0) {
 if (missing.length > 0) {
   failed = true;
   console.error(
-    `\n  ✗ ${missing.length} required entry point(s) missing from the build (run \`npm run build\`):`,
+    `\n  ✗ ${missing.length} required file(s) missing from the package (run \`npm run build\` for dist/ entries):`,
   );
   for (const path of missing) console.error(`      ${path}`);
 }
@@ -87,5 +97,5 @@ if (failed) {
 }
 
 console.log(
-  `  ✓ all ${entryCount} files are dist/ output or package metadata\n`,
+  `  ✓ all ${entryCount} files are dist/ output, the agent guide, or package metadata\n`,
 );

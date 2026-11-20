@@ -25,7 +25,9 @@ surface inlined into one no-bundler file, a packaging artifact rather than a
 separate API layer. Do not add exports that exist only in the standalone build.
 
 Package rules: keep `exports` manual and curated, do not expose internals, keep
-the package browser-first, and do not add framework-specific helpers.
+the package browser-first, and do not add framework-specific helpers. Besides
+`dist/`, the tarball ships one file: the agent guide
+`skills/domjuggler/SKILL.md`, gated by `scripts/check-pack.mjs`.
 
 ## Architecture Guardrails
 
@@ -132,8 +134,8 @@ implementation rather than a follow-up.
 Explanatory surfaces drift independently, so audit all of them: implementation
 comments and public JSDoc next to the affected code, `README.md`, `docs/`
 (especially `README.md`, `architecture.md`, `dom.md`, and any per-API guide
-whose behavior changed), and `examples/` including their READMEs and the
-no-bundler demos.
+whose behavior changed), the agent guide `skills/domjuggler/SKILL.md`, and
+`examples/` including their READMEs and the no-bundler demos.
 
 Grep for stale phrases across all `.md` files rather than fixing only the one
 you happened to open. This is an audit requirement, not a demand for mechanical

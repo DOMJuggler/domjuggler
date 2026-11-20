@@ -66,6 +66,11 @@ Notes:
   [One instance per page](./architecture.md#one-instance-per-page)).
 - esm.sh re-bundles from npm, so this resolves only **after** the package is
   published, and a network request is required at load time.
+- **Only npm-file CDNs allowed?** Some environments, AI-built pages among
+  them, load scripts only from CDNs such as jsDelivr or unpkg, which serve npm
+  files as published. Import the single-file build from one of them instead,
+  `https://cdn.jsdelivr.net/npm/domjuggler@0.1.0/dist/standalone/domjuggler.js`:
+  it is the same file the self-hosted path below copies.
 
 ## 2. Self-hosted single file (recommended for production)
 

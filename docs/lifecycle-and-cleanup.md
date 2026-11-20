@@ -8,9 +8,10 @@ larger widgets.
 
 ## Golden Rules
 
-1. If you call `enhance()`, `mount()`, `root()`, `effect()`, a DOM binding,
-   `on()`, `when()`, or `each()` outside an existing owner scope, keep the
-   cleanup it returns.
+1. If you call `enhance()`, `mount()`, `effect()`, a DOM binding, `on()`,
+   `when()`, or `each()` outside an existing owner scope, keep the cleanup it
+   returns. `root()` returns whatever its callback returns, so return `dispose`
+   from the callback and keep that (see [Root Without DOM](#root-without-dom)).
 2. If DOM can be removed or replaced later, keep and call the cleanup returned
    by `enhance()` or `mount()` before removing that DOM.
 3. Inside `enhance()`, `mount()`, or `root()`, DOM bindings and `on()` are

@@ -53,5 +53,9 @@ Initial release. It includes:
   or a `prop()` target — the runtime calls any function it is handed, so
   function values are passed wrapped as `() => fn`, and the types reject a bare
   one that cannot also be the updater or accessor.
+- A guide for AI coding agents, shipped in the package as an
+  [Agent Skill](https://agentskills.io) at `skills/domjuggler/SKILL.md`: which
+  entry point fits, the habits from similar libraries that compile but fail
+  here, and the rules the types cannot enforce.
 
 [0.1.0]: https://github.com/domjuggler/domjuggler/releases/tag/v0.1.0
