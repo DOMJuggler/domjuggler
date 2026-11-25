@@ -2,66 +2,65 @@
 
 ## Supported Versions
 
-domjuggler is pre-1.0. Only the latest `0.x` release receives security fixes.
+Only the latest `0.x` release gets security fixes.
 
 ## Reporting a Vulnerability
 
-Please report vulnerabilities privately — do not open a public issue:
+Please report vulnerabilities privately by email to
+[julian.cwirko@gmail.com](mailto:julian.cwirko@gmail.com), not in a public
+issue.
 
-- email [julian.cwirko@gmail.com](mailto:julian.cwirko@gmail.com), or
-- open a private security advisory on the canonical GitHub repository
-  ("Security" → "Report a vulnerability").
+If you can, include a small example that shows the problem. You should get a
+reply within a few days.
 
-Include a minimal reproduction where possible. You should receive a response
-within a few days.
+## What domjuggler Guarantees
 
-## What the Library Guarantees
+domjuggler never writes HTML strings (as `innerHTML` does), never calls `eval`
+or `new Function`, and never adds `<script>` tags. Instead:
 
-domjuggler's internals use no HTML sink and no script sink: `text()` writes
-`textContent`, the region operators (`when`/`each`) insert real nodes between
-comment anchors, and the islands runtime delegates module loading to the
-caller-provided `resolve` function without injecting scripts. There is no
-HTML-string assignment, no `eval`, no `new Function`, and no `<script>`
-injection anywhere in the library. A repo-wide source guard
-(`npm run check:sinks`) enforces this, and the package stays functional under
-the Trusted Types CSP (`require-trusted-types-for 'script'`). Details:
+- `text()` sets `textContent`.
+- `when()` and `each()` insert real DOM nodes.
+- Islands load modules only through the `resolve` function you pass in.
+
+Because of this, domjuggler keeps working on pages that enforce Trusted Types
+(`require-trusted-types-for 'script'`). A check in the repo
+(`npm run check:sinks`) keeps it that way. Details:
 [Trusted Types and HTML Sinks](./docs/architecture.md#trusted-types-and-html-sinks).
 
-## What Callers Stay Responsible For
+## What You Are Responsible For
 
-The guarantee covers what the library does on its own, not every value you
-pass it.
+The guarantee covers what domjuggler does by itself. It does not cover the
+values you pass to it.
 
-### `attr()` and `prop()` are generic write bindings
+### `attr()` and `prop()` write whatever you give them
 
-`attr()` calls `setAttribute` and `prop()` performs a raw property assignment,
-with no name filtering. Binding **untrusted** values to sink-like names is an
-XSS surface that belongs to the caller. Categories to treat as sinks (not an
-exhaustive list):
+`attr()` calls `setAttribute`, and `prop()` sets the property directly. Neither
+one checks the name. Binding untrusted values, such as user input, to a
+dangerous name can lead to XSS.
 
-- URL-bearing attributes and properties — `href`, `src`, `action`,
-  `formaction`. Validate URLs and reject unexpected schemes such as
-  `javascript:`.
-- Event-handler attributes — `onclick` and the other `on*` names. Never bind
-  these from untrusted input.
-- HTML-valued sinks — `innerHTML`, `outerHTML`, `srcdoc`.
-- Script-loading and script-text sinks — a `<script>` element's `src` or its
-  text.
-- Parser and string-to-DOM sinks generally.
+Treat these names as dangerous (the list is not complete):
 
-Under Trusted Types enforcement, binding a raw string to a TT-covered sink
-property throws **from inside domjuggler's binding write**, because the
-library is the conduit for the caller's value. That is the policy failing
-closed, not a domjuggler bug. Trusted Types does not cover URL attributes, so
-URL validation stays necessary either way.
+- URLs: `href`, `src`, `action`, `formaction`. Check each URL and reject
+  schemes such as `javascript:`.
+- Event handlers: `onclick` and the other `on*` names. Never bind them to
+  untrusted input.
+- HTML: `innerHTML`, `outerHTML`, `srcdoc`.
+- Scripts: a `<script>` element's `src` or its text.
+- Anything else that turns a string into DOM.
 
-### Island names and props are markup input
+On a page that enforces Trusted Types, binding a plain string to a protected
+property such as `innerHTML` throws an error. The error comes from inside
+domjuggler, because domjuggler makes the write for you. That is Trusted Types
+blocking your value, not a domjuggler bug.
 
-`data-island` flows into your `resolve` callback and becomes a dynamic
-`import()`. Validate the name, or resolve through an explicit allowlist
-whenever you `scan()` HTML you did not author — sanitizers keep `data-*`
-attributes, so DOMPurify does not remove an injected `data-island`. Strip
-`data-island`/`data-props` from untrusted HTML before calling `scan()` on it.
+Trusted Types does not protect URL attributes, so you still need to check URLs
+yourself.
+
+### Island names and props come from the page
+
+The `data-island` value goes to your `resolve` function, which turns it into a
+dynamic `import()`. When you `scan()` HTML you did not write, check the name or
+look it up in a fixed list:
 
 ```js
 const islands = {
@@ -82,8 +81,12 @@ const runtime = createIslandRuntime({
 });
 ```
 
-`data-props` is parsed with `JSON.parse` — it executes nothing, but the parsed
-object is still attacker-supplied data; validate it inside `init()`.
+Sanitizers keep `data-*` attributes, so DOMPurify does not remove an injected
+`data-island`. Remove `data-island` and `data-props` from untrusted HTML
+yourself before you `scan()` it.
 
-Full guidance:
+`data-props` is read with `JSON.parse`, so it cannot run code. But its values
+can still come from an attacker, so check them inside `init()`.
+
+More in
 [Treat island names and props as untrusted](./docs/islands.md#treat-island-names-and-props-as-untrusted).

@@ -28,64 +28,6 @@ and
 [Getting started](https://github.com/domjuggler/domjuggler/blob/main/docs/getting-started.md#use-with-an-ai-coding-agent)
 shows how to point your agent at it.
 
-## Why domjuggler?
-
-It is built for pages where the server renders the HTML and JavaScript adds
-behavior to it without taking it over.
-
-- **Behavior lives in JavaScript modules, not in markup.** Scripts select
-  elements and bind to them, so you import, type-check, and test them like any
-  other code. No expressions are evaluated from attributes — the runtime has no
-  `eval`, no `new Function`, and no HTML strings — so it keeps working under a
-  strict CSP with Trusted Types enforced.
-- **One call cleans up.** `enhance()`, `mount()`, and `root()` own every
-  binding, listener, effect, and region created inside them. Call their cleanup
-  before you replace a fragment or swap a route, and nothing keeps running
-  behind the removed DOM.
-- **Lists keep their state.** `each()` moves only the rows whose order changed.
-  Untouched rows keep focus, media, and iframe state on every engine, and moved
-  rows keep it too where the browser has native `moveBefore()`.
-- **Types do real work.** `on()` infers each event's type from the element and
-  event name, `prop()` checks property names and value types, and island props
-  stay `unknown` until you validate them.
-- **No toolchain required.** One self-contained file of about 6 KB gzipped runs
-  from a CDN or your own server; with a bundler, import only the layer you need.
-
-It is not the right tool when:
-
-- **you want components or templates** — there is no component model, template
-  syntax, or JSX; you bind DOM that already exists or that you create
-- **you need domjuggler itself to render HTML on the server**, or to hydrate
-  that HTML automatically from client render code — your host renders it, and
-  `when()`/`each()` do not discover or hydrate
-  [server-rendered markup](https://github.com/domjuggler/domjuggler/blob/main/docs/dom.md#server-rendered-lists)
-- **you want a framework's batteries** — there is no router, store, or async
-  resource layer, and reactive callbacks are synchronous: async work belongs in
-  event handlers, cancelled through an `AbortController`
-- **your app is mostly a large client-side state graph** — the primary focus is
-  enhancement and islands, so benchmark large reactive graphs against your own
-  workload before choosing it
-
-## Size
-
-Gzipped and minified, counting each entry's full import closure:
-
-| Import | Gzip |
-| --- | --- |
-| `domjuggler` — everything | 7.86 KB |
-| `domjuggler/core` — reactivity only | 2.75 KB |
-| `domjuggler/dom` | 5.70 KB |
-| `domjuggler/islands` | 2.52 KB |
-| `domjuggler/standalone` — single file, no bundler | 6.45 KB |
-
-Each split entry is the sum of its separately gzipped files, while
-`domjuggler/standalone` is the same code gzipped as one file — which is why
-"everything" measures larger than standalone. The rows overlap
-(`domjuggler/dom` already includes core), so do not add them together.
-
-Zero runtime dependencies. `npm run size` reproduces this table, and per-entry
-budgets gate CI — smallness is a product claim, not an accident.
-
 ## Install
 
 ```bash
@@ -173,6 +115,64 @@ The
 [Getting started](https://github.com/domjuggler/domjuggler/blob/main/docs/getting-started.md)
 guide covers `mount()`, islands, conditional and list regions, and shared state.
 
+## Why domjuggler?
+
+It is built for pages where the server renders the HTML and JavaScript adds
+behavior to it without taking it over.
+
+- **Behavior lives in JavaScript modules, not in markup.** Scripts select
+  elements and bind to them, so you import, type-check, and test them like any
+  other code. No expressions are evaluated from attributes — the runtime has no
+  `eval`, no `new Function`, and no HTML strings — so it keeps working under a
+  strict CSP with Trusted Types enforced.
+- **One call cleans up.** `enhance()`, `mount()`, and `root()` own every
+  binding, listener, effect, and region created inside them. Call their cleanup
+  before you replace a fragment or swap a route, and nothing keeps running
+  behind the removed DOM.
+- **Lists keep their state.** `each()` moves only the rows whose order changed.
+  Untouched rows keep focus, media, and iframe state on every engine, and moved
+  rows keep it too where the browser has native `moveBefore()`.
+- **Types do real work.** `on()` infers each event's type from the element and
+  event name, `prop()` checks property names and value types, and island props
+  stay `unknown` until you validate them.
+- **No toolchain required.** One self-contained file of about 6 KB gzipped runs
+  from a CDN or your own server; with a bundler, import only the layer you need.
+
+It is not the right tool when:
+
+- **you want components or templates** — there is no component model, template
+  syntax, or JSX; you bind DOM that already exists or that you create
+- **you need domjuggler itself to render HTML on the server**, or to hydrate
+  that HTML automatically from client render code — your host renders it, and
+  `when()`/`each()` do not discover or hydrate
+  [server-rendered markup](https://github.com/domjuggler/domjuggler/blob/main/docs/dom.md#server-rendered-lists)
+- **you want a framework's batteries** — there is no router, store, or async
+  resource layer, and reactive callbacks are synchronous: async work belongs in
+  event handlers, cancelled through an `AbortController`
+- **your app is mostly a large client-side state graph** — the primary focus is
+  enhancement and islands, so benchmark large reactive graphs against your own
+  workload before choosing it
+
+## Size
+
+Gzipped and minified, counting each entry's full import closure:
+
+| Import | Gzip |
+| --- | --- |
+| `domjuggler` — everything | 7.86 KB |
+| `domjuggler/core` — reactivity only | 2.75 KB |
+| `domjuggler/dom` | 5.70 KB |
+| `domjuggler/islands` | 2.52 KB |
+| `domjuggler/standalone` — single file, no bundler | 6.45 KB |
+
+Each split entry is the sum of its separately gzipped files, while
+`domjuggler/standalone` is the same code gzipped as one file — which is why
+"everything" measures larger than standalone. The rows overlap
+(`domjuggler/dom` already includes core), so do not add them together.
+
+Zero runtime dependencies. `npm run size` reproduces this table, and per-entry
+budgets gate CI — smallness is a product claim, not an accident.
+
 ## What you get
 
 - fine-grained reactivity: `signal`, `memo`, `effect`, `batch`, `root`,
@@ -231,7 +231,7 @@ npm run check          # the full gate, same as CI
 
 `npm run check` green is the bar for every change. See
 [CONTRIBUTING.md](https://github.com/domjuggler/domjuggler/blob/main/CONTRIBUTING.md)
-for the full command set and release process,
+for setup and commands,
 [AGENTS.md](https://github.com/domjuggler/domjuggler/blob/main/AGENTS.md) for
 conventions and package boundaries, and
 [SECURITY.md](https://github.com/domjuggler/domjuggler/blob/main/SECURITY.md)
