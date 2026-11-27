@@ -290,6 +290,34 @@ export function init(element) {
 
 ESM module identity shares the signal. There is no separate store API.
 
+## Re-enhance Replaced HTML
+
+`enhance()` binds the elements its setup found. If that HTML is replaced later,
+the new elements are not enhanced, and the old bindings keep running against the
+removed ones. Clean up before the swap and enhance again after it:
+
+```js verify
+import { enhance } from "domjuggler/dom";
+
+const card = document.querySelector("[data-card]");
+
+if (card) {
+  const setupCard = () => {
+    // query the card's parts and bind them, as in any enhance() setup
+  };
+
+  let cleanup = enhance(card, setupCard);
+
+  // When the card's HTML is replaced:
+  cleanup(); // before the swap: stop the old bindings
+  // … the new HTML goes in …
+  cleanup = enhance(card, setupCard); // after the swap: bind the new elements
+}
+```
+
+When another script does the swap, run the same two steps from its before- and
+after-swap events (htmx and Turbo both fire them).
+
 ## Rescan Inserted Island HTML
 
 ```js

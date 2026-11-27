@@ -5,6 +5,7 @@ nodes. It is enhancement-first: existing HTML stays in place unless you choose
 `mount()`.
 
 ```js verify
+import { signal } from "domjuggler/core";
 import {
   attr,
   classList,
@@ -51,10 +52,12 @@ value written into it.
 Use `enhance()` for existing HTML.
 
 ```js
-// root is the existing element you pass in (e.g. document.querySelector("#app")).
-const cleanup = enhance(root, () => {
-  text(root.querySelector("[data-label]"), "Ready"); // node, then value
-  on(root.querySelector("button"), "click", save); // node, event, handler
+const app = document.querySelector("#app"); // the existing element you pass in
+const save = () => console.log("saved");
+
+const cleanup = enhance(app, () => {
+  text(app.querySelector("[data-label]"), "Ready"); // node, then value
+  on(app.querySelector("button"), "click", save); // node, event, handler
 });
 ```
 
@@ -82,12 +85,14 @@ created synchronously inside setup is owned as a child scope too.
 Use `mount()` when JavaScript owns the container contents.
 
 ```js
-// root is the container you pass in; mount() clears it, then you fill it.
-const cleanup = mount(root, () => {
+const app = document.querySelector("#app"); // mount() clears it first
+const save = () => console.log("saved");
+
+const cleanup = mount(app, () => {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Save";
-  root.append(button);
+  app.append(button);
   on(button, "click", save);
 });
 ```
@@ -171,9 +176,21 @@ cases.
 Sets `textContent`.
 
 ```js
+const label = document.querySelector("#count"); // the element to write into
+const [count, setCount] = signal(0);
+
+// These update the text whenever count changes:
+text(label, count); // the signal itself
+text(label, () => `Count: ${count()}`); // a function that reads it
+
+// These write the text once and never update it:
+text(label, count()); // count() is only the value right now: 0
 text(label, "Ready");
-text(label, () => `Count: ${count()}`);
 ```
+
+`count` and `() => count()` behave the same; write the arrow when you format or
+combine values. Writing `count()` is the usual slip: it hands `text()` the
+current value, so the text never updates.
 
 Notes:
 
@@ -190,11 +207,17 @@ element that contains child elements removes them. Target a dedicated text holde
 
 ## `attr(node, name, value)`
 
-Sets or removes an attribute.
+Sets or removes an attribute: the `name="value"` text in the element's HTML,
+written with `setAttribute()`. Use it for `aria-*`, `data-*`, and attributes
+your CSS selects on.
 
 ```js
+const button = document.querySelector("#menu-button");
+const [open, setOpen] = signal(false);
+const [saving, setSaving] = signal(false);
+
 attr(button, "aria-expanded", () => (open() ? "true" : "false"));
-attr(button, "disabled", () => saving());
+attr(button, "disabled", saving);
 ```
 
 Removal rules:
@@ -203,8 +226,6 @@ Removal rules:
 - everything else is converted to string and set
 - `""` sets an empty attribute
 
-Use `attr()` for ARIA, `data-*`, metadata, and HTML attributes.
-
 `attr()` removes the attribute when the resolved value is `false`, `null`, or
 `undefined`, which is what you want for boolean attributes like `disabled`. ARIA
 states are different: `aria-hidden`, `aria-expanded`, `aria-checked`, and friends
@@ -212,6 +233,8 @@ treat the string `"false"` as a meaningful value, so passing the boolean `false`
 removes the state instead of setting it. Pass a string for ARIA states:
 
 ```js
+// button and open as in the example above.
+
 // Removes aria-expanded when closed (usually not what you want):
 attr(button, "aria-expanded", () => open());
 
@@ -221,9 +244,18 @@ attr(button, "aria-expanded", () => String(open()));
 
 ## `prop(node, name, value)`
 
-Writes a DOM property.
+Writes a property: a field on the element object, as in `input.value = "Ada"`.
+Properties hold the element's live state, and they can be any type, not just
+strings.
 
 ```js
+const input = document.querySelector("#name");
+const checkbox = document.querySelector("#notify");
+const button = document.querySelector("#save");
+const [name, setName] = signal("Ada");
+const [enabled, setEnabled] = signal(true);
+const [saving, setSaving] = signal(false);
+
 prop(input, "value", name);
 prop(checkbox, "checked", enabled);
 prop(button, "disabled", saving);
@@ -232,48 +264,71 @@ prop(button, "disabled", saving);
 Use `prop()` for live DOM state such as `value`, `checked`, `disabled`,
 `indeterminate`, and selection properties.
 
-Rule of thumb:
+An attribute and a property often share a name, but they are not the same
+thing. On a form field, the `value` and `checked` attributes are only the
+starting state. Once the user types or clicks, the field follows its
+properties, and changing the attribute no longer changes what is on screen:
 
-- `attr()` changes markup attributes
-- `prop()` changes live DOM object state
+```js
+// <input id="name" value="Ada">, and the user has typed "Grace":
+const input = document.querySelector("#name");
 
-For a button disabled state, prefer `prop(button, "disabled", saving)` unless
-you intentionally need the HTML attribute.
+attr(input, "value", "Linus"); // the field still shows "Grace"
+prop(input, "value", "Linus"); // the field now shows "Linus"
+```
+
+Some names stay linked both ways, like `disabled`, so either helper works for
+them. When in doubt, use `prop()` for state the user can change, and `attr()`
+for ARIA, `data-*`, and attributes your CSS selects on.
 
 ### Function-valued properties
 
-A directly passed function is always treated as a reactive accessor and
-invoked — its return value is what gets assigned. To assign a function itself
-(an event-handler IDL property, a custom-element callback), wrap it in an
-accessor:
+`prop()` calls any function you pass and assigns what it returns, the same rule
+that makes `text(label, count)` work. So assigning a function itself, such as an
+event-handler property or a custom element's callback, takes one extra arrow:
 
 ```js
-// Wrong intent: calls handleSelect immediately and assigns its return value.
-// prop(picker, "onSelect", handleSelect);
+const picker = document.querySelector("date-picker"); // a custom element
+const handleSelect = (date) => console.log(date);
 
-// Assigns handleSelect itself; swap handlers by reading a signal inside.
+// Assigns handleSelect itself, without running it:
 prop(picker, "onSelect", () => handleSelect);
+
+// These run handleSelect right away and assign what it returns, undefined:
+prop(picker, "onSelect", handleSelect); // a function is treated as an accessor
+prop(picker, "onSelect", () => handleSelect()); // the same, written out
+prop(picker, "onSelect", handleSelect()); // called once by you, never updated
 ```
 
-For properties whose type can hold a function, the TypeScript signature
-rejects a bare function that cannot also be an accessor, while the union's
-non-function members stay directly assignable — clearing a handler with
-`prop(picker, "onSelect", null)` still type-checks. A bare function that does
-fit, taking no arguments and returning something the property accepts, still
-compiles and runs as the accessor, so always wrap. Signal setters follow the
-same rule; see [`signal(initial)`](./core.md#signalinitial).
+The last three are the right forms when the function computes the value to
+assign, as in `prop(input, "value", () => name().trim())`. They are only wrong
+when the function is the value. To switch handlers later, read a signal inside
+the arrow:
+`prop(picker, "onSelect", () => (range() ? handleRange : handleSelect))`.
+
+In TypeScript, a property typed as a function catches the mistake for handlers
+that take arguments, like `handleSelect(date)`: the last three forms above fail
+to compile. `null` stays assignable, so `prop(picker, "onSelect", null)` clears
+the handler. A function that takes no arguments and returns something the
+property accepts still compiles and runs as the accessor, so always wrap.
+Signal setters follow the same rule; see
+[`signal(initial)`](./core.md#signalinitial).
 
 ## `classList(node, value)`
 
 Patches controlled class names while preserving unrelated classes.
 
 ```js
-classList(panel, "is-open");
-classList(panel, ["is-open", "from-keyboard"]);
+const panel = document.querySelector("#panel");
+const [open, setOpen] = signal(false);
+const [saving, setSaving] = signal(false);
+
+classList(panel, "is-open"); // static: written once
+classList(panel, ["is-open", "from-keyboard"]); // static too
 classList(panel, () => ({
   "is-open": open(),
   "is-saving": saving(),
-}));
+})); // updates whenever open or saving changes
 ```
 
 Supported values:
@@ -295,12 +350,16 @@ Patches controlled inline style properties while preserving unrelated inline
 styles.
 
 ```js
+const panel = document.querySelector("#panel");
+const [open, setOpen] = signal(false);
+const [height, setHeight] = signal(120);
+
 style(panel, () => ({
   color: "green",
   "font-size": "14px",
   "--panel-height": `${height()}px`,
   opacity: open() ? 1 : 0,
-}));
+})); // updates whenever height or open changes
 ```
 
 Supported values:
@@ -326,6 +385,11 @@ Notes:
 Adds an event listener and returns cleanup.
 
 ```js
+const button = document.querySelector("#menu-button");
+const form = document.querySelector("form");
+const [open, setOpen] = signal(false);
+const handleSubmit = (event) => event.preventDefault();
+
 on(button, "click", () => setOpen((value) => !value));
 on(form, "submit", handleSubmit, { capture: true });
 ```
@@ -345,6 +409,8 @@ call, and `removeEventListener()` with the original handler does not match an
 For many buttons, prefer event delegation:
 
 ```js
+const runAction = (action) => console.log(action);
+
 // The toolbar has no variable of its own, so setup names its argument.
 enhance(document.querySelector("[data-toolbar]"), (toolbar) => {
   on(toolbar, "click", (event) => {
@@ -380,16 +446,17 @@ flips.
 `parent` must be a stable container — see [Region parents](#region-parents).
 
 ```js
+const greeting = document.querySelector("#greeting"); // where it renders
+const [loggedIn, setLoggedIn] = signal(false);
+
 when(
-  panel, // parent element the region is written into
-  open, // condition (signal)
-  () => {
-    const body = document.createElement("div");
-    text(body, "Now open"); // a value, not a node
-    return body;
-  },
-  () => document.createTextNode("Closed"),
-);
+  greeting,
+  loggedIn,
+  () => document.createTextNode("Welcome back!"), // while loggedIn is true
+  () => document.createTextNode("Please log in."), // while it is false
+); // shows "Please log in."
+
+setLoggedIn(true); // swaps to "Welcome back!"
 ```
 
 Behavior:
@@ -421,8 +488,25 @@ Behavior:
   cleanup that throws — see [Region failures](#region-failures)
 - returns a cleanup that disposes the active branch and removes the anchors
 
-Use `options.before` to insert the region before an existing child of `parent`
-instead of appending it.
+By default the region goes after `parent`'s existing children. Pass
+`options.before` to put it in front of one of them instead:
+
+```html
+<p id="greeting"><a href="/help">Help</a></p>
+```
+
+```js
+const greeting = document.querySelector("#greeting");
+const [loggedIn, setLoggedIn] = signal(false);
+
+when(
+  greeting,
+  loggedIn,
+  () => document.createTextNode("Welcome back! "),
+  () => document.createTextNode("Please log in. "),
+  { before: greeting.querySelector("a") }, // render in front of the link
+); // shows "Please log in. Help"
+```
 
 ## `each(parent, list, key, render, options?)`
 
@@ -434,6 +518,9 @@ dispose.
 `parent` must be a stable container — see [Region parents](#region-parents).
 
 ```js
+const list = document.querySelector("#todos"); // a <ul>
+const [todos, setTodos] = signal([{ id: 1, label: "Buy milk" }]);
+
 each(
   list, // parent element the rows are written into
   todos, // the list (signal)
@@ -492,7 +579,35 @@ Behavior:
   [Region failures](#region-failures)
 - returns a cleanup that disposes every row and removes the anchors
 
-Use `options.before` to insert the list before an existing child of `parent`.
+`render` also receives the row's position and key: `render(item, index, key)`.
+`index()` updates when rows move, and the key never changes. Like `when()`, the
+list goes after `parent`'s existing children unless `options.before` names one
+of them:
+
+```html
+<ul id="todos"><li class="add">+ Add a task</li></ul>
+```
+
+```js
+const list = document.querySelector("#todos");
+const [todos, setTodos] = signal([
+  { id: 1, label: "Buy milk" },
+  { id: 2, label: "Walk the dog" },
+]);
+
+each(
+  list,
+  todos,
+  (todo) => todo.id,
+  (todo, index, id) => {
+    const li = document.createElement("li");
+    li.dataset.id = String(id); // the key: fixed for the row's lifetime
+    text(li, () => `${index() + 1}. ${todo().label}`); // index() follows moves
+    return li;
+  },
+  { before: list.querySelector(".add") }, // keep "+ Add a task" last
+); // 1. Buy milk / 2. Walk the dog / + Add a task
+```
 
 ## Region parents
 
@@ -506,6 +621,9 @@ a `DocumentFragment` parent with an error, instead of letting the region break
 on its first swap.
 
 ```js
+const [open, setOpen] = signal(false);
+const renderDetail = () => document.createTextNode("Details");
+
 // ✗ throws: the region would be stranded once the fragment is inserted
 const row = document.createDocumentFragment();
 when(row, open, renderDetail);
@@ -588,7 +706,12 @@ All DOM write helpers use this rule:
   effect cleanup
 
 ```js
+const label = document.querySelector("#status");
+const [status, setStatus] = signal("Ready");
+
 text(label, "Ready"); // one-shot
+text(label, status()); // one-shot too: status() is the current value
+text(label, status); // reactive: the signal itself is an accessor
 text(label, () => status()); // reactive
 ```
 

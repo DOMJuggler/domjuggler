@@ -111,11 +111,11 @@ const [count, setCount] = signal(0);
 
 const stop = effect(() => {
   console.log(count());
-});
+}); // logs 0 right away
 
-setCount(1);
+setCount(1); // logs 1
 stop();
-setCount(2);
+setCount(2); // logs nothing
 ```
 
 Behavior:
@@ -158,30 +158,17 @@ another failure in the same update.
 A signal write commits before dependent effects flush. If an effect throws,
 the setter propagates that error but the new value remains committed.
 
-The runaway-update guard follows the same terminal rule. It is there to stop an
-update that never settles, and it does so with a work budget rather than by
-detecting cycles. Each pending effect carries a depth: the length of the chain
-of effect runs that queued it. Every effect may run 1,000 times in one flush.
-Past that, it runs again only while its run count times its depth stays within
-1,000,000, so at depth d it gets the larger of 1,000 and 1,000,000 ÷ d runs.
+An update that never settles ends the same way. An effect that keeps rerunning
+within one update, such as one that increases a signal it reads, is disposed
+once it uses up a work budget. `Reactive update depth exceeded.` is thrown, and
+the other effects still waiting in that update are dropped without running.
+They stay live for later writes.
 
-- A cycle that reruns an effect once per lap takes it one level deeper on every
-  run, so the effect is stopped after 1,000 runs.
-- A cycle that reruns an effect many times per lap takes more runs to stop —
-  about 26,000 for a reader that 2,000 writers rerun on every lap — but is
-  still stopped.
-- A wide, shallow update passes. A thousand effects writing one signal rerun an
-  older reader of it a thousand times at depth 2, where the budget is 500,000
-  runs. A long cascade passes too, since each effect in it runs once.
-- An update that is both deep and wide can be rejected although it would
-  settle. A reader that 1,500 writers rerun at the end of a 1,500-step cascade
-  runs at a depth of about 1,500, where only the 1,000-run floor remains.
-
-The effect that trips the guard is disposed, the effects still pending in that
-flush are dropped without running, and `Reactive update depth exceeded.` is
-thrown. Those other effects remain live for later writes. Keeping a wide
-aggregate inside the budget depends on how its inputs are written, not on
-whether it is a `memo()` — see the end of [Effect order](#effect-order).
+The budget measures work rather than detecting cycles, so a very large update
+can use it up even though it would finish. The end of
+[Effect order](#effect-order) shows where that work comes from and how to avoid
+it, and [Architecture](./architecture.md#internal-invariants) gives the exact
+budget.
 
 Every reactive DOM binding (`text`, `attr`, `prop`, `classList`, `style`) runs
 inside an effect, so a binding whose accessor throws stops updating permanently —
@@ -263,16 +250,27 @@ writes, so:
 
 ## `untrack(fn)`
 
-Reads reactive values without subscribing the current computation to them.
+Reads reactive values without subscribing the current computation to them. Use
+it when an effect should rerun for one value but only read another, like
+logging a page view with the current user:
 
 ```js
-effect(() => {
-  const tracked = count();
-  const snapshot = untrack(() => expensiveDebugValue());
+const [page, setPage] = signal("/home");
+const [user, setUser] = signal("Ada");
 
-  console.log(tracked, snapshot);
-});
+effect(() => {
+  const path = page(); // tracked: a new page reruns this effect
+  const name = untrack(() => user()); // not tracked: a new user does not
+  console.log(`${name} viewed ${path}`);
+}); // logs "Ada viewed /home"
+
+setPage("/pricing"); // logs "Ada viewed /pricing"
+setUser("Grace"); // logs nothing
+setPage("/docs"); // logs "Grace viewed /docs"
 ```
+
+Changing only the user logs nothing, but the next page view shows the new name:
+an untracked read still gets the latest value, it just never causes a rerun.
 
 `untrack()` does not change owner context. Cleanup registration still belongs to
 the surrounding owner. Its no-tracking window ends when the callback returns,
@@ -283,18 +281,21 @@ so reads after an `await` are not covered.
 Creates a lifecycle boundary outside DOM helpers.
 
 ```js
+const [count, setCount] = signal(0);
+
 const cleanup = root((dispose) => {
   effect(() => {
     console.log(count());
-  });
+  }); // logs 0, then 1, 2, 3… as the interval ticks
 
-  const id = setInterval(tick, 1000);
+  const id = setInterval(() => setCount((n) => n + 1), 1000);
   onCleanup(() => clearInterval(id));
 
   return dispose;
 });
 
-cleanup();
+// Later, when this work is no longer needed:
+cleanup(); // stops the effect and clears the interval
 ```
 
 Use `root()` for work whose lifetime is not one element's, such as a login
