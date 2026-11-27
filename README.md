@@ -82,9 +82,9 @@ const counter = document.querySelector("[data-counter]");
 
 // A page without a counter has nothing to enhance.
 if (counter) {
-  enhance(counter, (scope) => {
-    const label = scope.querySelector("[data-count]");
-    const button = scope.querySelector("[data-increment]");
+  enhance(counter, () => {
+    const label = counter.querySelector("[data-count]");
+    const button = counter.querySelector("[data-increment]");
 
     // A counter missing part of its markup is a bug: name the missing part.
     if (!label || !button) {

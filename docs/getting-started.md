@@ -98,9 +98,9 @@ const root = document.querySelector("[data-counter]");
 
 // The counter is optional on a page; its parts are not.
 if (root) {
-  const cleanup = enhance(root, (scope) => {
-    const label = scope.querySelector("[data-count]");
-    const button = scope.querySelector("[data-increment]");
+  const cleanup = enhance(root, () => {
+    const label = root.querySelector("[data-count]");
+    const button = root.querySelector("[data-increment]");
 
     if (!label || !button) {
       throw new Error(
@@ -158,9 +158,9 @@ import { enhance, on, text } from "domjuggler/dom";
 const form = document.querySelector("[data-newsletter]");
 
 if (form) {
-  enhance(form, (scope) => {
-    const checkbox = scope.querySelector("input[name='subscribe']");
-    const summary = scope.querySelector("[data-summary]");
+  enhance(form, () => {
+    const checkbox = form.querySelector("input[name='subscribe']");
+    const summary = form.querySelector("[data-summary]");
 
     if (!(checkbox instanceof HTMLInputElement) || !summary) {
       throw new Error(
@@ -200,14 +200,14 @@ const root = document.querySelector("#app");
 if (root) {
   const [count, setCount] = signal(0);
 
-  const cleanup = mount(root, (scope) => {
+  const cleanup = mount(root, () => {
     // mount() owns the container, so build its contents with real nodes.
     const button = document.createElement("button");
     const label = document.createElement("span");
 
     button.type = "button";
     button.append("Count: ", label);
-    scope.append(button);
+    root.append(button);
 
     text(label, count);
     on(button, "click", () => setCount((value) => value + 1));
@@ -233,8 +233,8 @@ shows the template path end to end.
 All simple DOM bindings accept either a static value or an accessor.
 
 ```js
-// button, label, and panel are elements selected inside the scope, e.g.
-//   const button = scope.querySelector("button");
+// button, label, and panel are elements selected from the container, e.g.
+//   const button = root.querySelector("button");
 // open and saving are signals.
 
 text(label, () => (open() ? "Close" : "Open"));
@@ -346,14 +346,14 @@ export function init(element, props) {
   const [count, setCount] = signal(readStart(props));
 
   // element is the island's own element, handed to init() by the runtime.
-  return mount(element, (scope) => {
-    // scope is that same element; mount() has cleared the placeholder.
+  return mount(element, () => {
+    // mount() has cleared the placeholder.
     const button = document.createElement("button");
     const label = document.createElement("span"); // the count readout
 
     button.type = "button";
     button.append("Count: ", label);
-    scope.append(button);
+    element.append(button);
 
     text(label, count);
     on(button, "click", () => setCount((value) => value + 1));
@@ -364,7 +364,7 @@ export function init(element, props) {
 In every example above, `count`/`setCount` and `subscribed`/`setSubscribed`
 come from `signal()` — they are reactive state, not DOM nodes. The nodes are
 `root` / `form` / `element` — the container you pass in, such as the element
-matched by `#app` — and whatever you select from `scope` (when enhancing) or
+matched by `#app` — and whatever you select from it (when enhancing) or
 create inside the callback (when mounting).
 
 Read next:

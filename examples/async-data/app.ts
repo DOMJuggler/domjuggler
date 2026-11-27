@@ -48,10 +48,10 @@ const [error, setError] = signal('');
 const app = document.querySelector('#app');
 
 if (app) {
-  enhance(app, (root) => {
-    const loadButton = root.querySelector<HTMLButtonElement>('#load');
-    const failToggle = root.querySelector<HTMLInputElement>('#fail');
-    const output = root.querySelector('#output');
+  enhance(app, () => {
+    const loadButton = app.querySelector<HTMLButtonElement>('#load');
+    const failToggle = app.querySelector<HTMLInputElement>('#fail');
+    const output = app.querySelector('#output');
 
     if (!loadButton || !failToggle || !output) {
       throw new Error('#app needs #load, #fail, and #output inside it.');

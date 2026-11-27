@@ -70,7 +70,7 @@ const app = document.querySelector('#app');
 if (app) {
   // 3. mount() owns the container: it clears any existing children, then runs
   //    setup. Here we inject a client-built component seeded from the HTML data.
-  mount(app, (root) => {
-    root.append(createCounterCard(seed.name, seed.count));
+  mount(app, () => {
+    app.append(createCounterCard(seed.name, seed.count));
   });
 }

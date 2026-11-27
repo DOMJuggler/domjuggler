@@ -183,10 +183,10 @@ if (!demo) {
   throw new Error("Expected the #demo element.");
 }
 
-// #demo is the existing element you pass in; root is that same element.
-const cleanup = enhance(demo, (root) => {
-  const button = root.querySelector("button"); // <button>
-  const panel = root.querySelector(".panel"); // .panel element
+// #demo is the existing element you pass in.
+const cleanup = enhance(demo, () => {
+  const button = demo.querySelector("button"); // <button>
+  const panel = demo.querySelector(".panel"); // .panel element
 
   // style() and the `hidden` property both need more than the bare Element
   // querySelector() returns, so narrow the panel.
@@ -235,12 +235,12 @@ if (!app) {
   throw new Error("Expected the #app container.");
 }
 
-const cleanup = mount(app, (root) => {
+const cleanup = mount(app, () => {
   const button = document.createElement("button");
   const label = document.createElement("span");
 
   button.append("Count: ", label);
-  root.append(button);
+  app.append(button);
 
   text(label, count);
   on(button, "click", () => setCount((n) => n + 1));
@@ -325,9 +325,9 @@ if (!list) {
   throw new Error("Expected the todo list.");
 }
 
-const cleanup = enhance(list, (scope) => {
+const cleanup = enhance(list, () => {
   each(
-    scope, // parent the rows are written into
+    list, // parent the rows are written into
     items, // the list (signal)
     (item) => item.id, // key
     (item) => {
@@ -348,8 +348,8 @@ For many similar elements, prefer event delegation. One listener is easier to
 clean up than one listener per button.
 
 ```js
-const cleanup = enhance(document.querySelector("#toolbar"), (root) => {
-  on(root, "click", (event) => {
+const cleanup = enhance(document.querySelector("#toolbar"), (toolbar) => {
+  on(toolbar, "click", (event) => {
     // event.target is an EventTarget — narrow it before using Element APIs.
     const target = event.target;
 
@@ -359,7 +359,7 @@ const cleanup = enhance(document.querySelector("#toolbar"), (root) => {
 
     const button = target.closest("button[data-action]");
 
-    if (!(button instanceof HTMLElement) || !root.contains(button)) {
+    if (!(button instanceof HTMLElement) || !toolbar.contains(button)) {
       return;
     }
 
@@ -503,12 +503,12 @@ function readStart(props) {
 export function init(el, props) {
   const [count, setCount] = signal(readStart(props));
 
-  return mount(el, (root) => {
+  return mount(el, () => {
     const button = document.createElement("button");
     const label = document.createElement("span");
 
     button.append("Count: ", label);
-    root.append(button);
+    el.append(button);
 
     text(label, count);
     on(button, "click", () => setCount((n) => n + 1));

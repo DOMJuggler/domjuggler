@@ -8,9 +8,9 @@ if (root) {
   // enhance() attaches behavior to the existing server-rendered DOM without
   // clearing or rebuilding it. The returned cleanup() would stop all reactive
   // work and remove listeners.
-  enhance(root, (scope) => {
-    const label = scope.querySelector('[data-count]');
-    const button = scope.querySelector('[data-increment]');
+  enhance(root, () => {
+    const label = root.querySelector('[data-count]');
+    const button = root.querySelector('[data-increment]');
 
     // The counter is on the page but its markup is incomplete: say which part
     // is missing instead of leaving a widget that silently does nothing.

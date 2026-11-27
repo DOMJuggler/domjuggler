@@ -16,8 +16,8 @@ export function init(element: Element) {
     );
   }
 
-  return enhance(element, (root) => {
-    const note = root.querySelector('[data-flaky-note]');
+  return enhance(element, () => {
+    const note = element.querySelector('[data-flaky-note]');
 
     if (note) {
       text(note, `Recovered on attempt ${attempts}.`);

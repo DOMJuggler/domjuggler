@@ -20,9 +20,9 @@ function startCount(props: unknown): number {
 export function init(element: Element, props: unknown) {
   const [count, setCount] = signal(startCount(props));
 
-  return enhance(element, (root) => {
-    const countEl = root.querySelector('[data-count]');
-    const button = root.querySelector<HTMLButtonElement>('[data-increment]');
+  return enhance(element, () => {
+    const countEl = element.querySelector('[data-count]');
+    const button = element.querySelector<HTMLButtonElement>('[data-increment]');
 
     // A failing init() reaches the runtime's onError with this message.
     if (!countEl || !button) {

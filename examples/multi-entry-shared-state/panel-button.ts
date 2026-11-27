@@ -5,9 +5,9 @@ import { count, setCount } from './counter-store.ts';
 const root = document.querySelector('[data-counter-button]');
 
 if (root) {
-  enhance(root, (scope) => {
-    const label = scope.querySelector('[data-count]');
-    const button = scope.querySelector('[data-increment]');
+  enhance(root, () => {
+    const label = root.querySelector('[data-count]');
+    const button = root.querySelector('[data-increment]');
 
     if (!label || !button) {
       throw new Error(

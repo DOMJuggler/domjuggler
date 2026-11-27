@@ -19,10 +19,10 @@ import { enhance, on, text } from "domjuggler/dom";
 const root = document.querySelector("[data-counter]");
 
 if (root) {
-  enhance(root, (scope) => {
-    const label = scope.querySelector("[data-count]");
-    const dec = scope.querySelector("[data-dec]");
-    const inc = scope.querySelector("[data-inc]");
+  enhance(root, () => {
+    const label = root.querySelector("[data-count]");
+    const dec = root.querySelector("[data-dec]");
+    const inc = root.querySelector("[data-inc]");
 
     if (!label || !dec || !inc) {
       throw new Error(
@@ -58,11 +58,11 @@ const root = document.querySelector("[data-disclosure]");
 if (root) {
   const [open, setOpen] = signal(false);
 
-  enhance(root, (scope) => {
-    const button = scope.querySelector("button");
+  enhance(root, () => {
+    const button = root.querySelector("button");
     // style() and the `hidden` property both need more than the bare Element
     // querySelector() returns, so the panel is narrowed below.
-    const panel = scope.querySelector(".panel");
+    const panel = root.querySelector(".panel");
 
     if (!button || !(panel instanceof HTMLElement)) {
       throw new Error(
@@ -106,9 +106,8 @@ const form = document.querySelector("[data-save-form]"); // the <form> you pass 
 if (form) {
   const [saving, setSaving] = signal(false);
 
-  enhance(form, (scope) => {
-    // scope is the same <form>; query its children from it.
-    const button = scope.querySelector("button[type='submit']");
+  enhance(form, () => {
+    const button = form.querySelector("button[type='submit']");
 
     // prop() writes an IDL property, so narrow to the concrete element type.
     if (!(button instanceof HTMLButtonElement)) {
@@ -118,7 +117,7 @@ if (form) {
     prop(button, "disabled", saving);
     text(button, () => (saving() ? "Saving..." : "Save"));
 
-    on(scope, "submit", async (event) => {
+    on(form, "submit", async (event) => {
       event.preventDefault();
       setSaving(true);
 
@@ -156,8 +155,8 @@ function runAction(action: string): void {
 const toolbar = document.querySelector("[data-toolbar]"); // the <div> you pass in
 
 if (toolbar) {
-  enhance(toolbar, (scope) => {
-    on(scope, "click", (event) => {
+  enhance(toolbar, () => {
+    on(toolbar, "click", (event) => {
       // event.target is an EventTarget — narrow it before reaching for
       // Element APIs. It is not always the element you attached to.
       const target = event.target;
@@ -168,7 +167,7 @@ if (toolbar) {
 
       const button = target.closest("button[data-action]"); // clicked <button>
 
-      if (!(button instanceof HTMLElement) || !scope.contains(button)) {
+      if (!(button instanceof HTMLElement) || !toolbar.contains(button)) {
         return;
       }
 
@@ -220,8 +219,8 @@ import { enhance, text } from "domjuggler/dom";
 const clock = document.querySelector("[data-clock]"); // the <div> you pass in
 
 if (clock) {
-  enhance(clock, (scope) => {
-    const label = scope.querySelector("time"); // <time> selected from scope
+  enhance(clock, () => {
+    const label = clock.querySelector("time"); // <time> selected from clock
 
     if (!label) {
       throw new Error("[data-clock] needs a <time> inside it.");
@@ -260,13 +259,13 @@ import { mount, on, text } from "domjuggler/dom";
 import { count, setCount } from "./counter-store.js";
 
 export function init(element) {
-  return mount(element, (root) => {
+  return mount(element, () => {
     const button = document.createElement("button");
     const label = document.createElement("span");
 
     button.type = "button";
     button.append("+1 (", label, ")");
-    root.append(button);
+    element.append(button);
 
     text(label, count);
     on(button, "click", () => setCount((value) => value + 1));
@@ -280,10 +279,10 @@ import { mount, text } from "domjuggler/dom";
 import { count } from "./counter-store.js";
 
 export function init(element) {
-  return mount(element, (root) => {
+  return mount(element, () => {
     const label = document.createElement("strong");
 
-    root.append("Total: ", label);
+    element.append("Total: ", label);
     text(label, count);
   });
 }
@@ -392,8 +391,8 @@ const panel = document.querySelector("[data-panel]"); // the <section> you pass 
 if (panel) {
   const [open, setOpen] = signal(false);
 
-  enhance(panel, (scope) => {
-    const toggle = scope.querySelector("#toggle"); // <button id="toggle">
+  enhance(panel, () => {
+    const toggle = panel.querySelector("#toggle"); // <button id="toggle">
 
     if (!toggle) {
       throw new Error("[data-panel] needs #toggle inside it.");
@@ -402,7 +401,7 @@ if (panel) {
     on(toggle, "click", () => setOpen((value) => !value));
 
     when(
-      scope, // parent the region is written into
+      panel, // parent the region is written into
       open, // condition (signal)
       () => {
         const body = document.createElement("div");
@@ -444,9 +443,9 @@ const list = document.querySelector("[data-todos]"); // the <ul> you pass in
 const [todos, setTodos] = signal([{ id: 1, label: "First" }]);
 
 if (list) {
-  enhance(list, (scope) => {
+  enhance(list, () => {
     each(
-      scope, // parent the rows are written into
+      list, // parent the rows are written into
       todos, // the list (signal)
       (todo) => todo.id, // key
       (todo) => {
@@ -634,9 +633,9 @@ import { enhance, on, text } from "domjuggler/dom";
 const section = document.querySelector("[data-profile]");
 
 if (section) {
-  enhance(section, (scope) => {
-    const button = scope.querySelector("button");
-    const status = scope.querySelector("[role='status']");
+  enhance(section, () => {
+    const button = section.querySelector("button");
+    const status = section.querySelector("[role='status']");
 
     if (!button || !status) {
       throw new Error(

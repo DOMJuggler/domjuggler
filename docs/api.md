@@ -18,9 +18,9 @@ the real public entry points by `npm run check:snippets`.
 
 In those snippets, the **container** is the element you pass in as
 the first argument to `enhance()` / `mount()` / `when()` / `each()` — named
-`root` or `parent`, or for its markup like `panel` / `list`. Inside `enhance()` /
-`mount()` callbacks that same element is named `scope`. **Child elements** such
-as `button` and `label` are selected from it. `count`, `open`, `saving`, … are
+`root` or `parent`, or for its markup like `panel` / `list` — and setup
+callbacks keep using that name. **Child elements** such as `button` and
+`label` are selected from it. `count`, `open`, `saving`, … are
 **signals or values**, not DOM nodes. So in `text(label, count)` the first
 argument is the node and the second is the value.
 
@@ -223,8 +223,8 @@ const label = document.createElement("span");
 root.append(label);
 const [count] = signal(0);
 
-// root is the element you pass in; scope is that same element (see naming above).
-const cleanup = enhance(root, (scope) => {
+// root is the element you pass in (see naming above).
+const cleanup = enhance(root, () => {
   text(label, count); // label is a child node, count is a value
 });
 ```
@@ -232,7 +232,7 @@ const cleanup = enhance(root, (scope) => {
 Behavior:
 
 - preserves existing children
-- runs setup immediately
+- runs setup immediately, with `root` as its argument
 - a returned function becomes setup cleanup; other synchronous return values
   are ignored
 - setup must be synchronous; Promise-returning callbacks are rejected
@@ -255,11 +255,11 @@ import { mount } from "domjuggler/dom";
 
 const root = document.createElement("main");
 
-const cleanup = mount(root, (scope) => {
+const cleanup = mount(root, () => {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Save";
-  scope.append(button);
+  root.append(button);
 });
 ```
 
@@ -629,7 +629,9 @@ leaves the shadow children in place.
 
 ### DOM Types
 
-- `DomSetup<T>`
+- `DomSetup<T>` — a setup function declared on its own. `enhance()` and
+  `mount()` pass it the container, so one function can set up many elements:
+  `enhance(el, setupCounter)`.
 - `DomContent`
 - `DomContentResult` — `DomContent | void`, the return type of a `when()` or
   `each()` builder; the `void` lets a declared builder with no `return` compile

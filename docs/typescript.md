@@ -383,10 +383,10 @@ function toCounterProps(raw: unknown): CounterProps {
 export const init: IslandInit = (element, props) => {
   const { start } = toCounterProps(props);
 
-  return enhance(element, (scope) => {
+  return enhance(element, () => {
     const [count, setCount] = signal(start);
-    const output = scope.querySelector("[data-count]");
-    const inc = scope.querySelector("[data-inc]");
+    const output = element.querySelector("[data-count]");
+    const inc = element.querySelector("[data-inc]");
 
     if (!output || !inc) {
       throw new Error("The counter island needs [data-count] and [data-inc].");

@@ -31,9 +31,9 @@
       const counter = document.querySelector('[data-counter]');
 
       if (counter) {
-        enhance(counter, (root) => {
-          const countEl = root.querySelector('[data-count]');
-          const button = root.querySelector('[data-increment]');
+        enhance(counter, () => {
+          const countEl = counter.querySelector('[data-count]');
+          const button = counter.querySelector('[data-increment]');
 
           if (!countEl || !button) {
             throw new Error(

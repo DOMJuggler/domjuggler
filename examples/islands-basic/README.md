@@ -140,9 +140,9 @@ export function init(element, props) {
   const [count, setCount] = signal(startCount(props));
 
   // enhance() keeps the server-rendered fallback and binds it in place.
-  return enhance(element, (root) => {
-    const countEl = root.querySelector("[data-count]");
-    const button = root.querySelector("[data-increment]");
+  return enhance(element, () => {
+    const countEl = element.querySelector("[data-count]");
+    const button = element.querySelector("[data-increment]");
 
     // A failing init() reaches the runtime's onError with this message.
     if (!countEl || !button) {

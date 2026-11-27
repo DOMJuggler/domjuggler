@@ -135,14 +135,14 @@ function readStart(props) {
 export function init(element, props) {
   const [count, setCount] = signal(readStart(props));
 
-  return mount(element, (root) => {
-    // root is that same element; mount() has cleared the placeholder.
+  return mount(element, () => {
+    // mount() has cleared the placeholder.
     const button = document.createElement("button");
     const label = document.createElement("span"); // the count readout
 
     button.type = "button";
     button.append("Count: ", label);
-    root.append(button);
+    element.append(button);
 
     text(label, count); // (node, signal)
     on(button, "click", () => setCount((value) => value + 1));
@@ -522,9 +522,9 @@ or `root()`. Islands scanned or hydrated inside one of them therefore keep
 running after it is disposed unless you register their release there:
 
 ```js
-mount(view, (root) => {
+mount(view, () => {
   // …append the route's markup, island hosts included…
-  onCleanup(runtime.scan(root));
+  onCleanup(runtime.scan(view));
 });
 ```
 
@@ -633,7 +633,7 @@ export function init(host) {
     runtime.dispose(descendant);
   }
 
-  return mount(host, (scope) => {
+  return mount(host, () => {
     // the parent's own DOM
   });
 }

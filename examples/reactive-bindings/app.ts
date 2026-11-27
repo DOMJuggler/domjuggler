@@ -12,11 +12,11 @@ import {
 const form = document.querySelector('#form');
 
 if (form) {
-  enhance(form, (root) => {
-    const input = root.querySelector<HTMLInputElement>('#name');
-    const bar = root.querySelector<HTMLElement>('#bar');
-    const hint = root.querySelector('#hint');
-    const submit = root.querySelector<HTMLButtonElement>('#submit');
+  enhance(form, () => {
+    const input = form.querySelector<HTMLInputElement>('#name');
+    const bar = form.querySelector<HTMLElement>('#bar');
+    const hint = form.querySelector('#hint');
+    const submit = form.querySelector<HTMLButtonElement>('#submit');
 
     if (!input || !bar || !hint || !submit) {
       throw new Error('#form needs #name, #bar, #hint, and #submit inside it.');

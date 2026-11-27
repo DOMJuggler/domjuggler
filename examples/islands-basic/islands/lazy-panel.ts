@@ -10,7 +10,7 @@ console.info('[lazy-panel] module loaded at', new Date().toLocaleTimeString());
 export function init(element: Element) {
   const [clicks, setClicks] = signal(0);
 
-  return mount(element, (root) => {
+  return mount(element, () => {
     const info = document.createElement('p');
     const fetchedAt = document.createElement('strong');
     info.append('Loaded on scroll — fetched at ', fetchedAt);
@@ -20,7 +20,7 @@ export function init(element: Element) {
     button.type = 'button';
     button.append('Clicked ', count, ' times');
 
-    root.append(info, button);
+    element.append(info, button);
 
     fetchedAt.textContent = new Date().toLocaleTimeString();
 

@@ -27,11 +27,14 @@ another:
 
 - The **container** is the element you pass in as the first argument to
   `enhance()`, `mount()`, `when()`, or `each()`. It is `root` when handed to
-  `enhance()` / `mount()`, `scope` for that same element inside the callback, and
-  `parent` for the element `when()` / `each()` write into. When a snippet selects
-  it up front it is named for its markup, e.g. `form`, `panel`, `list`.
+  `enhance()` / `mount()` and `parent` for the element `when()` / `each()`
+  write into. When a snippet selects it up front it is named for its markup,
+  e.g. `form`, `panel`, `list`. Setup callbacks keep using that name. `setup`
+  also receives the container as its argument; a snippet names that argument
+  only when the container has no variable of its own, as in the event
+  delegation example below.
 - **Child elements** are nodes selected out of the container, such as
-  `const button = scope.querySelector("button")`. They are named for what they
+  `const button = root.querySelector("button")`. They are named for what they
   are: `button`, `label`, `input`, `toggle`.
 - `count`, `open`, `saving`, `todos`, … are **signals or plain values**, never
   DOM nodes.
@@ -49,10 +52,9 @@ Use `enhance()` for existing HTML.
 
 ```js
 // root is the existing element you pass in (e.g. document.querySelector("#app")).
-const cleanup = enhance(root, (scope) => {
-  // scope is that same element; query its children from it.
-  text(scope.querySelector("[data-label]"), "Ready"); // node, then value
-  on(scope.querySelector("button"), "click", save); // node, event, handler
+const cleanup = enhance(root, () => {
+  text(root.querySelector("[data-label]"), "Ready"); // node, then value
+  on(root.querySelector("button"), "click", save); // node, event, handler
 });
 ```
 
@@ -81,11 +83,11 @@ Use `mount()` when JavaScript owns the container contents.
 
 ```js
 // root is the container you pass in; mount() clears it, then you fill it.
-const cleanup = mount(root, (scope) => {
+const cleanup = mount(root, () => {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Save";
-  scope.append(button);
+  root.append(button);
   on(button, "click", save);
 });
 ```
@@ -113,7 +115,7 @@ comes from*, and it has consequences beyond the decision rule.
 - but it couples your setup to that markup's structure: if a template renames or
   restructures an element your setup queries, that drift surfaces only in your
   own selector code. The bindings themselves take a real node, so an unchecked
-  `scope.querySelector(...)` that no longer matches fails with an opaque
+  `root.querySelector(...)` that no longer matches fails with an opaque
   `TypeError` from inside the binding, and a check that quietly returns leaves
   a dead widget with no error at all. Check the parts a widget requires and
   throw an error that names them, as the
@@ -343,9 +345,9 @@ call, and `removeEventListener()` with the original handler does not match an
 For many buttons, prefer event delegation:
 
 ```js
-// The [data-toolbar] element is passed in; scope is that same node.
-enhance(document.querySelector("[data-toolbar]"), (scope) => {
-  on(scope, "click", (event) => {
+// The toolbar has no variable of its own, so setup names its argument.
+enhance(document.querySelector("[data-toolbar]"), (toolbar) => {
+  on(toolbar, "click", (event) => {
     // event.target is an EventTarget — narrow it before using Element APIs.
     const target = event.target;
 
@@ -355,7 +357,7 @@ enhance(document.querySelector("[data-toolbar]"), (scope) => {
 
     const button = target.closest("button[data-action]"); // clicked <button>
 
-    if (!(button instanceof HTMLElement) || !scope.contains(button)) {
+    if (!(button instanceof HTMLElement) || !toolbar.contains(button)) {
       return;
     }
 
@@ -403,7 +405,7 @@ Behavior:
 - the region's controlling effect runs before the effects inside its branches,
   so a swap disposes the outgoing branch before any of its bindings can react to
   the state that removed it: `text(p, () => user().name)` inside
-  `when(scope, () => user() !== null, …)` never runs against a `null` user. The
+  `when(parent, () => user() !== null, …)` never runs against a `null` user. The
   condition must be computed from signals and memos — see
   [Effect order](./core.md#effect-order)
 - it re-renders only when the boolean actually flips, so an upstream change that

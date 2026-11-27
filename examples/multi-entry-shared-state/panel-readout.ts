@@ -6,8 +6,8 @@ import { count } from './counter-store.ts';
 const root = document.querySelector('[data-counter-readout]');
 
 if (root) {
-  enhance(root, (scope) => {
-    const label = scope.querySelector('[data-total]');
+  enhance(root, () => {
+    const label = root.querySelector('[data-total]');
 
     if (!label) {
       throw new Error('[data-counter-readout] needs [data-total] inside it.');

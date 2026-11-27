@@ -124,9 +124,9 @@ function appendProfile(root: Element, report: (message: string) => void): void {
 function likeIslandInit(element: Element) {
   const [likes, setLikes] = signal(0);
 
-  return enhance(element, (root) => {
-    const countEl = root.querySelector('[data-like-count]');
-    const button = root.querySelector<HTMLButtonElement>('[data-like]');
+  return enhance(element, () => {
+    const countEl = element.querySelector('[data-like-count]');
+    const button = element.querySelector<HTMLButtonElement>('[data-like]');
 
     if (!countEl || !button) {
       throw new Error(
@@ -202,10 +202,11 @@ function appendGallery(root: Element, report: (message: string) => void): void {
 const shell = document.querySelector('#shell');
 
 if (shell) {
-  enhance(shell, (root) => {
-    const routeView = root.querySelector('#route-view');
-    const lifecycleLog = root.querySelector('#lifecycle-log');
-    const routeLinks = root.querySelectorAll<HTMLAnchorElement>('[data-route]');
+  enhance(shell, () => {
+    const routeView = shell.querySelector('#route-view');
+    const lifecycleLog = shell.querySelector('#lifecycle-log');
+    const routeLinks =
+      shell.querySelectorAll<HTMLAnchorElement>('[data-route]');
 
     if (!routeView || !lifecycleLog) {
       throw new Error('#shell needs #route-view and #lifecycle-log inside it.');
@@ -234,20 +235,20 @@ if (shell) {
         );
       }
 
-      disposeRoute = mount(routeView, (routeRoot) => {
+      disposeRoute = mount(routeView, () => {
         report(`Mounted ${route} route.`);
 
         if (route === 'profile') {
-          appendProfile(routeRoot, report);
+          appendProfile(routeView, report);
         } else if (route === 'gallery') {
-          appendGallery(routeRoot, report);
+          appendGallery(routeView, report);
         } else {
-          appendHome(routeRoot);
+          appendHome(routeView);
         }
       });
     };
 
-    on(root, 'click', (event) => {
+    on(shell, 'click', (event) => {
       if (
         !(event instanceof MouseEvent) ||
         event.defaultPrevented ||

@@ -16,12 +16,12 @@ let nextId = 3;
 const app = document.querySelector('#app');
 
 if (app) {
-  enhance(app, (root) => {
-    const form = root.querySelector('form');
-    const input = root.querySelector<HTMLInputElement>('input');
-    const reverse = root.querySelector('#reverse');
-    const list = root.querySelector('#list');
-    const status = root.querySelector('#status');
+  enhance(app, () => {
+    const form = app.querySelector('form');
+    const input = app.querySelector<HTMLInputElement>('input');
+    const reverse = app.querySelector('#reverse');
+    const list = app.querySelector('#list');
+    const status = app.querySelector('#status');
 
     if (!form || !input || !reverse || !list || !status) {
       throw new Error(

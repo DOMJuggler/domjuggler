@@ -45,10 +45,10 @@ not from memory of those libraries.
 | should activate later (`idle`, `visible`, `media`) | islands: `createIslandRuntime({ resolve })`, then `scan()` |
 | does not exist; the work follows a session or a toggle | `root((dispose) => …)`, returning `dispose` |
 
-`enhance()` and `mount()` pass the container to `setup` as `scope` and return a
-cleanup. Work created inside `setup` is owned by that scope. `root()` returns
-whatever its callback returns instead, so return `dispose` from it to keep a
-handle; see [Work without a container](#work-without-a-container).
+`enhance()` and `mount()` call `setup` with the container and return a
+cleanup. Work created inside `setup` is owned by the scope they create.
+`root()` returns whatever its callback returns instead, so return `dispose`
+from it to keep a handle; see [Work without a container](#work-without-a-container).
 
 ## Habits that break here
 
@@ -147,9 +147,9 @@ const counter = document.querySelector("[data-counter]");
 // A page without a counter has nothing to enhance; a counter missing a part
 // is a bug, so name the part.
 if (counter) {
-  const cleanup = enhance(counter, (scope) => {
-    const label = scope.querySelector("[data-count]");
-    const button = scope.querySelector("[data-increment]");
+  const cleanup = enhance(counter, () => {
+    const label = counter.querySelector("[data-count]");
+    const button = counter.querySelector("[data-increment]");
 
     if (!label || !button) {
       throw new Error(
@@ -182,9 +182,9 @@ if (app) {
     { id: 2, title: "Write the feature" },
   ]);
 
-  const cleanup = mount(app, (scope) => {
+  const cleanup = mount(app, () => {
     const list = document.createElement("ul");
-    scope.append(list);
+    app.append(list);
 
     each(
       list,
@@ -212,7 +212,7 @@ if (app) {
     );
 
     when(
-      scope,
+      app,
       () => todos().length === 0,
       () => {
         const empty = document.createElement("p");
@@ -268,13 +268,13 @@ function readStart(props) {
 export function init(element, props) {
   const [count, setCount] = signal(readStart(props));
 
-  return mount(element, (scope) => {
+  return mount(element, () => {
     const button = document.createElement("button");
     const label = document.createElement("span");
 
     button.type = "button";
     button.append("Count: ", label);
-    scope.append(button);
+    element.append(button);
 
     text(label, count);
     on(button, "click", () => setCount((n) => n + 1));
