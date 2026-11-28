@@ -552,8 +552,9 @@ function markEffectCheck(node: EffectNode): void {
 
   if (node.state !== 'dirty') {
     // If an effect writes to a memo dependency while it is running, schedule
-    // a follow-up pass instead of recursively re-entering the same effect.
-    node.state = node.state === 'running' ? 'dirty' : 'check';
+    // a follow-up check pass instead of recursively re-entering or forcing a
+    // rerun when the memo output did not change.
+    node.state = 'check';
   }
 
   enqueueEffect(node);

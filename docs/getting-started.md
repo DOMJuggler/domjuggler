@@ -313,13 +313,13 @@ variable imports, so it is the portable choice — on plain Rollup, the pattern
 above requires `@rollup/plugin-dynamic-import-vars` while this does not:
 
 ```js
-const islands = {
-  counter: () => import("./islands/counter.js"),
-};
+const islands = new Map([
+  ["counter", () => import("./islands/counter.js")],
+]);
 
 const runtime = createIslandRuntime({
   resolve: (name) => {
-    const load = islands[name];
+    const load = islands.get(name);
     if (!load) throw new Error(`Unknown island: ${name}`);
     return load();
   },

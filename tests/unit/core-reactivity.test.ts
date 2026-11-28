@@ -1470,6 +1470,55 @@ describe('core reactivity', () => {
     expect(runs).toBe(1_001);
   });
 
+  test('an effect writing a memo source skips rerunning when the memo output stays equal', () => {
+    const [count, setCount] = signal(0);
+    const isEven = memo(() => count() % 2 === 0);
+    let runs = 0;
+
+    const stop = effect(() => {
+      runs += 1;
+
+      if (isEven()) {
+        setCount((current) => current + 2);
+      }
+    });
+
+    // The self-write keeps parity equal, so the follow-up check validates the
+    // memo without rerunning the effect or hitting the depth guard.
+    expect(count()).toBe(2);
+    expect(isEven()).toBe(true);
+    expect(runs).toBe(1);
+
+    setCount(3);
+    expect(isEven()).toBe(false);
+    expect(runs).toBe(2);
+
+    setCount(4);
+    expect(count()).toBe(6);
+    expect(isEven()).toBe(true);
+    expect(runs).toBe(3);
+
+    stop();
+  });
+
+  test('an effect writing a memo source reruns only while the memo output changes', () => {
+    const [count, setCount] = signal(0);
+    const capped = memo(() => Math.min(count(), 2));
+    const seen: number[] = [];
+
+    const stop = effect(() => {
+      seen.push(capped());
+      setCount((current) => (current < 3 ? current + 1 : current));
+    });
+
+    // Writes 0 -> 1 -> 2 change capped() and trigger reruns; the final write
+    // 2 -> 3 leaves capped() at 2 and must not schedule a fourth run.
+    expect(count()).toBe(3);
+    expect(seen).toEqual([0, 1, 2]);
+
+    stop();
+  });
+
   test('an update-depth failure disposes a later-looping effect permanently', () => {
     const [enabled, setEnabled] = signal(false);
     const [count, setCount] = signal(0);

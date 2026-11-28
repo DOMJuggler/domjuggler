@@ -24,11 +24,11 @@ export type DomSetup<T extends ParentNode> = (
 export type SynchronousDomSetup<T extends ParentNode, Result> = ((
   root: T,
 ) => Result) &
-  ([Result] extends [never]
+  (0 extends 1 & Result
     ? unknown
-    : Result extends PromiseLike<unknown>
-      ? never
-      : unknown);
+    : [Extract<Result, PromiseLike<unknown>>] extends [never]
+      ? unknown
+      : never);
 
 /**
  * Binds a setup function to an existing DOM subtree inside a reactive root,

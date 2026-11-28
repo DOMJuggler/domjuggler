@@ -563,6 +563,8 @@ Behavior:
   stateful moves until the native API is available
 - each row runs inside its own owner scope; removing an item disposes that
   scope's effects, cleanups, and DOM
+- remove rows through the list; if external DOM code detaches a row node,
+  `each()` reinserts it on the next list update
 - the list's controlling effect runs before the rows' own bindings: a removed
   row is disposed before its bindings can react to the change that removed it,
   and retained rows' bindings run after `item()` and `index()` are updated

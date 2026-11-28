@@ -542,6 +542,8 @@ Behavior:
 - markup already in `parent` is not discovered or hydrated; nodes returned by
   `render` become region-owned and are removed when their row is disposed (see
   [Server-rendered lists](./dom.md#server-rendered-lists))
+- remove rows through the list; if external DOM code detaches a row node,
+  `each()` reinserts it on the next list update
 - `options.before` inserts the list before an existing child of `parent`
 - an initial row-render failure rolls back every row and removes the anchors
 - a later row-render failure is terminal for structural reconciliation: new

@@ -324,10 +324,10 @@ after-swap events (htmx and Turbo both fire them).
 import { createIslandRuntime } from "domjuggler/islands";
 import DOMPurify from "dompurify";
 
-const islands = {
-  counter: () => import("./islands/counter.js"),
-  "lazy-panel": () => import("./islands/lazy-panel.js"),
-};
+const islands = new Map([
+  ["counter", () => import("./islands/counter.js")],
+  ["lazy-panel", () => import("./islands/lazy-panel.js")],
+]);
 
 const runtime = createIslandRuntime({
   // Fetched HTML is untrusted, so resolve through an allowlist: no string
@@ -335,7 +335,7 @@ const runtime = createIslandRuntime({
   // cover this — DOMPurify keeps data-* attributes, so an injected
   // data-island would survive it.
   resolve: (name) => {
-    const load = islands[name];
+    const load = islands.get(name);
 
     if (!load) {
       throw new Error(`Unknown island: ${name}`);

@@ -451,14 +451,14 @@ content, third-party widgets — switch to an explicit allowlist, so no string
 from the page ever becomes a module specifier:
 
 ```js
-const islands = {
-  counter: () => import("./islands/counter.js"),
-  "lazy-panel": () => import("./islands/lazy-panel.js"),
-};
+const islands = new Map([
+  ["counter", () => import("./islands/counter.js")],
+  ["lazy-panel", () => import("./islands/lazy-panel.js")],
+]);
 
 const runtime = createIslandRuntime({
   resolve: (name) => {
-    const load = islands[name];
+    const load = islands.get(name);
 
     if (!load) {
       throw new Error(`Unknown island: ${name}`); // never return undefined
@@ -474,7 +474,7 @@ Returning `undefined` or any value without a supported `init` export is a
 hydration failure: scheduled paths report it through `onError`, while direct
 `hydrate(element)` calls reject.
 
-On Vite, `import.meta.glob("./islands/*.js")` builds this kind of map for you,
+On Vite, `import.meta.glob("./islands/*.js")` builds a lookup object for you,
 with one chunk per island. Its keys are file paths such as
 `"./islands/counter.js"`, not bare names, so look the name up as
 `` modules[`./islands/${name}.js`] `` and throw when nothing matches.

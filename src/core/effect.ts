@@ -2,11 +2,11 @@ import { createEffect } from '../internal/graph.js';
 import type { Cleanup } from './types.js';
 
 type SynchronousEffect<Result> = (() => Result) &
-  ([Result] extends [never]
+  (0 extends 1 & Result
     ? unknown
-    : Result extends PromiseLike<unknown>
-      ? never
-      : unknown);
+    : [Extract<Result, PromiseLike<unknown>>] extends [never]
+      ? unknown
+      : never);
 
 /**
  * Runs a side-effect immediately, tracks every signal/memo read it makes, and

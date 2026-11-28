@@ -464,11 +464,16 @@ function reconcile<Item, Key>(
   let oldEnd = oldRows.length - 1;
   let newEnd = newLength - 1;
 
-  // 1. Sync from the start: reuse leading rows whose key is unchanged.
+  // 1. Sync from the start: reuse leading rows whose key is unchanged and
+  //    whose nodes are still attached to `parent`.
   while (i <= oldEnd && i <= newEnd) {
     const oldRow = oldRows[i];
 
-    if (oldRow === undefined || oldRow.key !== newKeys[i]) {
+    if (
+      oldRow === undefined ||
+      oldRow.key !== newKeys[i] ||
+      !isAttached(parent, oldRow.scope.nodes)
+    ) {
       break;
     }
 
@@ -476,11 +481,16 @@ function reconcile<Item, Key>(
     i += 1;
   }
 
-  // 2. Sync from the end: reuse trailing rows whose key is unchanged.
+  // 2. Sync from the end: reuse trailing rows whose key is unchanged and
+  //    whose nodes are still attached to `parent`.
   while (i <= oldEnd && i <= newEnd) {
     const oldRow = oldRows[oldEnd];
 
-    if (oldRow === undefined || oldRow.key !== newKeys[newEnd]) {
+    if (
+      oldRow === undefined ||
+      oldRow.key !== newKeys[newEnd] ||
+      !isAttached(parent, oldRow.scope.nodes)
+    ) {
       break;
     }
 

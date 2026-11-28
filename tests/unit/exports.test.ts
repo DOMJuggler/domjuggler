@@ -195,6 +195,40 @@ describe('public entry points', () => {
       // @ts-expect-error mount setup cannot return a Promise.
       dom.mount({} as ParentNode & { replaceChildren(): void }, async () => {});
 
+      const ready = Math.random() > 0.5;
+      const asyncWork = async (): Promise<void> => {};
+
+      // Promise unions must be rejected too, not only bare Promises.
+      // @ts-expect-error Promise | undefined union is rejected by effect().
+      core.effect(() => (ready ? asyncWork() : undefined));
+
+      // @ts-expect-error Promise | undefined union is rejected by root().
+      core.root(() => (ready ? asyncWork() : undefined));
+
+      // @ts-expect-error Promise | undefined union is rejected by enhance().
+      dom.enhance({} as ParentNode, () => (ready ? asyncWork() : undefined));
+
+      // @ts-expect-error Promise | undefined union is rejected by mount().
+      dom.mount({} as ParentNode & { replaceChildren(): void }, () =>
+        ready ? asyncWork() : undefined,
+      );
+
+      // Non-Promise returns — including `any` (JSON.parse), `never`, `unknown`,
+      // and optional cleanups — must remain accepted.
+      core.effect(() => JSON.parse('1'));
+      core.effect((): never => {
+        throw new Error('never');
+      });
+      core.effect((): unknown => 1);
+      core.effect(() => (ready ? () => {} : undefined));
+      core.root(() => JSON.parse('1'));
+      core.root((): unknown => 1);
+      dom.enhance({} as ParentNode, () => JSON.parse('1'));
+      dom.enhance({} as ParentNode, () => (ready ? () => {} : undefined));
+      dom.mount({} as ParentNode & { replaceChildren(): void }, () =>
+        JSON.parse('1'),
+      );
+
       islands.createIslandRuntime({
         // @ts-expect-error island init is synchronous; resolve remains async.
         resolve: async () => ({ init: async () => undefined }),

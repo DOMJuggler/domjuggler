@@ -684,6 +684,50 @@ describe('each() moves only rows whose relative order changed', () => {
     expect(list.nodeFor('b')).toBe(detached);
   });
 
+  test('a detached trailing row is reinserted rather than used as an insertion anchor', () => {
+    const simple = setupList(['a', 'b']);
+    const detachedB = simple.nodeFor('b');
+
+    detachedB?.remove();
+
+    expect(() => simple.setItems(['a', 'x', 'b'])).not.toThrow();
+    expect(simple.order()).toEqual(['a', 'x', 'b']);
+    expect(simple.nodeFor('b')).toBe(detachedB);
+
+    const mixed = setupList(['a', 'b', 'c', 'd']);
+    const detachedD = mixed.nodeFor('d');
+
+    detachedD?.remove();
+
+    expect(() => mixed.setItems(['c', 'b', 'x', 'd'])).not.toThrow();
+    expect(mixed.order()).toEqual(['c', 'b', 'x', 'd']);
+    expect(mixed.nodeFor('d')).toBe(detachedD);
+
+    // Subsequent updates keep working normally.
+    mixed.setItems(['d', 'x']);
+    expect(mixed.order()).toEqual(['d', 'x']);
+  });
+
+  test('a detached leading row is reinserted on the next update', () => {
+    const reordered = setupList(['a', 'b', 'c']);
+    const detachedA = reordered.nodeFor('a');
+
+    detachedA?.remove();
+
+    expect(() => reordered.setItems(['a', 'c', 'b'])).not.toThrow();
+    expect(reordered.order()).toEqual(['a', 'c', 'b']);
+    expect(reordered.nodeFor('a')).toBe(detachedA);
+
+    const appended = setupList(['a', 'b']);
+    const detachedFirst = appended.nodeFor('a');
+
+    detachedFirst?.remove();
+
+    expect(() => appended.setItems(['a', 'b', 'c'])).not.toThrow();
+    expect(appended.order()).toEqual(['a', 'b', 'c']);
+    expect(appended.nodeFor('a')).toBe(detachedFirst);
+  });
+
   test('seeded updates move exactly the rows a minimal reorder must move', () => {
     const keyPool = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
     const list = setupList(['a', 'b', 'c', 'd', 'e']);

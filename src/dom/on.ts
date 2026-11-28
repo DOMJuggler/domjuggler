@@ -1,5 +1,6 @@
 import { onCleanup } from '../core/cleanup.js';
 import type { Cleanup } from '../core/types.js';
+import { runInNeutralContext } from '../internal/execution-context.js';
 import { assertCurrentOwnerActive } from '../internal/owner.js';
 
 type EventMapFor<Target extends EventTarget> = Target extends Window
@@ -103,15 +104,20 @@ interface ListenerState {
 // Module-scope factory, so the wrapper's context holds the handler alone. It
 // calls the handler the way the DOM would have: a function with the current
 // target as `this`, an object through `handleEvent`, read at dispatch time.
+// Running in a neutral context prevents synchronous DOM events dispatched
+// inside an effect or memo (such as `focus()` or `dispatchEvent()`) from
+// leaking tracking or owner cleanup registration into the handler.
 function listenerFor(
   handler: EventListenerOrEventListenerObject,
 ): EventListener {
   return function (this: EventTarget, event: Event): void {
-    if (typeof handler === 'function') {
-      handler.call(this, event);
-    } else {
-      handler.handleEvent(event);
-    }
+    runInNeutralContext(() => {
+      if (typeof handler === 'function') {
+        handler.call(this, event);
+      } else {
+        handler.handleEvent(event);
+      }
+    });
   };
 }
 

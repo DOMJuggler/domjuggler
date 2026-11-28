@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { effect, onCleanup, signal } from '../../src/core/index.js';
+import { effect, memo, onCleanup, signal } from '../../src/core/index.js';
 import {
   attr,
   classList,
@@ -1022,6 +1022,84 @@ describe('DOM bindings', () => {
 
     expect(onceClicks).toBe(1);
     expect(signalClicks).toBe(1);
+  });
+
+  test('synchronous DOM events dispatched inside an effect or memo do not leak tracking or ownership', () => {
+    const input = document.createElement('input');
+    document.body.append(input);
+
+    const [trigger, setTrigger] = signal(0);
+    const [fromFocus, setFromFocus] = signal(0);
+    const [fromCustom, setFromCustom] = signal(0);
+    const [fromMemoEvent, setFromMemoEvent] = signal(0);
+    let effectRuns = 0;
+    let memoRuns = 0;
+    let leakedCleanups = 0;
+
+    const stopFocus = on(input, 'focus', () => {
+      fromFocus();
+      onCleanup(() => {
+        leakedCleanups += 1;
+      });
+    });
+    const stopCustom = on(input, 'ping', {
+      handleEvent() {
+        fromCustom();
+        onCleanup(() => {
+          leakedCleanups += 1;
+        });
+      },
+    });
+    const stopMemoPing = on(input, 'memo-ping', () => {
+      fromMemoEvent();
+      onCleanup(() => {
+        leakedCleanups += 1;
+      });
+    });
+
+    try {
+      const stopEffect = effect(() => {
+        trigger();
+        effectRuns += 1;
+        input.focus();
+        input.dispatchEvent(new Event('ping'));
+      });
+
+      const derived = memo(() => {
+        memoRuns += 1;
+        input.dispatchEvent(new Event('memo-ping'));
+        return trigger();
+      });
+
+      expect(derived()).toBe(0);
+      expect(effectRuns).toBe(1);
+      expect(memoRuns).toBe(1);
+
+      // Signal reads inside synchronous listeners must not subscribe the
+      // effect or memo that dispatched the event.
+      setFromFocus(1);
+      setFromCustom(1);
+      setFromMemoEvent(1);
+      expect(effectRuns).toBe(1);
+      expect(derived()).toBe(0);
+      expect(memoRuns).toBe(1);
+
+      // Cleanups registered inside synchronous listeners must not attach to
+      // the effect's owner.
+      setTrigger(1);
+      expect(effectRuns).toBe(2);
+      expect(derived()).toBe(1);
+      expect(memoRuns).toBe(2);
+      expect(leakedCleanups).toBe(0);
+
+      stopEffect();
+      expect(leakedCleanups).toBe(0);
+    } finally {
+      stopFocus();
+      stopCustom();
+      stopMemoPing();
+      input.remove();
+    }
   });
 
   test('mount clears existing children before setup while enhance preserves them', () => {

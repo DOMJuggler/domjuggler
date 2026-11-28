@@ -63,14 +63,14 @@ dynamic `import()`. When you `scan()` HTML you did not write, check the name or
 look it up in a fixed list:
 
 ```js
-const islands = {
-  counter: () => import("./islands/counter.js"),
-  "lazy-panel": () => import("./islands/lazy-panel.js"),
-};
+const islands = new Map([
+  ["counter", () => import("./islands/counter.js")],
+  ["lazy-panel", () => import("./islands/lazy-panel.js")],
+]);
 
 const runtime = createIslandRuntime({
   resolve: (name) => {
-    const load = islands[name];
+    const load = islands.get(name);
 
     if (!load) {
       throw new Error(`Unknown island: ${name}`);

@@ -3,11 +3,11 @@ import { assertSynchronousResult } from '../internal/utils.js';
 import type { Cleanup } from './types.js';
 
 type SynchronousRoot<Result> = ((dispose: Cleanup) => Result) &
-  ([Result] extends [never]
+  (0 extends 1 & Result
     ? unknown
-    : Result extends PromiseLike<unknown>
-      ? never
-      : unknown);
+    : [Extract<Result, PromiseLike<unknown>>] extends [never]
+      ? unknown
+      : never);
 
 // Module-scope factory so the returned closure's scope chain holds only
 // `owner`, never the caller's `fn`. Built inline, the two would share one
