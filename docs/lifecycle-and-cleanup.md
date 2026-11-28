@@ -8,10 +8,15 @@ larger widgets.
 
 ## Golden Rules
 
-1. If you call `enhance()`, `mount()`, `effect()`, a DOM binding, `on()`,
-   `when()`, or `each()` outside an existing owner scope, keep the cleanup it
-   returns. `root()` returns whatever its callback returns, so return `dispose`
-   from the callback and keep that (see [Root Without DOM](#root-without-dom)).
+1. `effect()`, the DOM bindings, `on()`, `when()`, `each()`, `enhance()`, and
+   `mount()` each return a cleanup function that stops what they started.
+   Inside an `enhance()`, `mount()`, or `root()` callback you can ignore it:
+   that scope stops what is created in it (rule 3). Anywhere else, such as
+   top-level code, keep the cleanup and call it yourself. Event handlers and
+   timers count as "anywhere else" even when they were set up inside a
+   callback, because they run after it has finished. `root()` returns whatever
+   its callback returns, so return `dispose` from the callback and keep that.
+   [Root Without DOM](#root-without-dom) shows both cases.
 2. If DOM can be removed or replaced later, keep and call the cleanup returned
    by `enhance()` or `mount()` before removing that DOM.
 3. Inside `enhance()`, `mount()`, or `root()`, DOM bindings and `on()` are
@@ -23,6 +28,24 @@ larger widgets.
    did not create, register cleanup with `onCleanup()`.
 5. Cleanups are safe to call more than once.
 6. Cleanup stops future work. It does not restore previous DOM.
+
+Rules 1 and 3 side by side:
+
+```js
+const [count, setCount] = signal(0);
+
+// Top-level code: keep the cleanup and call it yourself.
+const stop = effect(() => console.log(count()));
+stop(); // the effect stops
+
+// Inside enhance(): one cleanup stops everything created in the callback.
+const app = document.querySelector("#app");
+const cleanup = enhance(app, () => {
+  effect(() => console.log(count()));
+  on(app.querySelector("button"), "click", () => setCount((n) => n + 1));
+});
+cleanup(); // stops the effect and removes the listener
+```
 
 ## Ownership And Tracking Are Synchronous
 
@@ -134,36 +157,41 @@ You can ignore it.
 
 ### Standalone Memo Lifetime
 
-`memo()` returns only an accessor — there is no standalone disposer. Created
-inside an owner (`root()`, `enhance()`, `mount()`, an effect, a region
-branch), the memo is unsubscribed from its sources when that owner disposes.
-Created **outside** any owner, it stays subscribed to its sources for as long
-as they live.
+`memo()` returns only an accessor, with no cleanup of its own. Created inside
+a scope (`root()`, `enhance()`, `mount()`, an effect, or a `when()` / `each()`
+branch), it is released when that scope is cleaned up. Created **outside** any
+scope, it stays alive as long as the signals it reads.
 
 That makes two usage shapes:
 
-- **Module- or page-lifetime memos** — a memo defined at module scope over
-  module-scope signals is fine outside an owner: everything shares the page's
-  lifetime anyway.
-- **Dynamic memos** — a memo created per interaction, per row, or per view
-  must be created inside an owner scope. Outside one, each creation adds a
-  permanent subscription to its (long-lived) sources: a leak that grows with
-  every repetition.
+- **Created once for the page:** fine outside a scope. The memo lives as long
+  as its signals, and they live as long as the page.
+- **Created again and again** (per click, per row, per view): create it inside
+  a scope. Outside one, every new memo stays alive as long as its long-lived
+  signals, so the pile grows with every repetition.
 
 ```js
-// Fine: page-lifetime derived state.
+// price and quantity live as long as the page.
+const [price, setPrice] = signal(10);
+const [quantity, setQuantity] = signal(2);
+
+// Fine: one memo, created once for the page.
 const total = memo(() => price() * quantity());
 
-// Leak: a new permanent subscription on every call.
-function makeRowTotal(row) {
-  return memo(() => row.price() * row.quantity());
+// Leak: if this runs every time a view opens, each call adds a memo that
+// price and quantity keep alive for good. memo() returns no cleanup, so
+// nothing can release it.
+function makeTotal() {
+  return memo(() => price() * quantity());
 }
 
-// Fixed: the surrounding scope owns and disposes it.
-enhance(rowEl, () => {
-  const rowTotal = memo(() => row.price() * row.quantity());
-  text(rowEl, rowTotal);
+// Fixed: create it inside the view's enhance(); the cleanup releases it.
+const view = document.querySelector("#summary");
+const cleanup = enhance(view, () => {
+  const viewTotal = memo(() => price() * quantity());
+  text(view, viewTotal);
 });
+cleanup(); // when the view closes
 ```
 
 ## Enhance Existing HTML
@@ -279,36 +307,22 @@ its own lifecycle.
 
 ## Conditional and List Regions
 
-`when()` and `each()` own a slice of the DOM between comment anchors, and each
-active branch or list row runs inside its own owner scope.
+`when()` and `each()` manage the DOM between two comment markers, and every
+`when()` branch and `each()` row gets its own scope. So:
 
-- swapping a `when()` branch disposes the previous branch's effects, cleanups,
-  and DOM before the next branch renders, and before any of that branch's own
-  bindings can react to the change that removed it
-- if an incoming branch or row throws during a reactive update, its partial
-  scope is disposed and structural reconciliation stops; `when()` remains empty,
-  while `each()` keeps its previously committed rows and their bindings alive.
-  Dispose and recreate the region before retrying
-- any other error that escapes a region's update stops it the same way — a
-  duplicate key, a throwing `condition`, `list`, or `key` callback, a throwing
-  outgoing cleanup. It surfaces once; later writes are then ignored without
-  another error (see [Region failures](./dom.md#region-failures))
-- if a later `when()` condition, render, fallback, or outgoing branch cleanup
-  calls the region's own cleanup, the current swap stops, any in-progress scope
-  is rolled back, and the disposed region stays empty
-- removing an `each()` item disposes that row's scope; cleanup registered inside
-  a row (timers, `onCleanup()`, listeners) runs when that row is removed, not
-  only when the whole list is disposed
-- inside `enhance()`, `mount()`, or `root()`, the whole region — anchors,
-  controlling effect, and any active branch or rows — is torn down when the
-  surrounding scope disposes, so you do not need to call the region cleanup;
-  that owner path runs the same idempotent teardown, so calling the region
-  cleanup later is a no-op
-- outside a scope, keep the cleanup returned by `when()` / `each()` and call it
-  before removing the parent
-- teardown is best-effort: if a branch or row cleanup throws, the remaining
-  scopes are still disposed and the anchors are still removed, and the first
-  error is rethrown afterward
+- Swapping a `when()` branch or removing an `each()` row cleans up just that
+  branch or row: its effects, bindings, listeners, `onCleanup()` work, and DOM.
+- Inside `enhance()`, `mount()`, or `root()`, the whole region is cleaned up
+  with that scope, so you don't need its cleanup. Outside a scope, keep the
+  cleanup `when()` / `each()` returns and call it before removing the parent.
+- If one branch's or row's cleanup throws, the others are still cleaned up,
+  and the first error is thrown afterward.
+
+An error inside a region stops it for good; see
+[Region failures](./dom.md#region-failures) for what each kind of error leaves
+on the page. The rest of their behavior is in the DOM guide's
+[`when()`](./dom.md#whenparent-condition-render-fallback-options) and
+[`each()`](./dom.md#eachparent-list-key-render-options) sections.
 
 ```html
 <ul data-todos></ul>
@@ -431,34 +445,51 @@ stopSession();
 gives you the handle. A function returned in its place is not run as cleanup;
 register teardown with `onCleanup()`.
 
-Work a click starts is the other common case. An event handler runs after setup
-has returned, so it has no owner even when it was registered inside
-`enhance()`: an effect, memo, or binding created there is not disposed with the
-scope. Create that work in its own `root()` and release it from both the stop
-control and the scope:
+Work that a click starts is the other common case. A click handler runs later,
+after `enhance()` has finished, so anything it creates has no owner, even when
+the handler was registered inside `enhance()`. Give that work its own `root()`
+and keep the `dispose` it hands back. Here a Start button turns on live updates
+for an inbox, and a Stop button turns them off:
+
+```html
+<section id="inbox">
+  <p>Unread: <span data-count>0</span></p>
+  <button data-start>Start live updates</button>
+  <button data-stop>Stop</button>
+</section>
+```
 
 ```js
-const cleanup = enhance(panel, () => {
-  let stopLive = () => {};
+const inbox = document.querySelector("#inbox");
+const [unread, setUnread] = signal(0);
 
-  on(startButton, "click", () => {
-    stopLive(); // a second click restarts instead of leaking the first run
+const cleanup = enhance(inbox, () => {
+  const count = inbox.querySelector("[data-count]");
+  let stopLive = () => {}; // nothing is running yet
+
+  on(inbox.querySelector("[data-start]"), "click", () => {
+    stopLive(); // already running? stop that run first
     stopLive = root((dispose) => {
-      const id = setInterval(refresh, 5000);
+      // Pretend a new message arrives every 5 seconds.
+      const id = setInterval(() => setUnread((n) => n + 1), 5000);
       onCleanup(() => clearInterval(id));
-      effect(() => console.log(`${unread()} unread`));
+      text(count, unread);
       return dispose;
     });
   });
 
-  on(stopButton, "click", () => stopLive());
-  onCleanup(() => stopLive());
+  on(inbox.querySelector("[data-stop]"), "click", () => stopLive());
+  onCleanup(() => stopLive()); // cleaning up the inbox stops it too
 });
 ```
 
-A click that starts a single effect can keep that effect's returned cleanup
-instead. Use `root()` once a click starts several pieces of work, or a
-`memo()`, which has no disposer of its own.
+`stopLive` always holds the stop function of the run in progress, so one call
+ends it, whether the user clicks Stop, clicks Start again, or the inbox is
+cleaned up.
+
+If a click starts only one effect, keep that effect's cleanup instead. Use
+`root()` when a click starts several things, like the timer and the binding
+here, or a `memo()`, which has no cleanup of its own.
 
 ## Islands
 
