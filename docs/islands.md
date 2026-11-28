@@ -609,48 +609,54 @@ waiting for it.
 
 ### Islands That Contain Islands
 
-The runtime does not watch the DOM. Its placement guard stops an island that has
-*not yet* initialized from hydrating off-DOM, and says nothing about one that is
-already active. So when a parent island takes over its own contents with
-`mount()`, an island already active inside them keeps its effects, keeps its
-`init()` cleanup unrun, and stays in the runtime's maps together with its now
-detached subtree — until the `scan()` cleanup that discovered it runs, or
-`dispose(element)` or `destroy()` does. Under a page-level `runtime.scan()`
-that is the lifetime of the page.
+An island can sit inside another island's element:
 
-Whether a child is cancelled before `init()` or left running after it depends
-only on whose module resolved first, so neither outcome can be relied on. A
-parent that replaces its contents owns the disposal of the islands in them:
+```html
+<div data-island="dashboard">
+  <p>Loading dashboard…</p>
+  <div data-island="clock"></div>
+</div>
+```
+
+If the dashboard keeps that HTML with `enhance()`, both islands simply run. If
+it uses `mount()`, which clears the element first, the clock's element is thrown
+away, and what happens next depends on which module finished loading first:
+
+- **Dashboard first:** `mount()` removes the clock before it starts. The runtime
+  checks that an island is still on the page before starting it, so the clock
+  never starts.
+- **Clock first:** the clock is already running when `mount()` removes it. The
+  runtime does not watch the page, so nothing stops it: it keeps ticking, its
+  cleanup never runs, and the runtime keeps its removed elements in memory.
+  With one `runtime.scan(document)` for the whole page, that lasts until the
+  page closes.
+
+Network timing decides which one you get, so a dashboard that uses `mount()`
+stops the islands inside it first:
 
 ```js
-export function init(host) {
-  // Descendants only: runtime.dispose(host) would release the parent's own
-  // generation. Dispose before mount() clears the subtree, so each island
-  // tears down while the DOM it bound to is still in place; deferring this to
-  // the parent's own cleanup would leave every descendant running against
-  // detached nodes until the parent is disposed.
-  for (const descendant of host.querySelectorAll("[data-island]")) {
-    runtime.dispose(descendant);
+// islands/dashboard.js
+import { mount } from "domjuggler/dom";
+import { runtime } from "../islands.js"; // the file that creates the runtime
+
+export function init(dashboard) {
+  // Stop the islands inside while they are still on the page.
+  // Not runtime.dispose(dashboard): that would stop the dashboard itself.
+  for (const island of dashboard.querySelectorAll("[data-island]")) {
+    runtime.dispose(island);
   }
 
-  return mount(host, () => {
-    // the parent's own DOM
+  return mount(dashboard, () => {
+    // build the dashboard's own content
   });
 }
 ```
 
-`dispose(element)` releases whichever generation that element currently has,
-whichever call started it, so this works whether the descendant is scheduled,
-mid-resolution, or active; an element with no generation is left alone.
+`runtime.dispose()` also cancels an inner island that has not started yet, so
+both orders now end the same way.
 
-Enumerate with a selector broad enough to reach islands your runtime's own
-selector *excludes* — ones hydrated directly with `hydrate()`. `scan(descendant)`
-is not a substitute here: it discovers only elements matching the configured
-selector, so on an excluded island it returns a cleanup over an empty list and
-silently does nothing.
-
-The simpler alternative is to avoid the nesting: let the parent render its
-children itself, so there is only one generation to own.
+Simpler still, avoid the nesting: if the dashboard builds its own content, let
+it build the clock as well, so there is one island to clean up instead of two.
 
 ## Sharing State Across Islands
 

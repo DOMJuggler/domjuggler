@@ -509,24 +509,26 @@ child of the parent instead of appending it.
 ## Build Nested DOM And Keep References
 
 Client-owned DOM needs two things at once: the structure, and a handle on every
-node you are going to bind. A three-line factory in your own project keeps both
-readable. `Object.assign` writes IDL properties, so `type`, `textContent`,
-`className`, `value`, and the reflected ARIA properties all work.
+node you are going to bind. A three-line helper in your own project keeps both
+readable. Here it is called `h(tag, props, ...children)`: it creates the
+element, copies `props` onto it, and appends the children. `props` are set as
+properties, so `type`, `textContent`, `className`, `value`, and ARIA properties
+like `ariaLabel` all work.
 
-```js
+Declare the leaves, compose the tree, then bind — each step stays at one indent
+level.
+
+```js verify
+import { signal } from "domjuggler/core";
+import { classList, on, text } from "domjuggler/dom";
+
+// Your own helper, not a domjuggler export: creates the element, copies props
+// onto it, and appends the children.
 function h(tag, props, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
 }
-```
-
-Declare the leaves, compose the tree, then bind — each step stays at one indent
-level.
-
-```js
-import { signal } from "domjuggler/core";
-import { classList, on, text } from "domjuggler/dom";
 
 function createTodoRow(todo, onRemove) {
   const [done, setDone] = signal(false);
@@ -567,10 +569,10 @@ of nodes, so your own factory, a third-party builder, or a cloned `<template>`
 
 ## Clone A `<template>` For Keyed Rows
 
-When a row carries more markup than a factory call reads well for, keep the
-markup in HTML and clone it per row. The structure stays in the document,
-JavaScript only binds, and nothing passes through an HTML string — so the page
-still runs under a strict CSP.
+Write the row's HTML once, inside a `<template>`, and give every item a copy of
+it. This is the alternative to building rows in JavaScript (the previous recipe)
+when a row has a lot of markup: the HTML stays readable, and JavaScript only
+binds it. No HTML string is involved, so it also works under a strict CSP.
 
 ```html
 <ul data-todos></ul>
@@ -583,8 +585,8 @@ still runs under a strict CSP.
 </template>
 ```
 
-Mark the hooks with `data-*` attributes rather than `id`s: the template is
-cloned once per row, and duplicated `id`s would collide.
+Mark the parts JavaScript needs with `data-*` attributes, not `id`s: every row
+is a copy of the template, so an `id` would repeat on the page.
 
 ```js verify
 import { signal } from "domjuggler/core";
