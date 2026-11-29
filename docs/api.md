@@ -13,10 +13,10 @@ Entry points:
 
 The root entry re-exports the public APIs from the three layer entries.
 
-Every JavaScript snippet below is a self-contained module type-checked against
-the real public entry points by `npm run check:snippets`.
+The Core snippets are self-contained modules, type-checked against the real
+public entry points by `npm run check:snippets`.
 
-In those snippets, the **container** is the element you pass in as
+In the snippets, the **container** is the element you pass in as
 the first argument to `enhance()` / `mount()` / `when()` / `each()` — named
 `root` or `parent`, or for its markup like `panel` / `list` — and setup
 callbacks keep using that name. **Child elements** such as `button` and
@@ -30,170 +30,268 @@ Import from `domjuggler/core`.
 
 ### `signal<T>(initial)`
 
-Creates a getter/setter pair.
+Creates reactive state: a getter to read it and a setter to change it.
 
 ```js verify
 import { signal } from "domjuggler/core";
 
-const [count, setCount] = signal(0);
+const [count, setCount] = signal(0); // getter and setter, starting at 0
+
+count(); // 0
+
+setCount(5); // set a value
+setCount((current) => current + 1); // or compute it from the current one: 6
+setCount(6); // an equal value (by Object.is) notifies nothing
+
+const stored = setCount(10); // the setter returns what it stored: 10
+
+// A signal can hold a function too. Wrap it when you set it, because the
+// setter calls any function it gets:
+const [onSave, setOnSave] = signal(() => {}); // starts as an empty function
+const save = () => console.log("saved");
+
+setOnSave(() => save); // stores save; setOnSave(save) would run save now
+onSave()(); // logs "saved"
 ```
 
-Behavior:
+- Reading it inside `effect()`, `memo()`, or a binding subscribes to it.
+- Objects and arrays notify only when replaced, as in
+  `setItems((items) => [...items, item])`; `items().push(item)` notifies
+  nothing.
+- In TypeScript, give the type when values can be wider than the initial one:
+  `signal<User | null>(null)`.
 
-- getter reads current value
-- setter accepts a value or updater function. A directly passed function is
-  always called as the updater; to store a function value, return it from one,
-  `setHandler(() => handler)`. The types reject a bare function that cannot
-  also be an updater, as they do for `prop()`; non-function members such as
-  `null` stay direct
-- reads inside `memo()` or `effect()` track dependencies
-- writes compare with `Object.is`
-- same-value writes do not notify subscribers
-- writes commit before dependent effects flush; if an effect throws, the setter
-  propagates that error but the new value remains committed
+More: [Core reactivity](./core.md#signalinitial) ·
+[TypeScript](./typescript.md#signals-are-generic)
 
 ### `memo<T>(fn)`
 
-Creates a lazy cached computation.
+Creates a cached value derived from signals. It computes on its first read, and
+again only after something it read has changed.
 
 ```js verify
 import { memo, signal } from "domjuggler/core";
 
-const [count] = signal(0);
-const doubled = memo(() => count() * 2);
+const [count, setCount] = signal(1);
+
+const doubled = memo(() => {
+  console.log("computing");
+  return count() * 2;
+}); // logs nothing yet
+
+doubled(); // logs "computing", returns 2
+doubled(); // logs nothing, returns 2 from the cache
+setCount(5); // the memo waits for the next read
+doubled(); // logs "computing", returns 10
 ```
 
-Behavior:
+- `memo()` returns no cleanup: a memo created outside `enhance()`, `mount()`,
+  or `root()` stays subscribed to its signals for as long as they live.
+- Only reads before the first `await` are tracked, so keep it synchronous.
+- When the new result is equal (by `Object.is`), nothing that reads it reruns.
 
-- runs on first read
-- caches the result
-- tracks dependencies synchronously; reads after an `await` are not tracked
-- recomputes when needed
-- equal output avoids unnecessary downstream work
-- once disposed it answers from its cache, so enclosing cleanups can still read
-  derived values during teardown; its computation no longer runs and its
-  subscriptions are removed. A memo disposed before its first computation has
-  no cached value to return, so reading it throws
+More: [Core reactivity](./core.md#memofn) ·
+[Standalone Memo Lifetime](./lifecycle-and-cleanup.md#standalone-memo-lifetime)
 
 ### `effect(fn)`
 
-Runs immediately and reruns when tracked values change.
+Runs a function now, and again each time a signal or memo it read changes.
 
 ```js verify
-import { effect, signal } from "domjuggler/core";
+import { effect, onCleanup, signal } from "domjuggler/core";
 
-const [count] = signal(0);
+const [count, setCount] = signal(0);
 
-const cleanup = effect(() => {
+const stop = effect(() => {
   console.log(count());
-});
+}); // the effect runs right away: logs 0
+
+setCount(1); // the effect reruns: logs 1
+stop(); // disposes the effect
+setCount(2); // the effect is disposed: nothing logs
+
+// Cleanup runs before each rerun and when the effect is disposed:
+const [delay, setDelay] = signal(1000);
+
+const stopTicking = effect(() => {
+  const id = setInterval(() => console.log("tick"), delay());
+  onCleanup(() => clearInterval(id)); // or: return () => clearInterval(id);
+}); // the effect runs right away: starts a 1000 ms timer
+
+setDelay(500); // cleanup clears that timer, then the rerun starts a 500 ms one
+stopTicking(); // disposes the effect: cleanup clears the 500 ms timer
 ```
 
-Behavior:
+- Inside `enhance()`, `mount()`, or `root()` it is disposed with that scope;
+  outside one, keep the cleanup it returns.
+- The callback must be synchronous.
+- If it throws, it is disposed and never runs again, so guard inside it:
+  `data()?.name ?? ""`.
 
-- returns cleanup
-- reruns are queued and deduplicated
-- pending effects run in creation order, so an effect runs before any effect
-  its own runs created — which is how a region's controlling effect gets to
-  dispose a branch before that branch's bindings run (see
-  [Effect order](./core.md#effect-order))
-- an effect queued again during a flush runs ahead of the younger effects still
-  pending, so many effects writing a signal that an older effect reads rerun it
-  once per write
-- cleanups run before rerun and on disposal
-- returned cleanup functions and `onCleanup()` registrations are both owned
-- the callback must be synchronous; Promise-returning callbacks are rejected
-- an error from the body or an upstream memo disposes the effect and its cleanup
-- runaway updates are stopped by a work budget, not by detecting cycles: past
-  1,000 runs in one flush, an effect runs again only while its run count times
-  its depth — the length of the chain of effect runs that queued it — stays
-  within 1,000,000. Otherwise it is disposed and the update throws
-  `Reactive update depth exceeded.` A cycle that reruns the effect once per lap
-  is stopped after 1,000 runs; a wide, shallow update passes; an update that is
-  both deep and wide can be rejected although it would settle. Unrelated
-  effects stay live for later writes (see
-  [Effects that throw are disposed](./core.md#effects-that-throw-are-disposed))
-- a rerun is abandoned rather than run again if the previous run's cleanup
-  closed the effect's owner
+More: [Core reactivity](./core.md#effectfn) ·
+[Effects that throw are disposed](./core.md#effects-that-throw-are-disposed)
 
 ### `batch(fn)`
 
-Runs multiple writes and flushes after the outermost batch.
+Groups writes so effects run once, after the last write.
 
 ```js verify
-import { batch, signal } from "domjuggler/core";
+import { batch, effect, signal } from "domjuggler/core";
 
-const [, setA] = signal(0);
-const [, setB] = signal(0);
+const [first, setFirst] = signal("Ada");
+const [last, setLast] = signal("Lovelace");
+
+effect(() => {
+  console.log(`${first()} ${last()}`);
+}); // the effect runs right away: logs "Ada Lovelace"
+
+setFirst("Grace"); // the effect reruns at once: logs "Grace Lovelace"
+setLast("Hopper"); // the effect reruns again: logs "Grace Hopper"
 
 batch(() => {
-  setA(1);
-  setB(2);
-});
+  setFirst("Alan");
+  setLast("Turing");
+}); // the effect reruns once, after both writes: logs "Alan Turing"
+
+const name = batch(() => {
+  setFirst("Ada");
+  return first(); // reads inside see the new value: "Ada"
+}); // the effect reruns: logs "Ada Turing"; batch() returns "Ada"
 ```
 
-The batch window ends when the callback returns; writes after an `await` are
-not batched.
+- Batches can nest; effects run when the outermost one ends.
+- The batch ends when the callback returns, so writes after an `await` are not
+  batched.
+
+More: [Core reactivity](./core.md#batchfn) ·
+[Update timing](./core.md#update-timing)
 
 ### `untrack(fn)`
 
-Runs a function without dependency collection.
+Reads signals without making the running effect or memo depend on them.
 
 ```js verify
-import { signal, untrack } from "domjuggler/core";
+import { effect, signal, untrack } from "domjuggler/core";
 
-const [count] = signal(0);
-const value = untrack(() => count());
+const [page, setPage] = signal("/home");
+const [user, setUser] = signal("Ada");
+
+effect(() => {
+  const name = untrack(user); // read, but not tracked
+  console.log(`${name} viewed ${page()}`);
+}); // the effect runs right away: logs "Ada viewed /home"
+
+setUser("Grace"); // the effect does not rerun: user is not tracked
+setPage("/docs"); // the effect reruns: logs "Grace viewed /docs"
+
+// For more than one read, pass an arrow. untrack() returns its result:
+const visit = untrack(() => `${user()} on ${page()}`); // "Grace on /docs"
 ```
 
-The no-tracking window ends when the callback returns.
+- Only reads made while the callback runs are untracked, not reads after an
+  `await`.
+- It does not change the scope: `onCleanup()` inside it still registers with
+  the surrounding one.
+
+More: [Core reactivity](./core.md#untrackfn)
 
 ### `root(fn)`
 
-Creates an owner cleanup boundary.
+Creates a scope for reactive work that is not tied to an element. Disposing it
+stops everything created inside.
 
 ```js verify
-import { effect, root, signal } from "domjuggler/core";
+import { effect, onCleanup, root, signal } from "domjuggler/core";
 
-const [count] = signal(0);
+const [count, setCount] = signal(0);
 
-const cleanup = root((dispose) => {
-  effect(() => count());
-  return dispose;
+const stop = root((dispose) => {
+  effect(() => console.log(count())); // logs 0, then each new count
+  const id = setInterval(() => setCount((n) => n + 1), 1000);
+  onCleanup(() => clearInterval(id));
+
+  return dispose; // root() returns whatever the callback returns
 });
+
+// Later, when the work is no longer needed:
+stop(); // disposes the effect and clears the interval
+
+// Return more than dispose when the caller needs it:
+const session = root((dispose) => {
+  const [user, setUser] = signal("guest");
+  effect(() => console.log(`user: ${user()}`)); // logs "user: guest"
+  return { setUser, dispose };
+});
+
+session.setUser("Ada"); // the effect reruns: logs "user: Ada"
+session.dispose(); // disposes the effect
 ```
 
-`fn` receives `dispose`, and `root()` returns whatever `fn` returns, so return
-`dispose` to keep a handle. Unlike an `enhance()` / `mount()` setup, a returned
-function is not registered as cleanup; register teardown with `onCleanup()`. A
-`root()` created inside another owner is also disposed with that owner.
+- A function returned from the callback is not run as cleanup, unlike an
+  `enhance()` setup's; register cleanup with `onCleanup()`.
+- The callback must be synchronous. After `dispose()`, creating an effect,
+  memo, root, or cleanup in it throws.
+- A `root()` created inside another scope is disposed with that scope too.
 
-The callback must be synchronous; Promise-returning callbacks are rejected.
-Calling `dispose` closes the owner immediately; later owned work throws.
-
-One narrow exception: if an `effect()` returns a cleanup but its owner closes
-before that cleanup can be registered, the cleanup runs immediately instead of
-throwing or being dropped. Explicit registration after disposal —
-`onCleanup()`, a nested `root()`, a new effect or memo — still throws.
+More: [Core reactivity](./core.md#rootfn) ·
+[Where `root()` fits](./dom.md#where-root-fits)
 
 ### `onCleanup(cleanup)`
 
-Registers cleanup with the current owner.
+Registers a function to run when the current scope or effect is cleaned up.
 
 ```js verify
-import { onCleanup, root } from "domjuggler/core";
+import { effect, onCleanup, root, signal } from "domjuggler/core";
+import { enhance, when } from "domjuggler/dom";
 
-const unsubscribe = () => {};
+const widget = document.createElement("div");
+const panel = document.createElement("section");
+const tick = () => console.log("tick");
 
-const cleanup = root((dispose) => {
-  onCleanup(unsubscribe);
+const [delay, setDelay] = signal(1000);
+
+// In an effect: runs before each rerun, and when the effect is disposed.
+const stopTicking = effect(() => {
+  const id = setInterval(tick, delay());
+  onCleanup(() => clearInterval(id));
+});
+setDelay(500); // cleanup clears that timer, then the rerun starts a 500 ms one
+
+// In enhance() or mount(): runs when the cleanup they return is called.
+const stopWidget = enhance(widget, () => {
+  const id = setInterval(tick, 1000);
+  onCleanup(() => clearInterval(id));
+});
+
+const [open, setOpen] = signal(true);
+
+// In a when() branch or an each() row: runs when that branch or row is removed.
+const stopPanel = when(panel, open, () => {
+  const id = setInterval(tick, 1000);
+  onCleanup(() => clearInterval(id));
+});
+setOpen(false); // the branch is removed: its cleanup clears its timer
+
+// In root(): runs when the root is disposed.
+const stopSession = root((dispose) => {
+  const id = setInterval(tick, 1000);
+  onCleanup(() => clearInterval(id));
   return dispose;
 });
+
+// Anywhere else it does nothing: here at the top level, after an await, in an
+// event handler, or directly in an island's init().
+onCleanup(() => {});
 ```
 
-If no owner exists, it does nothing. When a registered cleanup runs, dependency
-tracking and owner context are both neutral, so teardown reads do not subscribe
-ambient computations and nested `onCleanup()` calls are dropped.
+- In an island, call `onCleanup()` inside the `enhance()` or `mount()` setup
+  that `init()` returns.
+- Cleanups in one scope run last registered first.
+- Cleanups run untracked and outside any scope, so `onCleanup()` called inside
+  a cleanup does nothing.
+
+More: [Core reactivity](./core.md#oncleanupcleanup) ·
+[Lifecycle and Cleanup](./lifecycle-and-cleanup.md)
 
 ### Core Types
 
@@ -207,612 +305,755 @@ ambient computations and nested `onCleanup()` calls are dropped.
 
 Import from `domjuggler/dom`.
 
-For cleanup rules, read [Lifecycle and Cleanup](./lifecycle-and-cleanup.md).
-For examples, read [DOM Guide](./dom.md) and [Recipes](./recipes.md).
+The bindings (`text`, `attr`, `prop`, `classList`, `style`) write a plain value
+once, and keep a signal's or function's value up to date. Every helper here
+returns a cleanup: inside `enhance()`, `mount()`, or `root()` it runs with that
+scope; outside one, keep it and call it yourself.
+
+Each example starts with the HTML it works on. The examples assume that HTML is
+on the page, so they skip the null checks a real script should keep.
 
 ### `enhance(root, setup)`
 
-Creates a disposable scope for existing HTML.
+Adds behavior to existing HTML. It keeps the element's children, runs `setup`
+right away, and returns a cleanup that stops everything `setup` started.
 
-```js verify
-import { signal } from "domjuggler/core";
-import { enhance, text } from "domjuggler/dom";
+```html
+<div id="counter">
+  <button>+1</button>
+  <span>0</span>
+</div>
 
-const root = document.createElement("main");
-const label = document.createElement("span");
-root.append(label);
-const [count] = signal(0);
-
-// root is the element you pass in (see naming above).
-const cleanup = enhance(root, () => {
-  text(label, count); // label is a child node, count is a value
-});
+<article class="card">First card</article>
+<article class="card">Second card</article>
 ```
 
-Behavior:
+```js
+import { signal } from "domjuggler/core";
+import { enhance, on, text } from "domjuggler/dom";
 
-- preserves existing children
-- runs setup immediately, with `root` as its argument
-- a returned function becomes setup cleanup; other synchronous return values
-  are ignored
-- setup must be synchronous; Promise-returning callbacks are rejected
-- returns an idempotent cleanup
-- owned bindings, effects, listeners, nested scopes, and cleanup registrations
-  are disposed when cleanup is called or an enclosing owner disposes the scope
-- setup-returned cleanup is scope-owned and runs at most once across explicit
-  and enclosing-owner disposal
-- both disposal paths use one order: owned children, then the setup cleanup,
-  then registrations made during setup
-- disposal continues if setup cleanup throws, and the first error wins — so a
-  throwing child cleanup is what propagates, not the later setup cleanup
+const counter = document.querySelector("#counter");
+const button = counter.querySelector("button");
+const label = counter.querySelector("span");
+const [count, setCount] = signal(0);
+
+const stop = enhance(counter, () => {
+  text(label, count);
+  on(button, "click", () => setCount((n) => n + 1));
+
+  const id = setInterval(() => console.log("autosave", count()), 5000);
+  return () => clearInterval(id); // a returned function runs as cleanup
+}); // setup runs right away; counter keeps its button and label
+
+stop(); // stops the binding, removes the listener, and clears the timer
+
+// setup also receives root, so one function can enhance many elements:
+function setupCard(card) {
+  on(card, "click", () => card.classList.toggle("is-open"));
+}
+for (const card of document.querySelectorAll(".card")) {
+  enhance(card, setupCard);
+}
+```
+
+- `setup` must be synchronous: returning a Promise throws a `TypeError`.
+- An `enhance()` or `mount()` created inside another scope is cleaned up with
+  that scope.
+
+More: [DOM Guide](./dom.md#enhanceroot-setup) ·
+[`enhance()` or `mount()`](./dom.md#choosing-enhance-vs-mount-the-ssr-boundary)
 
 ### `mount(root, setup)`
 
-Creates a disposable scope for DOM the script owns.
+Renders content the script owns. It removes the element's children, then works
+like `enhance()`.
 
-```js verify
-import { mount } from "domjuggler/dom";
-
-const root = document.createElement("main");
-
-const cleanup = mount(root, () => {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "Save";
-  root.append(button);
-});
+```html
+<main id="app">
+  <p>Loading…</p>
+</main>
 ```
 
-Behavior:
+```js
+import { signal } from "domjuggler/core";
+import { mount, on, text } from "domjuggler/dom";
 
-- clears existing children before setup
-- then behaves like `enhance()`, including its synchronous setup boundary
-- cleanup stops owned work without clearing the container or restoring old DOM
-- DOM appended directly by setup stays in place and inert; owned `when()` /
-  `each()` regions remove their content and anchors on disposal
-- does not restore old children if setup throws
+const app = document.querySelector("#app");
+const [count, setCount] = signal(0);
+
+const stop = mount(app, () => {
+  const button = document.createElement("button");
+  button.type = "button";
+  app.append(button);
+
+  text(button, () => `Clicked ${count()} times`);
+  on(button, "click", () => setCount((n) => n + 1));
+}); // "Loading…" is removed first; app now holds only the button
+
+stop(); // stops the binding and the listener; the button stays, inert
+```
+
+- `stop()` does not clear `root` or bring back its old children; only `when()`
+  and `each()` regions remove their own content.
+- If `setup` throws, the removed children are not restored.
+- `setup` receives `root`, may return a cleanup, and must be synchronous, as in
+  `enhance()`.
+
+More: [DOM Guide](./dom.md#mountroot-setup) ·
+[`enhance()` or `mount()`](./dom.md#choosing-enhance-vs-mount-the-ssr-boundary)
 
 ### `text(node, value)`
 
-Sets text content.
+Sets a node's text, replacing all of its children.
 
-```js verify
+```html
+<h2 id="heading"></h2>
+<span id="badge"></span>
+<p id="summary"></p>
+```
+
+```js
 import { signal } from "domjuggler/core";
 import { text } from "domjuggler/dom";
 
-const label = document.createElement("span");
-const [status] = signal("Ready");
+const heading = document.querySelector("#heading");
+const badge = document.querySelector("#badge");
+const summary = document.querySelector("#summary");
+const [unread, setUnread] = signal(3);
 
-text(label, "Ready");
-text(label, () => status());
+text(heading, "Inbox"); // a plain value is written once
+const stopBadge = text(badge, unread); // a signal keeps it updated: "3"
+text(summary, () => `${unread()} unread`); // a function can format: "3 unread"
+
+setUnread(4); // both bindings update: badge "4", summary "4 unread"
+stopBadge(); // badge stops following unread; it keeps showing "4"
+
+text(heading, unread()); // unread() is the value now: "4", written once
 ```
 
-Behavior:
+- `null` and `undefined` write an empty string; other values go through
+  `String()`.
+- It replaces every child of `node`, so point it at an element that holds only
+  text, like a `<span>`.
 
-- static values write once and return no-op cleanup
-- accessor values update through an effect
-- cleanup stops future updates
-- the target node's children are replaced with text
+More: [DOM Guide](./dom.md#textnode-value) ·
+[Static values vs accessors](./dom.md#static-values-vs-accessors)
 
 ### `attr(node, name, value)`
 
-Sets or removes an attribute with `setAttribute()` / `removeAttribute()`. See
-[when to use `attr()` or `prop()`](./dom.md#propnode-name-value).
+Sets an attribute, or removes it when the value is `false`, `null`, or
+`undefined`.
 
-```js verify
+```html
+<a id="docs">Docs</a>
+<button id="save">Save</button>
+<button id="menu">Menu</button>
+```
+
+```js
 import { signal } from "domjuggler/core";
 import { attr } from "domjuggler/dom";
 
-const button = document.createElement("button");
-const [open] = signal(false);
-attr(button, "aria-expanded", () => (open() ? "true" : "false"));
+const link = document.querySelector("#docs");
+const saveButton = document.querySelector("#save");
+const menuButton = document.querySelector("#menu");
+const [saving, setSaving] = signal(false);
+const [open, setOpen] = signal(false);
+
+attr(link, "href", "/docs"); // a plain value is written once: href="/docs"
+attr(link, "data-count", 3); // other values become strings: data-count="3"
+attr(link, "download", ""); // an empty string sets an empty attribute
+
+attr(saveButton, "disabled", saving); // false: no disabled attribute
+setSaving(true); // the binding adds it: disabled="true"
+
+attr(menuButton, "aria-expanded", () => String(open())); // sets "false"
+setOpen(true); // the binding updates it: aria-expanded="true"
 ```
 
-Behavior:
+- ARIA states treat `"false"` as a value, so pass a string, as above: the
+  boolean `false` would remove `aria-expanded`.
+- For state the user can change, like `value` and `checked`, use `prop()`.
 
-- `false`, `null`, and `undefined` remove the attribute
-- all other values are stringified and set
-- accessor values update reactively
-
-For ARIA states (`aria-hidden`, `aria-expanded`, `aria-checked`, …) the string
-`"false"` is meaningful, so passing the boolean `false` removes the state rather
-than setting it. Pass a string — e.g. `attr(button, "aria-expanded", () =>
-String(open()))`.
+More: [DOM Guide](./dom.md#attrnode-name-value) ·
+[`attr()` or `prop()`](./dom.md#propnode-name-value)
 
 ### `prop(node, name, value)`
 
-Assigns a property on the element object (`node[name] = value`). See
-[when to use `attr()` or `prop()`](./dom.md#propnode-name-value).
+Sets a property on the element object, as `input.value = "Ada"` does.
 
-```js verify
+```html
+<input id="name">
+<input id="notify" type="checkbox">
+```
+
+```js
 import { signal } from "domjuggler/core";
 import { prop } from "domjuggler/dom";
 
-const input = document.createElement("input");
-const checkbox = document.createElement("input");
-const [name] = signal("Ada");
-const [checked] = signal(false);
+const input = document.querySelector("#name");
+const checkbox = document.querySelector("#notify");
+const [name, setName] = signal("Ada");
+const [muted, setMuted] = signal(false);
 
-prop(input, "value", name);
-prop(checkbox, "checked", checked);
+prop(input, "placeholder", "Your name"); // a plain value is written once
+prop(input, "value", name); // a signal keeps it updated: the field shows "Ada"
+setName("Grace"); // the binding updates the field: "Grace"
+
+prop(checkbox, "checked", () => !muted()); // any type, from a function: true
+setMuted(true); // the binding unchecks the checkbox
 ```
 
-Use for live DOM state such as form control values and booleans.
+- A function you pass is called for the value, so to assign a function itself,
+  return it from an arrow: `prop(picker, "onSelect", () => handleSelect)`.
+- In TypeScript, `name` must be a property of `node`, and the value must fit
+  its type.
 
-A directly passed function is treated as a reactive accessor and invoked; to
-assign a function value, use the accessor form `prop(node, "onSelect", () =>
-handler)`. For function-typed properties the types reject a bare function that
-cannot also be an accessor, as they do for signal setters; non-function members
-such as `null` remain directly assignable.
+More: [DOM Guide](./dom.md#propnode-name-value) ·
+[Function-valued properties](./dom.md#function-valued-properties)
 
 ### `classList(node, value)`
 
-Patches controlled class names.
+Adds and removes the classes it controls, and leaves the element's other classes
+alone.
 
-```js verify
+```html
+<section id="panel" class="card"></section>
+```
+
+```js
 import { signal } from "domjuggler/core";
 import { classList } from "domjuggler/dom";
 
-const panel = document.createElement("section");
-const [open] = signal(false);
+const panel = document.querySelector("#panel"); // its "card" class stays
+const [open, setOpen] = signal(false);
+const [theme, setTheme] = signal("light");
+
+classList(panel, "shadow rounded"); // a string: adds shadow and rounded
+classList(panel, ["wide", "tall"]); // an array of class names
+
+// A map adds a class while its value is truthy, and removes it while falsy:
 classList(panel, () => ({ "is-open": open() }));
+setOpen(true); // the binding adds is-open
+
+classList(panel, () => `theme-${theme()}`); // a function: adds theme-light
+setTheme("dark"); // the binding swaps theme-light for theme-dark
 ```
 
-Accepted values:
+- Strings and map keys are split on whitespace, so
+  `{ "is-open is-visible": open() }` controls both classes.
+- When two keys name the same class, the last one wins.
 
-- string
-- readonly string array
-- object map of class names to booleans
-
-Every shape splits on whitespace, so an object key may name several classes
-(`{ "is-open is-visible": true }`). When two keys name the same class, the last
-entry wins.
-
-Behavior:
-
-- string and array values are split on whitespace
-- object-map truthy values add classes
-- object-map falsy values remove classes
-- unrelated existing classes are preserved
-- controlled classes missing on later updates are removed
+More: [DOM Guide](./dom.md#classlistnode-value)
 
 ### `style(node, value)`
 
-Patches controlled inline styles.
+Sets the inline styles it controls, and leaves the element's other inline styles
+alone.
 
-```js verify
+```html
+<section id="panel" style="margin: 8px"></section>
+```
+
+```js
 import { signal } from "domjuggler/core";
 import { style } from "domjuggler/dom";
 
-const panel = document.createElement("section");
-const [height] = signal(200);
-style(panel, () => ({ "--height": `${height()}px`, opacity: 1 }));
+const panel = document.querySelector("#panel"); // its margin stays
+const [height, setHeight] = signal(120);
+const [open, setOpen] = signal(true);
+
+style(panel, { color: "green", fontSize: "14px" }); // written once
+style(panel, () => ({
+  "--panel-height": `${height()}px`, // custom properties and kebab-case work
+  opacity: open() ? 1 : 0, // numbers are written as they are, with no unit
+  display: open() ? null : "none", // null or undefined clears a property
+}));
+
+setHeight(200); // the binding updates --panel-height: "200px"
+setOpen(false); // the binding sets opacity: 0 and display: none
 ```
 
-Accepted values:
+- Give lengths as strings with a unit, like `"14px"`: `width: 10` sets nothing.
+- A property left out of a later value is cleared.
+- In TypeScript, narrow a `querySelector()` result first: a bare `Element` has
+  no `style`.
 
-- object map of property names to string, number, null, or undefined
-
-Behavior:
-
-- `node` is any element with inline styles: HTML, SVG, or MathML. A bare
-  `Element`, as `querySelector()` returns, has no `style` and needs narrowing
-  first
-- unrelated inline styles are preserved
-- missing controlled properties are cleared on later updates
-- custom properties and kebab-case names use `setProperty`
-- numeric values are stringified as-is; units are not inferred, so length
-  properties need strings such as `"14px"`
-- camelCase names are assigned directly
-- non-style CSSOM members such as `cssText` are ignored
-- declaration priority is not represented; use a stylesheet or direct
-  `CSSStyleDeclaration.setProperty()` when priority is required
-- `null` and `undefined` clear a property
+More: [DOM Guide](./dom.md#stylenode-value) ·
+[DOM bindings in TypeScript](./typescript.md#dom-bindings)
 
 ### `on(target, type, handler, options?)`
 
-Adds an event listener.
+Adds an event listener, and returns a cleanup that removes it.
 
-```js verify
-import { on } from "domjuggler/dom";
-
-const button = document.createElement("button");
-const cleanup = on(button, "click", () => {});
+```html
+<button id="save">Save</button>
 ```
 
-Behavior:
+```js
+import { on } from "domjuggler/dom";
 
-- returns listener cleanup
-- registers cleanup with current owner when one exists
-- every call registers its own listener, so a handler shared by several calls
-  runs once per call and disposing one scope never removes another scope's
-  listener; `removeEventListener()` with the original handler does not match
-  it, so remove it through its cleanup
-- a function handler is called with the current target as `this`, and an
-  object's `handleEvent` is looked up when the event fires, as with
-  `addEventListener()`
-- native event names infer their DOM event type and listener `this` target in
-  TypeScript; custom names fall back to `Event`
-- cleanup is safe to call more than once
+const button = document.querySelector("#save");
+const save = () => console.log("saved");
+
+const stop = on(button, "click", save); // a click runs save
+stop(); // removes the listener
+
+on(button, "click", save, { once: true }); // options as in addEventListener()
+on(button, "focus", save, true); // true means { capture: true }
+on(window, "resize", () => console.log(innerWidth)); // any event target works
+
+on(button, "click", function () {
+  console.log(this === button); // true: a function handler gets the target
+});
+
+// An object with a handleEvent() method works too:
+on(button, "click", { handleEvent: (event) => console.log(event.type) });
+```
+
+- Every call adds its own listener, even with the same handler, so remove it
+  with its cleanup, not `removeEventListener()`.
+- The `once` option and an aborted `signal` remove it too, as with
+  `addEventListener()`.
+- For many similar elements, add one listener to their container instead.
+
+More: [DOM Guide](./dom.md#ontarget-type-handler-options) ·
+[Event types in TypeScript](./typescript.md#events-infer-native-event-types)
 
 ### `when(parent, condition, render, fallback?, options?)`
 
-Anchored conditional region.
+Shows one piece of content while a condition is truthy, and another while it is
+falsy.
 
-```js verify
+```html
+<p id="greeting"><a href="/help">Help</a></p>
+```
+
+```js
 import { signal } from "domjuggler/core";
 import { when } from "domjuggler/dom";
 
-const panel = document.createElement("section");
-const [isOpen] = signal(false);
+const greeting = document.querySelector("#greeting");
+const help = greeting.querySelector("a");
+const [loggedIn, setLoggedIn] = signal(false);
 
-const renderOpen = () => document.createElement("p");
-const renderClosed = () => document.createElement("p");
+const stop = when(
+  greeting, // the element the content goes into
+  loggedIn, // the condition: a signal, a function, or a plain value
+  () => document.createTextNode("Welcome back! "), // while it is truthy
+  () => document.createTextNode("Please log in. "), // optional: while falsy
+  { before: help }, // optional: put the content before an existing child
+); // greeting shows "Please log in. Help"
 
-// panel = parent element the region is written into; isOpen = condition (signal).
-const cleanup = when(panel, isOpen, renderOpen, renderClosed);
+setLoggedIn(true); // the region swaps it: "Welcome back! Help"
+stop(); // removes the content and the region's two comment markers
 ```
 
-Behavior:
+- `render` and `fallback` return a node, a fragment, an array of nodes, or
+  nothing. They run untracked, so put changing values in bindings such as
+  `text()` inside them.
+- Each branch is its own scope: swapping it out cleans up everything it
+  created, before its bindings can see the change.
+- To pass `options` without a fallback, give `undefined` as the fallback.
+- If any callback throws, the region stops updating for good.
 
-- inserts paired comment anchors into `parent`
-- `parent` must be a stable container; an ordinary `DocumentFragment` throws,
-  because inserting it would move the region out and leave the fragment empty
-  (see [Region parents](#region-parents))
-- renders `render` while `condition` is truthy, `fallback` while falsy
-- `render`/`fallback` return a node, fragment, readonly node array, or nothing
-- branch builders must be synchronous; Promise-returning builders are rejected
-- branch builders run untracked; reactive data read directly while building a
-  node is not tracked — connect it through `text()`, another binding, or an
-  explicit `effect()`
-- re-renders only when the boolean flips; the active branch runs in its own
-  owner scope and is disposed on swap
-- the controlling effect runs before the effects inside the branch, so a swap
-  disposes the outgoing branch before its bindings can react to the state that
-  removed it
-- `options.before` inserts the region before an existing child of `parent`
-- an initial render failure disposes its branch scope and removes both anchors
-  before rethrowing
-- a later branch-render failure is terminal for structural reconciliation: the
-  failed scope is disposed and the controlling effect stops. Because the
-  outgoing branch was already disposed, the region remains empty; dispose and
-  recreate it before retrying
-- any other error that escapes a later update is terminal in the same way. A
-  throwing `condition` leaves the current branch in place; an outgoing branch
-  cleanup that throws surfaces after the swap has completed. Either way the
-  error propagates once and later writes are ignored without another error
-  (see [Region failures](./dom.md#region-failures))
-- calling the returned cleanup from a later condition, render, fallback, or
-  outgoing branch cleanup stops the swap without a structural DOM error; the
-  incoming scope is rolled back, the region stays disposed, and user cleanup
-  errors still surface
-- returns an idempotent cleanup that disposes the active branch and removes the
-  anchors; an enclosing owner invokes that same teardown, and later calls are
-  no-ops
+More: [DOM Guide](./dom.md#whenparent-condition-render-fallback-options) ·
+[Region parents](./dom.md#region-parents) ·
+[Region failures](./dom.md#region-failures)
 
 ### `each(parent, list, key, render, options?)`
 
-Anchored keyed list region.
+Renders one row per item, and updates the rows by key when the list changes.
 
-```js verify
+```html
+<ul id="todos">
+  <li class="add">+ Add a task</li>
+</ul>
+```
+
+```js
 import { signal } from "domjuggler/core";
 import { each, text } from "domjuggler/dom";
 
-const list = document.createElement("ul");
-const [users] = signal([{ id: 1, name: "Ada" }]);
+const list = document.querySelector("#todos");
+const addRow = list.querySelector(".add");
+const [todos, setTodos] = signal([
+  { id: 1, label: "Buy milk" },
+  { id: 2, label: "Walk the dog" },
+]);
 
-// list = parent element the rows are written into; users = the list (signal).
-const cleanup = each(
-  list,
-  users,
-  (user) => user.id,
-  (user) => {
-    const item = document.createElement("li");
-    text(item, () => user().name);
-    return item;
-  },
-);
+const stop = each(
+  list, // the element the rows go into
+  todos, // the list: a signal, a function, or a plain array
+  (todo) => todo.id, // key(item, index): a unique id that stays with the item
+  (todo, index, id) => {
+    const li = document.createElement("li");
+    li.dataset.id = String(id); // the key: fixed for the row's lifetime
+    // todo() and index() are live: they follow the list
+    text(li, () => `${index() + 1}. ${todo().label}`);
+    return li;
+  }, // runs once per new key
+  { before: addRow }, // optional: put the rows before an existing child
+); // the list shows "1. Buy milk", "2. Walk the dog", "+ Add a task"
+
+setTodos([
+  { id: 2, label: "Walk the dog" },
+  { id: 1, label: "Buy oat milk" },
+]); // the region reorders the same two rows; row 1 shows "2. Buy oat milk"
+
+setTodos([{ id: 2, label: "Walk the dog" }]); // the region removes row 1
+stop(); // removes every row and the region's two comment markers
 ```
 
-Behavior:
+- Keys must be unique: a duplicate throws, and on a later update it stops the
+  list for good.
+- Set a new array to update the list, as in `setTodos([...todos(), todo])`;
+  changing the array in place notifies nothing.
+- As in `when()`, `render` runs untracked, each row is its own scope, and a
+  throwing callback stops the region for good.
+- Markup already in `parent` is not reused: keep server-rendered rows and
+  `enhance()` them instead.
 
-- inserts paired comment anchors into `parent`
-- `parent` must be a stable container; an ordinary `DocumentFragment` throws,
-  because inserting it would move the region out and leave the fragment empty
-  (see [Region parents](#region-parents))
-- renders one scope per item; `render(item, index, key)` receives live item and
-  index accessors plus the stable key, and returns a node, fragment, readonly
-  node array, or nothing
-- row builders must be synchronous; Promise-returning builders are rejected
-- row builders run untracked; reactive data read directly while building a node
-  is not tracked — connect it through `text()`, another binding, or an explicit
-  `effect()`
-- `key` must be unique within the list; a duplicate key throws before
-  reconciliation changes the committed rows, and on a later update it is
-  terminal like a row-render failure
-- reconciles by `key`: persistent keys keep their DOM, new keys mount in list
-  order, removed keys dispose their owner scope; same-key replacements update
-  `item()` and reorders update `index()` without re-running render
-- rows that keep their relative order are never moved; a reorder keeps the
-  largest set of rows still in relative order in place and moves only the
-  rest, and new rows are inserted straight into place
-- the controlling effect runs before the rows' bindings: a removed row is
-  disposed before its bindings can react to the change that removed it, and
-  retained rows' bindings see the updated `item()` and `index()`
-- markup already in `parent` is not discovered or hydrated; nodes returned by
-  `render` become region-owned and are removed when their row is disposed (see
-  [Server-rendered lists](./dom.md#server-rendered-lists))
-- remove rows through the list; if external DOM code detaches a row node,
-  `each()` reinserts it on the next list update
-- `options.before` inserts the list before an existing child of `parent`
-- an initial row-render failure rolls back every row and removes the anchors
-- a later row-render failure is terminal for structural reconciliation: new
-  rows are rolled back and the controlling effect stops, while the previously
-  committed rows remain and their own bindings keep updating until disposal;
-  dispose and recreate the region before retrying
-- any other error that escapes a later update is terminal in the same way. A
-  duplicate key or a throwing `list` or `key` callback leaves the committed
-  rows as they were; an outgoing row cleanup that throws surfaces after the
-  update has been applied. Either way the error propagates once, later writes
-  are ignored without another error, and `item()` and `index()` stop updating
-  (see [Region failures](./dom.md#region-failures))
-- calling the returned cleanup from a later list, key, render, or outgoing row
-  cleanup stops reconciliation without a structural DOM error; new rows are
-  rolled back, the region stays disposed, and rollback cleanup errors still
-  surface
-- returns an idempotent cleanup that disposes every row and removes the anchors;
-  an enclosing owner invokes that same teardown, and later calls are no-ops
-
-### Region parents
-
-`when()` and `each()` keep a reference to `parent` for as long as the region
-lives, so `parent` has to stay the region's real container.
-
-An ordinary `DocumentFragment` does not qualify. Inserting a fragment moves its
-children out and leaves it empty, so the region's anchors end up in the
-destination while the region still points at the fragment. Both operators
-therefore reject a `DocumentFragment` parent with an error rather than letting a
-region silently break on its first swap.
-
-```js verify
-import { signal } from "domjuggler/core";
-import { when } from "domjuggler/dom";
-
-const [open] = signal(false);
-const renderDetail = () => document.createTextNode("Detail");
-
-// ✗ throws: the region would be stranded when the fragment is inserted
-const row = document.createDocumentFragment();
-
-when(row, open, renderDetail);
-```
-
-Anchor to an element inside the fragment instead:
-
-```js verify
-import { signal } from "domjuggler/core";
-import { when } from "domjuggler/dom";
-
-const [open] = signal(false);
-const renderDetail = () => document.createTextNode("Detail");
-const host = document.body;
-
-// ✓ the region's anchors live in `slot`, which travels with the fragment
-const row = document.createDocumentFragment();
-const slot = document.createElement("div");
-
-row.append(slot);
-when(slot, open, renderDetail);
-host.append(row);
-```
-
-Or insert first and anchor to the live parent:
-
-```js verify
-import { signal } from "domjuggler/core";
-import { when } from "domjuggler/dom";
-
-const [open] = signal(false);
-const renderDetail = () => document.createTextNode("Detail");
-const host = document.body;
-
-// ✓ `host` is a stable container, so it can own the region directly
-const row = document.createDocumentFragment();
-
-row.append(document.createElement("p"));
-host.append(row);
-when(host, open, renderDetail);
-```
-
-This restricts the region *parent* only. Returning a `DocumentFragment` **from**
-a `render` or `fallback` callback is fully supported: its children are adopted
-and tracked individually, and the emptied fragment is never referenced again.
-
-A `ShadowRoot` is a valid parent — it never empties, because inserting the host
-leaves the shadow children in place.
+More: [DOM Guide](./dom.md#eachparent-list-key-render-options) ·
+[Server-rendered lists](./dom.md#server-rendered-lists) ·
+[Region failures](./dom.md#region-failures)
 
 ### DOM Types
 
-- `DomSetup<T>` — a setup function declared on its own. `enhance()` and
-  `mount()` pass it the container, so one function can set up many elements:
-  `enhance(el, setupCounter)`.
-- `DomContent`
-- `DomContentResult` — `DomContent | void`, the return type of a `when()` or
-  `each()` builder; the `void` lets a declared builder with no `return` compile
-- `RegionOptions`
-- `ClassListValue`
-- `StyleValue`
+- `DomSetup<T>` — a setup function declared on its own, as in
+  `enhance(card, setupCard)`
+- `DomContent` — a `Node`, a `DocumentFragment`, a readonly array of nodes,
+  `null`, or `undefined`
+- `DomContentResult` — `DomContent | void`, what a `when()` or `each()` render
+  returns; the `void` lets a declared function with no `return` compile
+- `RegionOptions` — `{ before?: Node | null }`
+- `ClassListValue` — a string, a readonly string array, or a map of class names
+  to `boolean | null | undefined`
+- `StyleValue` — a map of property names to strings, numbers, `null`, or
+  `undefined`
 
 ## Islands
 
 Import from `domjuggler/islands`.
 
+An island is an element whose HTML names a module, as in
+`<div data-island="counter">`. The runtime finds these elements, loads each
+one's module when its `data-client` says to, and calls the module's `init()`.
+
+As in the DOM section, each example starts with the HTML it works on and skips
+null checks.
+
 ### `createIslandRuntime(options)`
 
-Creates a runtime for discovering, scheduling, hydrating, and disposing islands.
+Creates the runtime that finds islands in the page, loads their modules, and
+starts them.
+
+```html
+<div data-island="counter" data-props='{"start": 5}'>
+  <button>+1</button>
+  <span>5</span>
+</div>
+```
 
 ```js verify
+// islands.js
 import { createIslandRuntime } from "domjuggler/islands";
 
-const runtime = createIslandRuntime({
+export const runtime = createIslandRuntime({
+  // resolve() gets the data-island name: "counter". The name comes from the
+  // page, so check it before it becomes an import:
   resolve: (name) => {
-    // data-island is markup input — validate it before it becomes an import.
     if (!/^[a-z0-9-]+$/.test(name)) {
       throw new Error(`Invalid island name: ${name}`);
     }
     return import(`./islands/${name}.js`);
   },
-});
+}); // nothing starts yet: scan() and hydrate() start islands
 ```
 
-`data-island` is markup input; validate the name (as above) or resolve through
-an allowlist — see
-[Treat island names and props as untrusted](./islands.md#treat-island-names-and-props-as-untrusted).
-Keep the static part of the specifier relative so Vite can find and split the
-island modules (plain Rollup needs `@rollup/plugin-dynamic-import-vars`, or an
-explicit map instead); an absolute `/islands/…` path is the static-host form —
-see [Resolver Specifiers](./islands.md#resolver-specifiers).
+- Only `resolve` is required. It also gets the element, as
+  `resolve(name, element)`. The other options are under
+  [Runtime Options](#runtime-options).
+- Keep the start of the import path relative, as in `./islands/${name}.js`, so
+  Vite builds a chunk for each island. An absolute `/islands/…` path is for a
+  static host with no build step.
 
-Runtime methods:
-
-- `scan(root?)`
-- `hydrate(element)`
-- `dispose(element)`
-- `destroy()`
-
-Behavior:
-
-- default selector is `[data-island]`
-- default island name comes from `data-island`
-- default props come from parsed `data-props` and are typed as `unknown`; a
-  concrete `Props` type requires `getProps`
-- default strategy comes from `data-client`, falling back to `load`
-- supported strategies are `load`, `idle`, `visible`, and `media`
-- `scan()` returns idempotent cleanup for the generations discovered by that
-  call
-- neither a `scan()` cleanup nor a `hydrate()` generation is registered with an
-  enclosing owner scope; inside `enhance()`, `mount()`, or `root()`, register
-  the release with `onCleanup()` (see
-  [Who Owns Cleanup?](./lifecycle-and-cleanup.md#who-owns-cleanup))
-- `destroy()` invalidates every generation that runtime tracks: schedules are
-  cancelled and active islands torn down, while an in-flight request is
-  invalidated rather than aborted
-- `dispose(element)` does the same for one element. It is an element-scoped
-  `destroy()`, not a handle: it releases whatever generation that element
-  currently has, whichever call started it, so it disposes a `scan()` generation
-  too and that scan handle no-ops for this element afterwards. Disposing an
-  element with no current generation does nothing. It is the only *targeted*
-  release for an island the selector excludes — one hydrated directly and never
-  discovered by a scan; `destroy()` reaches such an island too, but only by
-  tearing down every other island with it
-- a disposed element is released, not blacklisted: `hydrate()` or a later
-  `scan()` brings it up again as a fresh generation
-- failed direct `hydrate()` calls can be retried
-- `hydrate()` records the generation synchronously, then starts `getName` and
-  `resolve` on the next microtask; same-element `hydrate()` or `scan()` calls
-  made before resolution reuse that generation, while immediate generation
-  cleanup can cancel before resolver code starts
-- `hydrate()` on an element whose island is already active is a no-op: it
-  neither reinitializes the island nor registers a second cleanup
-- `init()` must return a cleanup function, `null`, or `undefined`; nullish
-  values mean no cleanup, while Promises and other values fail hydration
-- returned `init()` cleanup runs without dependency tracking or an active owner,
-  including when a scan handle, `dispose(element)`, or `destroy()` is called
-  from reactive code
-- scan cleanup handles cannot dispose a newer island generation
-- stale async module resolutions cannot initialize a disposed generation and
-  do not block a replacement resolution
-- a generation started by `scan()` is placement-guarded: the host is checked
-  before `getName()`, before `resolve()`, after a successful resolution, and
-  immediately before `init()`
-- that guard covers hydration only. An island already active when its host
-  leaves the DOM stays active — effects keep running and the runtime keeps
-  holding it — until a covering `scan()` cleanup, `dispose(element)`, or
-  `destroy()` runs, so a parent island that replaces its own contents must
-  dispose the islands inside them first (see
-  [Islands That Contain Islands](./islands.md#islands-that-contain-islands))
-- cancellation is silent, but failures are not. A failure a callback has already
-  produced still reaches `onError` even when the host is gone — a rejected
-  `resolve()`, or a throwing `getName()` / `getProps()` / `init()`. Only the
-  runtime's own checks are skipped once the host is disconnected, so a host
-  removed during an otherwise successful resolution is cancelled *before*
-  module-shape validation and reports no unsupported-module error
-- containment in the scanning root substitutes for being connected only when
-  that root is an ordinary `DocumentFragment` — a scanned fragment stays
-  hydratable before it is inserted, while a route root that was connected when
-  scanned and removed afterwards does not. A `ShadowRoot` does not qualify (it
-  keeps containing its children after its host is removed), and neither does a
-  detached plain element: insert it first, or `hydrate()` its islands directly
-- when a direct `hydrate()` joins a generation `scan()` started, the generation's
-  origin still decides background reporting — a rejection reaches `onError` —
-  while every caller holding the shared promise observes the rejection too
-- a generation started by direct `hydrate(element)` skips placement checking, so
-  an element may be built off-DOM, hydrated, and inserted afterwards; a
-  `hydrate()` call that joins a generation already started by `scan()` inherits
-  that generation's placement rule
-- a missing `data-client` defaults to `load`; an empty or unrecognized value is
-  reported through `onError` and leaves the island inactive (fail closed)
-- an invalid value returned by a custom `getStrategy` follows the same
-  fail-closed path
-- malformed default `data-props` (including an empty attribute) and `media`
-  without a non-empty query follow the same scheduled `onError` path
-- for a host that remains placed, a missing or empty island name is a hydration
-  failure; scheduled paths report it through `onError`, while direct
-  `hydrate(element)` calls reject
-- a resolved module without a supported `init` export fails in the same way, and
-  is likewise subject to the placement rule above
+More: [Runtime Bootstrap](./islands.md#runtime-bootstrap) ·
+[Resolver Specifiers](./islands.md#resolver-specifiers) ·
+[Untrusted names and props](./islands.md#treat-island-names-and-props-as-untrusted)
 
 ### Runtime Options
 
-- `resolve(name, element)`
-- `selector`
-- `getName(element)`
-- `getProps(element)`
-- `getStrategy(element)`
-- `getMediaQuery(element)`
-- `idleTimeout` — maximum wait passed to `requestIdleCallback` for `idle`
-  islands; it does not apply to the timer used where that API is missing (see
-  [Exact fallback semantics](./islands.md#exact-fallback-semantics))
-- `visibleRootMargin` — `IntersectionObserver` root margin for `visible`
-  islands, useful for starting shortly before they enter the viewport
-- `onError(error, element, name)` — reports scheduled background hydration
-  failures, including missing names, malformed props/strategy configuration,
-  unsupported module shapes, and invalid `init()` cleanup returns. It defaults
-  to `console.error`. Reporting follows the generation's origin: a scan-owned
-  generation reports here even when `hydrate()` activates it early or joins its
-  pending hydration, and the caller's promise rejects as well. A generation
-  `hydrate()` started on its own reports only through that promise.
-  The handler must not throw — depending on the failure it may run synchronously
-  during scheduling or from a promise continuation, and an exception from it is
-  not caught.
+Every option but `resolve` is optional. Without them, the runtime reads the
+`data-island`, `data-props`, `data-client`, and `data-media` attributes.
 
-### Island Module Shapes
+```html
+<div data-island="counter" data-props='{"start": 5}'></div>
+<div
+  data-island="mobile-menu"
+  data-client="media"
+  data-media="(max-width: 768px)"
+></div>
+```
 
-The runtime accepts:
+```js
+import { createIslandRuntime } from "domjuggler/islands";
 
-```js verify
-export function init(element, props) {}
+const runtime = createIslandRuntime({
+  // Required: loads the module for a name, after checking the name.
+  resolve: (name) => {
+    if (!/^[a-z0-9-]+$/.test(name)) {
+      throw new Error(`Invalid island name: ${name}`);
+    }
+    return import(`./islands/${name}.js`);
+  },
+
+  // These values are the defaults, so passing them changes nothing. Write your
+  // own to read HTML that uses other attributes:
+  selector: "[data-island]",
+  getName: (element) => element.getAttribute("data-island"),
+  getProps: (element) =>
+    JSON.parse(element.getAttribute("data-props") ?? "{}"),
+  getStrategy: (element) => element.getAttribute("data-client") ?? "load",
+  getMediaQuery: (element) => element.getAttribute("data-media"),
+  onError: (error, element, name) => console.error(error, element, name),
+
+  // These two have no default:
+  idleTimeout: 2000, // an "idle" island waits at most 2000 ms
+  visibleRootMargin: "200px", // a "visible" island starts 200px early
+});
+
+runtime.scan(); // counter starts right away, mobile-menu when the query matches
+```
+
+- `getStrategy` must return `"load"`, `"idle"`, `"visible"`, or `"media"`. Any
+  other value is reported to `onError`, and that island does not start.
+- `onError` gets the failures of scanned islands. It must not throw: nothing
+  catches what it throws.
+- Where the browser has no `requestIdleCallback`, an `idle` island starts on a
+  short timer, and `idleTimeout` does not apply.
+- In TypeScript, a concrete props type, as in
+  `createIslandRuntime<CounterProps>()`, requires `getProps`.
+
+More: [Custom Markup](./islands.md#custom-markup) ·
+[Error Handling](./islands.md#error-handling) ·
+[Typing Islands](./typescript.md#typing-islands)
+
+### `runtime.scan(root?)`
+
+Finds the islands in `root`, or in the whole document, and schedules each one
+to start as its `data-client` says. Returns a cleanup that stops the islands
+this call found.
+
+```html
+<div data-island="counter"></div>
+<div data-island="search" data-client="idle"></div>
+<div data-island="comments" data-client="visible"></div>
+<div
+  data-island="menu"
+  data-client="media"
+  data-media="(max-width: 600px)"
+></div>
+
+<section id="results"></section>
+<template id="result">
+  <div data-island="rating" data-props='{"stars": 4}'></div>
+</template>
+```
+
+```js
+import { runtime } from "./islands.js"; // the module that creates the runtime
+
+const stop = runtime.scan(); // the runtime schedules every island on the page:
+// counter starts right away: without data-client, the strategy is "load"
+// search starts when the browser is idle
+// comments starts when it scrolls into view
+// menu starts when its media query matches
+
+// HTML added later needs its own scan:
+const results = document.querySelector("#results");
+const template = document.querySelector("#result");
+results.append(template.content.cloneNode(true));
+const stopResults = runtime.scan(results); // the runtime starts the rating
+
+stopResults(); // the runtime stops only the islands this scan found
+stopResults(); // already stopped: nothing happens
+stop(); // the runtime stops the rest, started or still waiting
+```
+
+- Scanning the same HTML again is safe: an island does not start twice.
+- An island whose element leaves the page before it starts is cancelled. One
+  that is already running keeps running, so stop it before you remove its
+  element.
+- Inside `enhance()`, `mount()`, or `root()`, register the cleanup, as in
+  `onCleanup(runtime.scan(view))`: the scope does not stop it for you.
+- An empty or misspelled `data-client` is reported to `onError`, and that island
+  does not start.
+
+More: [`scan()` in the Islands Guide](./islands.md#scanroot) ·
+[Activation Strategies](./islands.md#activation-strategies) ·
+[Islands That Contain Islands](./islands.md#islands-that-contain-islands)
+
+### `runtime.hydrate(element)`
+
+Starts one island now, whatever its `data-client` says. Returns a promise that
+resolves once the island is running.
+
+```html
+<div id="chart" data-island="chart" data-client="visible">
+  <p>Loading chart…</p>
+</div>
+```
+
+```js
+import { runtime } from "./islands.js"; // the module that creates the runtime
+
+const chart = document.querySelector("#chart");
+
+try {
+  await runtime.hydrate(chart); // the runtime starts chart now, visible or not
+} catch (error) {
+  console.error(error); // a failed hydrate() rejects; onError is not called
+}
+
+await runtime.hydrate(chart); // chart is already running: nothing happens
+runtime.dispose(chart); // hydrate() returns no cleanup: dispose() stops it
+```
+
+- After a failure, calling `hydrate()` again retries.
+- It skips the check that the element is in the page, so an island can start
+  before you insert its element.
+- If a `scan()` found the element first, the island stays that scan's: its
+  cleanup stops it, and a failure also reaches `onError`.
+- Inside `enhance()` or `mount()`, register
+  `onCleanup(() => runtime.dispose(element))`: the scope does not stop it.
+
+More: [`hydrate()` in the Islands Guide](./islands.md#hydrateelement) ·
+[Error Handling](./islands.md#error-handling)
+
+### `runtime.dispose(element)`
+
+Stops the island on one element, whichever call started it. A pending start is
+cancelled, and a running island's cleanup runs.
+
+```html
+<div id="chart" data-island="chart" data-client="visible">
+  <p>Loading chart…</p>
+</div>
+```
+
+```js
+import { runtime } from "./islands.js"; // the module that creates the runtime
+
+const chart = document.querySelector("#chart");
+
+runtime.scan(); // the runtime waits for chart to scroll into view
+runtime.dispose(chart); // the runtime cancels that wait: chart does not start
+
+await runtime.hydrate(chart); // the runtime starts chart now
+runtime.dispose(chart); // the runtime runs the cleanup chart's init() returned
+runtime.dispose(chart); // nothing is left to stop: nothing happens
+
+chart.remove(); // remove the element after disposing its island, not before
+```
+
+- The runtime does not notice removed elements: one removed while its island
+  runs keeps that island running, and in memory.
+- A `scan()` cleanup that found the element skips it afterwards.
+- A module that is still loading is not aborted, but it can no longer start the
+  island.
+- To stop many islands at once, call the cleanup `scan()` returned, or
+  `destroy()`.
+
+More: [`dispose()` in the Islands Guide](./islands.md#disposeelement) ·
+[Cleanup](./islands.md#cleanup)
+
+### `runtime.destroy()`
+
+Stops every island the runtime has found or started: pending starts are
+cancelled, and running islands' cleanups run.
+
+```html
+<div data-island="counter"></div>
+<div data-island="comments" data-client="visible"></div>
+```
+
+```js
+import { runtime } from "./islands.js"; // the module that creates the runtime
+
+runtime.scan(); // the runtime starts counter, and waits for comments to show
+
+// Later, when the page's islands are no longer needed:
+runtime.destroy(); // the runtime runs counter's cleanup; comments never starts
+runtime.destroy(); // nothing is left: nothing happens
+```
+
+- It also stops islands that `hydrate()` started.
+- As with `dispose()`, a module still loading can no longer start its island.
+- The runtime keeps working: a later `scan()` or `hydrate()` starts islands
+  again.
+
+More: [`destroy()` in the Islands Guide](./islands.md#destroy) ·
+[Cleanup](./islands.md#cleanup)
+
+### Island Modules
+
+An island module exports `init(element, props)`, by name or as its default
+export. The runtime calls it with the island's element and its props.
+
+```html
+<div data-island="counter" data-props='{"start": 5}'>
+  <button>+1</button>
+  <span>5</span>
+</div>
 ```
 
 ```js verify
-export default function init(element, props) {}
+// islands/counter.js
+import { signal } from "domjuggler/core";
+import { enhance, on, text } from "domjuggler/dom";
+
+export function init(element, props) {
+  // props is the parsed data-props, and can be any JSON: check it first
+  const start = typeof props?.start === "number" ? props.start : 0;
+  const [count, setCount] = signal(start);
+  const button = element.querySelector("button");
+  const label = element.querySelector("span");
+
+  // enhance() keeps the HTML; the runtime runs its cleanup to stop the island
+  return enhance(element, () => {
+    text(label, count);
+    on(button, "click", () => setCount((n) => n + 1));
+  });
+}
+
+// A default export works too: export default function init(element, props) {}
 ```
 
-For a host that remains placed, any other resolved value is an unsupported
-module shape and causes hydration to fail visibly rather than leaving the island
-silently inactive. A host removed while its module was resolving is cancelled
-before the shape is validated, and reports nothing.
+- `init()` must be synchronous, and return a cleanup, `null`, or `undefined`.
+  Anything else, a Promise included, is reported as a failure.
+- An `onCleanup()` called directly in `init()` does nothing: register cleanups
+  inside the `enhance()` or `mount()` setup.
+- Without `data-props`, `props` is `{}`. Malformed JSON, or an empty
+  attribute, is reported as a failure, and `init()` does not run.
+- Use `enhance()` to keep the element's HTML, or `mount()` to replace a
+  placeholder.
+
+More: [Island Module](./islands.md#island-module) ·
+[Accepted Module Shapes](./islands.md#accepted-module-shapes) ·
+[Props](./islands.md#props)
 
 ### Islands Types
 
-- `IslandActivationStrategy`
-- `IslandInit`
-- `IslandModule`
-- `IslandModuleLike`
-- `IslandRuntime`
-- `IslandRuntimeOptions`
+- `IslandActivationStrategy` — `"load"`, `"idle"`, `"visible"`, or `"media"`
+- `IslandInit<Props>` — the type of `init()`: it gets the element and the
+  props, and returns a cleanup, `null`, or nothing
+- `IslandModule<Props>` — a module with an `init` export
+- `IslandModuleLike<Props>` — what `resolve` loads: an `IslandModule`, or a
+  module whose default export is the `init` function
+- `IslandRuntime` — what `createIslandRuntime()` returns: `scan`, `hydrate`,
+  `dispose`, and `destroy`
+- `IslandRuntimeOptions<Props>` — the options; a concrete `Props` makes
+  `getProps` required
 
-Islands error and activation behavior:
-
-- `onError` reporting for background hydration failures (scheduled paths only)
-- `load`, `idle`, `visible`, and `media` activation strategies
+`Props` defaults to `unknown`.

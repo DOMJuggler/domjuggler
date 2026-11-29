@@ -53,12 +53,13 @@ Owner and dependency-tracking context exists only while a callback is on the
 synchronous call stack. It is restored as soon as that callback returns; a
 JavaScript promise does not carry the context across `await`.
 
-For that reason, `effect()`, `root()`, `enhance()`, and `mount()` reject
-Promise-returning callbacks. Direct async callbacks are rejected by TypeScript,
-and the runtime throws a `TypeError` when JavaScript or a `() => void` type
-hides the promise. Work created synchronously before the promise is returned is
-disposed before the error propagates. The guard cannot cancel an async function
-that has already started, so do not use it as async cancellation.
+For that reason, `effect()`, `root()`, `enhance()`, `mount()`, `when()`, and
+`each()` reject Promise-returning callbacks. Direct async callbacks are rejected
+by TypeScript, and the runtime throws a `TypeError` when JavaScript or a
+`() => void` type hides the promise. Work created synchronously before the
+promise is returned is disposed before the error propagates. The guard cannot
+cancel an async function that has already started, so do not use it as async
+cancellation.
 
 Without this boundary:
 
@@ -67,12 +68,12 @@ Without this boundary:
 - bindings or effects created after `await` are not owned by the setup scope;
 - a promised cleanup cannot be used as an effect or DOM setup cleanup.
 
-An ownerless `onCleanup()` — after an `await`, or inside an event or timer
-callback — is a **silent** no-op **by design**, in every build. domjuggler
-ships no development-only warnings because no low-complexity mechanism
-delivers them to the no-bundler audience at zero production cost, so this is
-the one ownership misuse the runtime does not report. Register cleanups
-synchronously in the setup, as shown below.
+An ownerless `onCleanup()` — after an `await`, inside an event or timer
+callback, or directly in an island's `init()` — is a **silent** no-op
+**by design**, in every build. domjuggler ships no development-only warnings
+because no low-complexity mechanism delivers them to the no-bundler audience
+at zero production cost, so this is the one ownership misuse the runtime does
+not report. Register cleanups synchronously in the setup, as shown below.
 
 User cleanup callbacks invoked by domjuggler are teardown boundaries: while one
 runs, domjuggler clears both dependency-tracking and owner context. Signal reads

@@ -639,7 +639,7 @@ Returning the row element is the common case. Returning the whole clone works
 too: `when()` and `each()` capture a fragment's children up front and track
 those, so a template with several top-level nodes stays a single keyed row. The
 one place a fragment is rejected is as a region's *parent* — see
-[Region parents](./api.md#region-parents) — because inserting it would move the
+[Region parents](./dom.md#region-parents) — because inserting it would move the
 anchors out and leave the region pointing at an empty container.
 
 ## Cancellable Async Work

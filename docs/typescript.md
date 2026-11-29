@@ -73,25 +73,40 @@ setUser({ id: 1, name: "Ada" }); // ok
 // setCount("2");                // ✗ string is not number
 ```
 
-A function handed to the setter is always called as the updater, so a signal
-that holds a function takes a new one wrapped in an updater. As with
-[`prop()`](#dom-bindings), the types reject a bare function that cannot also be
-an updater. One that fits the updater signature — `() => undefined` for an
-optional handler — still compiles and runs at once, so always wrap:
+A function handed to the setter is always treated as an updater: the setter
+calls it with the current value and stores what it returns. It cannot tell a
+function you want to store from an updater, so a signal that holds a function
+needs the function returned from an updater:
 
 ```ts verify
 import { signal } from "domjuggler/core";
 
-const deleteItem = (): void => {};
+// The action an "Are you sure?" dialog runs when the user clicks OK.
+const deleteItem = (): void => {
+  console.log("item deleted");
+};
+
+// Holds that action, or null while there is nothing to confirm.
 const [onConfirm, setOnConfirm] = signal<(() => void) | null>(null);
 
-setOnConfirm(() => deleteItem); // stores deleteItem
-
-// @ts-expect-error deleteItem would run now, as the updater, not be stored.
+// Wrong: the setter would call deleteItem right now, as an updater, deleting
+// the item before anyone confirms, and then store what it returns: undefined.
+// TypeScript rejects this call, since deleteItem returns no action.
+// @ts-expect-error deleteItem is not an updater.
 setOnConfirm(deleteItem);
 
-onConfirm()?.();
+// Right: this updater returns deleteItem, so deleteItem is stored, not run.
+setOnConfirm(() => deleteItem);
+
+// Later, when the user clicks OK:
+onConfirm()?.(); // logs "item deleted"
 ```
+
+TypeScript does not catch every case. A function that also fits the updater's
+shape compiles and still runs at once — for example `() => undefined` handed
+to a signal of `(() => void) | undefined` — so always wrap. `prop()` follows
+the same rule; see
+[Function-valued properties](./dom.md#function-valued-properties).
 
 ### Passing A Signal Around
 
@@ -216,7 +231,7 @@ The bindings split into two groups by how strict their value type is.
 you give them, so they are deliberately permissive:
 
 ```ts
-text(node, () => count());                     // any value; coerced to a string
+text(node, count); // any value; coerced to a string
 attr(node, "aria-expanded", () => String(open())); // any value; coerced
 ```
 
@@ -234,7 +249,7 @@ property's type:
 const input = document.querySelector<HTMLInputElement>("#email")!;
 
 prop(input, "disabled", saving);      // value must be MaybeAccessor<boolean>
-prop(input, "value", () => email());  // value must resolve to a string
+prop(input, "value", email);          // value must resolve to a string
 // prop(input, "disabled", () => "x"); // ✗ string is not assignable to boolean
 // prop(input, "nope", true);          // ✗ "nope" is not a property of HTMLInputElement
 ```

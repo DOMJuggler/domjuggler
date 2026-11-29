@@ -106,7 +106,8 @@ runtime or silently too.
    `onCleanup()`.
 7. **Register what domjuggler did not create with `onCleanup()`**: timers,
    observers, sockets, an `AbortController`. Outside any owner, `onCleanup()`
-   does nothing.
+   does nothing, and an island's `init()` has no owner: register inside the
+   `mount()` or `enhance()` setup that `init()` returns.
 8. **Keep reactive callbacks synchronous.** `effect()`, `root()`, setup,
    region builders, and island `init()` must not return a Promise. Do async
    work in event handlers: own an `AbortController` in setup, abort it in

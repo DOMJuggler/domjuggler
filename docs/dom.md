@@ -75,6 +75,8 @@ Behavior:
 - returns an idempotent cleanup; every disposal path tears the scope down in
   the same order — owned children, then the setup cleanup, then registrations
   made during setup
+- if a cleanup throws during disposal, the other cleanups still run, and the
+  first error is thrown afterward
 
 Inside setup, `text`, `attr`, `prop`, `classList`, `style`, `on`, `effect`, and
 `onCleanup` are owned by the enhancement scope. An `enhance()` or `mount()`
@@ -196,6 +198,8 @@ Notes:
 
 - static values are one-shot writes
 - accessor values update reactively
+- `null` and `undefined` write an empty string; other values go through
+  `String()`
 - the target node's children are replaced with text
 - outside an owner scope, keep the returned cleanup
 
@@ -236,7 +240,7 @@ removes the state instead of setting it. Pass a string for ARIA states:
 // button and open as in the example above.
 
 // Removes aria-expanded when closed (usually not what you want):
-attr(button, "aria-expanded", () => open());
+attr(button, "aria-expanded", open);
 
 // Sets aria-expanded="true" / "false":
 attr(button, "aria-expanded", () => String(open()));
@@ -373,6 +377,7 @@ Notes:
 - camelCase names are assigned directly
 - non-style CSSOM members such as `cssText` are ignored
 - `null` and `undefined` clear a controlled property
+- a controlled property left out of a later value is cleared
 - numeric values are stringified as-is; units are not inferred, so use a string
   such as `"14px"` for a length property (unitless properties such as
   `opacity` may use numbers)
@@ -405,6 +410,10 @@ call, and `removeEventListener()` with the original handler does not match an
 `on()` listener: remove it through its cleanup or owner scope instead. The
 `once` option and an aborted `signal` still remove it, as with
 `addEventListener()`.
+
+Also as with `addEventListener()`, a function handler gets the target as `this`,
+and an object with a `handleEvent()` method can stand in for the function. The
+method is looked up each time the event fires.
 
 For many buttons, prefer event delegation:
 
@@ -637,6 +646,9 @@ row.append(slot);
 when(slot, open, renderDetail);
 ```
 
+Or insert the fragment first, and anchor the region to the element it went
+into.
+
 This constrains the region *parent* only. Returning a `DocumentFragment` **from**
 a `render` or `fallback` callback stays fully supported: its children are adopted
 and tracked individually, so building a row in a fragment and handing it to
@@ -714,7 +726,7 @@ const [status, setStatus] = signal("Ready");
 text(label, "Ready"); // one-shot
 text(label, status()); // one-shot too: status() is the current value
 text(label, status); // reactive: the signal itself is an accessor
-text(label, () => status()); // reactive
+text(label, () => `Status: ${status()}`); // reactive: an arrow builds the text
 ```
 
 Read next:

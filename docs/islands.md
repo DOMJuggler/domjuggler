@@ -150,6 +150,10 @@ export function init(element, props) {
 }
 ```
 
+Register cleanup with `onCleanup()` inside the `mount()` or `enhance()` setup.
+`init()` itself runs without an active owner, so an `onCleanup()` called
+directly in it does nothing.
+
 `init()` is synchronous and must return a cleanup function, `null`, or
 `undefined`. Both nullish values mean that no cleanup is needed. Any
 `PromiseLike` value, including a callable thenable, is a hydration failure; so
