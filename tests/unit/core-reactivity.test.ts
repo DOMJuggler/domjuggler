@@ -1001,6 +1001,32 @@ describe('core reactivity', () => {
     expect(calls).toEqual(['child cleanup', 'parent cleanup']);
   });
 
+  test('a root created inside an effect does not subscribe it to reads in its callback', () => {
+    const [count, setCount] = signal(0);
+    let outerRuns = 0;
+    let innerRuns = 0;
+
+    const stop = effect(() => {
+      outerRuns += 1;
+
+      root(() => {
+        count(); // a direct read in the root callback
+
+        effect(() => {
+          innerRuns += 1;
+          count(); // work owned by the root still tracks
+        });
+      });
+    });
+
+    setCount(1);
+
+    expect(outerRuns).toBe(1);
+    expect(innerRuns).toBe(2);
+
+    stop();
+  });
+
   test('owner disposal remains best-effort after a child cleanup throws', () => {
     const calls: string[] = [];
     let disposeParent!: () => void;

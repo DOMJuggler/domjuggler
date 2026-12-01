@@ -136,6 +136,23 @@ function firstItemRef(list) {
   return new WeakRef(list[0]);
 }
 
+// An island host that scan() discovers as its own root, as in the unit suite.
+// scan() keeps that root out of every closure it builds, only because a helper
+// schedules the islands in a plain loop; a minifier that inlined the helper as
+// a closure would let a retained scan() handle pin the whole scanned subtree.
+function createFakeIsland() {
+  return {
+    getAttribute: (name) => (name === 'data-island' ? 'retention' : null),
+    matches: () => true,
+    nodeType: 1,
+    querySelectorAll: () => [],
+  };
+}
+
+function resolveIsland() {
+  return Promise.resolve({ init: () => undefined });
+}
+
 // Each probe returns the handle to keep reachable plus a WeakRef to something
 // only the library could still be holding. Probes are functions (not inline
 // blocks) so the checker's own scope cannot pin the payload and report a leak
@@ -145,7 +162,18 @@ function firstItemRef(list) {
  * @returns {Array<[string, () => { handle: unknown, ref: WeakRef<object> }]>}
  */
 function buildProbes(api) {
-  const { each, effect, enhance, memo, mount, on, root, signal, text } = api;
+  const {
+    createIslandRuntime,
+    each,
+    effect,
+    enhance,
+    memo,
+    mount,
+    on,
+    root,
+    signal,
+    text,
+  } = api;
 
   return [
     [
@@ -328,6 +356,26 @@ function buildProbes(api) {
         return { handle: [cleanup, disposeOwner], ref };
       },
     ],
+    [
+      'scan() releases its scanned root',
+      () => {
+        const runtime = createIslandRuntime({ resolve: resolveIsland });
+        const element = createFakeIsland();
+        const cleanup = runtime.scan(element);
+        cleanup();
+        return { handle: [cleanup, runtime], ref: new WeakRef(element) };
+      },
+    ],
+    [
+      'destroy() releases the root of an uncalled scan() handle',
+      () => {
+        const runtime = createIslandRuntime({ resolve: resolveIsland });
+        const element = createFakeIsland();
+        const cleanup = runtime.scan(element);
+        runtime.destroy();
+        return { handle: [cleanup, runtime], ref: new WeakRef(element) };
+      },
+    ],
   ];
 }
 
@@ -374,10 +422,15 @@ console.log('\nretained cleanup handle reachability (built output)');
 
 const core = await import(distUrl('../dist/core.js'));
 const dom = await import(distUrl('../dist/dom.js'));
+const islands = await import(distUrl('../dist/islands.js'));
 const standalone = await import(distUrl('../dist/standalone/domjuggler.js'));
 
 const failures = [
-  ...(await checkBundle('dist/core.js + dist/dom.js', { ...core, ...dom })),
+  ...(await checkBundle('dist/core.js + dist/dom.js + dist/islands.js', {
+    ...core,
+    ...dom,
+    ...islands,
+  })),
   ...(await checkBundle('dist/standalone/domjuggler.js', standalone)),
 ];
 

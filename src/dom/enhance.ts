@@ -32,10 +32,10 @@ export type SynchronousDomSetup<T extends ParentNode, Result> = ((
 
 /**
  * Binds a setup function to an existing DOM subtree inside a reactive root,
- * preserving the markup already there. Setup runs immediately with the node;
- * register teardown with `onCleanup()`, which bindings like `text`/`attr`/`on`
- * do for you. The returned cleanup disposes the root and everything registered
- * inside it.
+ * preserving the markup already there. Setup runs immediately and untracked
+ * with the node; register teardown with `onCleanup()`, which bindings like
+ * `text`/`attr`/`on` do for you. The returned cleanup disposes the root and
+ * everything registered inside it.
  *
  * Setup must be synchronous, since owner context cannot cross an `await`. Only
  * a returned *function* counts as cleanup; other return values are ignored.

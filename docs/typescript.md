@@ -354,7 +354,7 @@ when(panel, open, renderNothing);
 `DomContentResult` only when you annotate the builder itself:
 
 ```ts
-const empty: DomContentResult = undefined;
+const empty: DomContent = undefined;
 const build: () => DomContentResult = renderNothing;
 ```
 

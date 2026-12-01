@@ -231,6 +231,9 @@ session.dispose(); // disposes the effect
   `enhance()` setup's; register cleanup with `onCleanup()`.
 - The callback must be synchronous. After `dispose()`, creating an effect,
   memo, root, or cleanup in it throws.
+- The callback runs untracked: a signal read directly in it never reruns the
+  effect or memo that created the root. Effects and bindings inside the root
+  still track their own reads.
 - A `root()` created inside another scope is disposed with that scope too.
 
 More: [Core reactivity](./core.md#rootfn) ·
@@ -357,6 +360,9 @@ for (const card of document.querySelectorAll(".card")) {
 ```
 
 - `setup` must be synchronous: returning a Promise throws a `TypeError`.
+- `setup` runs untracked, like a `root()` callback: reading a signal directly
+  in it never reruns an enclosing effect, so use bindings for values that
+  change.
 - An `enhance()` or `mount()` created inside another scope is cleaned up with
   that scope.
 
@@ -396,8 +402,8 @@ stop(); // stops the binding and the listener; the button stays, inert
 - `stop()` does not clear `root` or bring back its old children; only `when()`
   and `each()` regions remove their own content.
 - If `setup` throws, the removed children are not restored.
-- `setup` receives `root`, may return a cleanup, and must be synchronous, as in
-  `enhance()`.
+- `setup` receives `root`, may return a cleanup, must be synchronous, and runs
+  untracked, as in `enhance()`.
 
 More: [DOM Guide](./dom.md#mountroot-setup) ·
 [`enhance()` or `mount()`](./dom.md#choosing-enhance-vs-mount-the-ssr-boundary)

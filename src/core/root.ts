@@ -1,4 +1,5 @@
-import { createOwner, disposeOwner, runWithOwner } from '../internal/owner.js';
+import { runWithExecutionContext } from '../internal/execution-context.js';
+import { createOwner, disposeOwner } from '../internal/owner.js';
 import { assertSynchronousResult } from '../internal/utils.js';
 import type { Cleanup } from './types.js';
 
@@ -26,8 +27,9 @@ function disposerFor(owner: ReturnType<typeof createOwner>): Cleanup {
  * inside the root, via `onCleanup` or effect return values.
  *
  * `fn` must be synchronous, because owner context is restored as soon as it
- * returns. After `dispose`, creating or registering owned work throws rather
- * than silently detaching it from the disposed root.
+ * returns, and it runs untracked: its own reads never subscribe an enclosing
+ * effect or memo. After `dispose`, creating or registering owned work throws
+ * rather than silently detaching it from the disposed root.
  *
  * @param fn - Receives the root's `dispose` callback.
  * @returns Whatever `fn` returns.
@@ -37,7 +39,9 @@ export function root<Result>(fn: SynchronousRoot<Result>): Result {
   const dispose: Cleanup = disposerFor(owner);
 
   try {
-    const result = runWithOwner(owner, () => fn(dispose));
+    // Owned but untracked: a read here must not subscribe the effect or memo
+    // that created this root, whose rerun would dispose and rebuild it.
+    const result = runWithExecutionContext(null, owner, () => fn(dispose));
     assertSynchronousResult(result, 'root()');
     return result;
   } catch (error) {

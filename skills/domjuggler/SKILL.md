@@ -85,8 +85,9 @@ runtime or silently too.
    copy. Either `enhance()` the server rows in place, or let `each()` own a
    list that arrives empty. `parent` must be a stable element, not a
    `DocumentFragment`, and `each()` keys must be unique.
-4. **Bind live data inside region builders.** `when()` and `each()` builders
-   run once and untracked, so a value read directly while building is a
+4. **Bind live data inside setups and builders.** `enhance()`/`mount()`
+   setups, `root()` callbacks, and `when()`/`each()` builders run once and
+   untracked, even inside an `effect()`, so a value read directly in them is a
    snapshot. Connect live data with `text()`, `attr()`, `prop()`,
    `classList()`, `style()`, or an `effect()`.
 5. **Keep cleanups, and call them before removing DOM.** Work created while an

@@ -14,8 +14,8 @@ type MountRoot = ParentNode & {
  * The returned cleanup stops owned work without clearing or restoring the
  * container. DOM appended directly by setup stays in place and inert; owned
  * `when()`/`each()` regions remove their content and anchors. Setup follows the
- * same rules as `enhance()` — synchronous, and only a returned function counts
- * as cleanup.
+ * same rules as `enhance()` — synchronous and untracked, and only a returned
+ * function counts as cleanup.
  *
  * @param root - The container whose contents the setup owns.
  * @param setup - Runs once with the (emptied) `root`.

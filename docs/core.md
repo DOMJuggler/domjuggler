@@ -308,7 +308,10 @@ Use `root()` for work whose lifetime is not one element's, such as a login
 session or a feature a click switches on; work tied to an element belongs in
 its `enhance()` or `mount()` (see [Where `root()` fits](./dom.md#where-root-fits)).
 The setup callback is synchronous; Promise-returning callbacks are
-rejected because owner context cannot cross an `await`. Calling `dispose` closes
+rejected because owner context cannot cross an `await`. It also runs untracked,
+like the `when()` and `each()` builders: a signal read directly in it never
+reruns an effect or memo that creates the root, while effects and bindings
+created inside the root track as usual. Calling `dispose` closes
 the owner immediately; creating a nested root, effect, memo, or cleanup afterward
 throws rather than leaving detached work behind.
 

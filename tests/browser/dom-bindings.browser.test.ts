@@ -1182,4 +1182,28 @@ describe('DOM bindings', () => {
     expect(root.contains(label)).toBe(true);
     expect(label.textContent).toBe('0');
   });
+
+  test('a mount inside an effect is not rebuilt when a value read in setup changes', () => {
+    const root = document.createElement('main');
+    const [title, setTitle] = signal('first');
+    let setups = 0;
+
+    const stop = effect(() => {
+      mount(root, () => {
+        setups += 1;
+        const heading = document.createElement('h1');
+        heading.textContent = title(); // read once while building
+        root.append(heading);
+      });
+    });
+
+    const heading = root.firstChild;
+    setTitle('second');
+
+    expect(setups).toBe(1);
+    expect(root.firstChild).toBe(heading);
+    expect(root.textContent).toBe('first');
+
+    stop();
+  });
 });

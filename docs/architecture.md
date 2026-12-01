@@ -131,6 +131,9 @@ architectural decision, not a refactor:
   apart from a cycle would mean tracking which run queued which.
 - **Binding writes are untracked**, so a write's own reads never become
   dependencies.
+- **Root callbacks are untracked**, so a read inside `root()`, or an
+  `enhance()`/`mount()` setup, never subscribes the effect or memo that created
+  the root; that computation's rerun would dispose and rebuild the root.
 - **Region branch and row scopes parent to the region owner, not to the
   controlling effect**, so they survive effect re-runs.
 - **`each()` renders once per key.** Identity is the key; per-row reactivity

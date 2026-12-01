@@ -64,7 +64,8 @@ const cleanup = enhance(app, () => {
 Behavior:
 
 - creates an owner scope
-- runs setup immediately
+- runs setup immediately and untracked: a signal read directly in setup never
+  reruns an enclosing effect or memo
 - preserves existing children
 - accepts synchronous setup callbacks; a returned function becomes cleanup,
   while other synchronous return values are ignored
@@ -102,7 +103,7 @@ const cleanup = mount(app, () => {
 Behavior:
 
 - clears existing children before setup
-- then behaves like `enhance()`, including its synchronous setup boundary
+- then behaves like `enhance()`, including its synchronous, untracked setup
 - cleanup stops owned work without clearing the container or restoring old DOM
 - DOM appended directly by setup stays in place and inert; owned `when()` /
   `each()` regions remove their content and anchors on disposal
@@ -636,8 +637,8 @@ const [open, setOpen] = signal(false);
 const renderDetail = () => document.createTextNode("Details");
 
 // ✗ throws: the region would be stranded once the fragment is inserted
-const row = document.createDocumentFragment();
-when(row, open, renderDetail);
+const fragment = document.createDocumentFragment();
+when(fragment, open, renderDetail);
 
 // ✓ anchor to an element inside the fragment — it travels with the row
 const row = document.createDocumentFragment();
