@@ -1676,11 +1676,82 @@ describe('core reactivity', () => {
     const runsAfterFailure = loopingRuns;
     const bystanderAfterFailure = bystanderRuns;
 
-    // The offender has left the graph, while unrelated subscribers remain
-    // healthy after the rest of the pending queue was cleared.
+    // The offender has left the graph, while the other subscribers stay
+    // healthy.
     expect(() => setCount((current) => current + 1)).not.toThrow();
     expect(loopingRuns).toBe(runsAfterFailure);
     expect(bystanderRuns).toBe(bystanderAfterFailure + 1);
+  });
+
+  test('an update-depth failure still runs the rest of the update, and memo readers stay live', () => {
+    const [enabled, setEnabled] = signal(false);
+    const [count, setCount] = signal(0);
+    const [label, setLabel] = signal('a');
+    const seen: string[] = [];
+
+    effect(() => {
+      count();
+
+      if (enabled()) {
+        setCount((current) => current + 1);
+      }
+    });
+
+    // Younger than the loop, so it waits behind it in the update that loops.
+    // It reads through a memo, which that update marks before the loop runs.
+    const shown = memo(() => label().toUpperCase());
+
+    effect(() => {
+      seen.push(shown());
+    });
+
+    expect(() =>
+      batch(() => {
+        setEnabled(true);
+        setLabel('b');
+      }),
+    ).toThrow('Reactive update depth exceeded.');
+
+    // Only the looping effect leaves the update.
+    expect(seen).toEqual(['A', 'B']);
+
+    setLabel('c');
+
+    expect(seen).toEqual(['A', 'B', 'C']);
+  });
+
+  test("a runaway effect's final cleanup still reaches memo readers", () => {
+    const [enabled, setEnabled] = signal(false);
+    const [count, setCount] = signal(0);
+    const [status, setStatus] = signal('running');
+    const seen: string[] = [];
+    let loopingRuns = 0;
+
+    effect(() => {
+      count();
+      loopingRuns += 1;
+
+      onCleanup(() => {
+        // Only the cleanup that runs when the guard disposes the loop.
+        if (loopingRuns > 1_000) {
+          setStatus('stopped');
+        }
+      });
+
+      if (enabled()) {
+        setCount((current) => current + 1);
+      }
+    });
+
+    const shown = memo(() => status().toUpperCase());
+
+    // Queued only by that cleanup's write, once the loop has been stopped.
+    effect(() => {
+      seen.push(shown());
+    });
+
+    expect(() => setEnabled(true)).toThrow('Reactive update depth exceeded.');
+    expect(seen).toEqual(['RUNNING', 'STOPPED']);
   });
 
   test('large fan-out is not mistaken for a recursive update', () => {

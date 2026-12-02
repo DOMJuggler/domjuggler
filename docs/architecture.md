@@ -135,6 +135,10 @@ architectural decision, not a refactor:
   positives on updates that are deep and wide at once: a fan-in at the end of a
   chain of about 1,000 effect runs still gets only 1,000 runs. Telling that
   apart from a cycle would mean tracking which run queued which.
+- **A failing effect never cuts a flush short.** Whether it throws or the
+  runaway guard stops it, it is disposed and the rest of the queue still runs.
+  Marking stops at a memo that is already marked, so an effect dropped behind
+  such a memo would not hear about later writes.
 - **Binding writes are untracked**, so a write's own reads never become
   dependencies.
 - **Root callbacks are untracked**, so a read inside `root()`, or an

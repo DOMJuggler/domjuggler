@@ -718,6 +718,9 @@ function flushEffects(): void {
 
       const runs = (effectRuns.get(node) ?? 0) + 1;
       effectRuns.set(node, runs);
+      // Set before the guard as well: work queued by the teardown of an
+      // effect it stops is one level deeper, as for an effect that throws.
+      runningDepth = node.depth;
 
       // A runaway update is an effect that keeps coming back through an ever
       // longer chain of effect runs, so neither number is a loop on its own.
@@ -741,17 +744,17 @@ function flushEffects(): void {
         }
 
         // A depth failure is terminal for the looping effect, just like any
-        // other effect failure. Dispose it before clearing the remaining
-        // queue so its subscriptions and current-run cleanup cannot make the
-        // same cycle fail another thousand times on every later write.
-        // Teardown errors must not replace the depth error, and work enqueued
-        // by teardown is deliberately cleared with the rest of the queue.
+        // other effect failure: dispose it, so its subscriptions and
+        // current-run cleanup cannot make the same cycle fail again on every
+        // later write, then let the rest of the update run, including work
+        // its teardown queued. Any other effect that keeps looping meets the
+        // same budget, so the flush still ends. Dropping the pending effects
+        // instead would strand those that read a memo this update had marked:
+        // later writes stop at that memo and never reach them. Teardown
+        // errors must not replace the depth error.
         disposeOwnerAfterError(node.owner);
-        clearEffectQueue();
-        break;
+        continue;
       }
-
-      runningDepth = node.depth;
 
       try {
         runEffect(node);
