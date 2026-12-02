@@ -165,7 +165,8 @@ An update that never settles ends the same way. An effect that keeps rerunning
 within one update, such as one that increases a signal it reads, is disposed
 once it uses up a work budget. `Reactive update depth exceeded.` is thrown, and
 the other effects still waiting in that update are dropped without running.
-They stay live for later writes.
+They stay live for later writes. Memos that keep writing each other's inputs
+throw the same error when read.
 
 The budget measures work rather than detecting cycles, so a very large update
 can use it up even though it would finish. The end of

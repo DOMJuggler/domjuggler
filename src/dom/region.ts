@@ -200,21 +200,24 @@ export function renderScope(
       // `null` here; the content path below deals in `DomContent` only.
       const nodes = toNodeArray(content ?? null);
 
-      // Register removal before inserting so a mid-insertion failure still
-      // detaches the already-inserted nodes when root() disposes the owner.
-      // remove() is a no-op for nodes that were never inserted.
-      onCleanup(removerFor(nodes));
-
       if (!shouldCommit()) {
         dispose();
         return null;
       }
 
+      // Removal covers only what this scope inserted, registered before the
+      // first insertion so a mid-insertion failure still detaches those nodes
+      // when root() disposes the owner. A node the builder returned from
+      // elsewhere in the page is never removed by a failed insertion.
+      const inserted: Node[] = [];
+      onCleanup(removerFor(inserted));
+
       for (const node of nodes) {
         parent.insertBefore(node, reference);
+        inserted.push(node);
       }
 
-      return { dispose, nodes };
+      return { dispose, nodes: inserted };
     }),
   );
 }

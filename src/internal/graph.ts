@@ -60,6 +60,7 @@ export interface EffectNode {
 
 // How often one effect may run in a flush before the runaway guard looks at it
 // at all. Past that, the same number squared is its budget of runs × depth.
+// It also caps how often one dependency check repeats: see hasSourceChanged().
 const maxEffectRunsPerFlush = 1_000;
 
 let batchDepth = 0;
@@ -74,6 +75,8 @@ let runningDepth = 0;
 const effectQueue: EffectNode[] = [];
 let queueHead = 0;
 let queueIsHeap = false;
+// Counts signal writes that changed a value. See hasSourceChanged().
+let writeCount = 0;
 
 export function createSignal<T>(initial: T): [Accessor<T>, Setter<T>] {
   const node: SignalNode<T> = {
@@ -208,6 +211,7 @@ function writeSignal<T>(
 
   node.value = next;
   node.version += 1;
+  writeCount += 1;
   markSubscribersDirty(node);
   flushIfNeeded();
 
@@ -435,18 +439,31 @@ function runEffect(node: EffectNode): void {
   }
 }
 
+// Validating a source recomputes it, and a memo body or cleanup may write a
+// signal that an earlier source depends on, after that source was already
+// found unchanged. The callers mark the node clean on `false`, which must not
+// hide that write, so a pass that wrote anything is repeated. Memos that keep
+// writing each other's sources never settle; like a runaway effect, they fail.
 function hasSourceChanged(node: ComputationNode): boolean {
-  for (const [source, version] of node.sources) {
-    if (source.kind === 'memo') {
-      ensureMemo(source);
+  for (let pass = 0; pass < maxEffectRunsPerFlush; pass += 1) {
+    const writesBefore = writeCount;
+
+    for (const [source, version] of node.sources) {
+      if (source.kind === 'memo') {
+        ensureMemo(source);
+      }
+
+      if (source.version !== version) {
+        return true;
+      }
     }
 
-    if (source.version !== version) {
-      return true;
+    if (writesBefore === writeCount) {
+      return false;
     }
   }
 
-  return false;
+  throw new Error('Reactive update depth exceeded.');
 }
 
 function runComputation<T>(

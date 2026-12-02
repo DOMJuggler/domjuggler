@@ -1545,6 +1545,103 @@ describe('core reactivity', () => {
     stop();
   });
 
+  // Checking a memo or effect recomputes its memo sources in read order. One of
+  // those recomputes can write a source that was already found unchanged: a
+  // cleanup can write a signal read earlier (direct), or a body can write the
+  // input of a memo read earlier (indirect). The writers below keep returning
+  // the same value, so only a recheck after the write finds the change.
+  function writesDuringCheck() {
+    const [trigger, setTrigger] = signal(0);
+    const [first, setFirst] = signal(0);
+    const cleanupWriter = memo(() => {
+      trigger();
+      onCleanup(() => {
+        setFirst(1); // runs at the top of the next recompute
+      });
+      return 'same';
+    });
+
+    const [base, setBase] = signal(0);
+    const scaled = memo(() => base() * 10);
+    const bodyWriter = memo(() => {
+      if (trigger() > 0) {
+        setBase(1);
+      }
+      return 'same';
+    });
+
+    return {
+      direct: () => `${first()}:${cleanupWriter()}`,
+      indirect: () => `${scaled()}:${bodyWriter()}`,
+      setTrigger,
+    };
+  }
+
+  test('a memo stays current when checking it writes a source it read earlier', () => {
+    const graph = writesDuringCheck();
+    const direct = memo(graph.direct);
+    const indirect = memo(graph.indirect);
+
+    expect(direct()).toBe('0:same');
+    expect(indirect()).toBe('0:same');
+
+    graph.setTrigger(1);
+
+    expect(direct()).toBe('1:same');
+    expect(indirect()).toBe('10:same');
+  });
+
+  test('an effect reruns when checking it writes a source it read earlier', () => {
+    const graph = writesDuringCheck();
+    const direct: string[] = [];
+    const indirect: string[] = [];
+
+    const stopDirect = effect(() => {
+      direct.push(graph.direct());
+    });
+    const stopIndirect = effect(() => {
+      indirect.push(graph.indirect());
+    });
+
+    graph.setTrigger(1);
+
+    expect(direct).toEqual(['0:same', '1:same']);
+    expect(indirect).toEqual(['0:same', '10:same']);
+
+    stopDirect();
+    stopIndirect();
+  });
+
+  test("memos that keep writing each other's sources fail instead of hanging", () => {
+    const [a, setA] = signal(0);
+    const [b, setB] = signal(0);
+    const [enabled, setEnabled] = signal(false);
+    // Caps the writes, so a check with no pass limit ends with a failed
+    // assertion here rather than a test run that never finishes.
+    let writes = 0;
+    const left = memo(() => {
+      b();
+      if (enabled() && writes++ < 5_000) {
+        setA((current) => current + 1);
+      }
+      return 'left';
+    });
+    const right = memo(() => {
+      a();
+      if (enabled() && writes++ < 5_000) {
+        setB((current) => current + 1);
+      }
+      return 'right';
+    });
+    const both = memo(() => `${left()}:${right()}`);
+
+    expect(both()).toBe('left:right');
+
+    setEnabled(true);
+
+    expect(() => both()).toThrow('Reactive update depth exceeded.');
+  });
+
   test('an update-depth failure disposes a later-looping effect permanently', () => {
     const [enabled, setEnabled] = signal(false);
     const [count, setCount] = signal(0);

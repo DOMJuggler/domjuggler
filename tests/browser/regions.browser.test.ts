@@ -2024,6 +2024,24 @@ describe('region render errors', () => {
     expect(root.childNodes.length).toBe(0);
   });
 
+  test('a failed insertion removes only the nodes it inserted', () => {
+    const outer = el('div');
+    const page = el('section');
+    const root = el('main');
+    outer.append(page);
+    page.append(root);
+    const fresh = el('p', 'fresh');
+
+    // `page` contains `root`, so inserting it there throws after `fresh` went in.
+    expect(() => {
+      when(root, true, () => [fresh, page]);
+    }).toThrow(DOMException);
+
+    expect(fresh.parentNode).toBeNull();
+    expect(root.childNodes.length).toBe(0);
+    expect(page.parentNode).toBe(outer);
+  });
+
   test('failed when update rolls back the new branch and leaves the region inert', () => {
     const root = el('main');
     const [open, setOpen] = signal(false);
