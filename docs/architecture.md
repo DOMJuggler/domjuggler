@@ -99,7 +99,9 @@ architectural decision, not a refactor:
   owners, then runs user cleanups — so a memo child is finalized before an
   enclosing cleanup can read its cache.
 - **Teardown is LIFO, best-effort, first-error-wins**, using an explicit caught
-  flag so a thrown `undefined` is never swallowed.
+  flag so a thrown `undefined` is never swallowed. It stays LIFO when a cleanup
+  disposes an enclosing owner mid-teardown: an owner leaves its parent only
+  after its own teardown, so the enclosing owner finishes it first.
 - **Dependencies are dynamic** — dropped and re-collected on every run.
 - **Two-colour propagation** (`dirty` for direct subscribers, `check`
   downstream) plus per-source version snapshots gives glitch-free diamonds with

@@ -1808,6 +1808,55 @@ describe('islands retry and disposal robustness', () => {
     expect(nestedCleanups).toBe(0);
   });
 
+  test('scan() inside an effect runs the option callbacks in a neutral context', () => {
+    setBody(
+      '<div data-island="menu" data-client="media"></div>' +
+        '<div data-island="broken" data-client="sometimes"></div>',
+    );
+
+    // Every callback reads a signal and registers a cleanup, as one that picks
+    // a strategy from app state might.
+    const [setting, setSetting] = signal(0);
+    let nestedCleanups = 0;
+    const useSetting = (): void => {
+      setting();
+      onCleanup(() => {
+        nestedCleanups += 1;
+      });
+    };
+    const errors: unknown[] = [];
+
+    const runtime = createIslandRuntime({
+      getMediaQuery: () => {
+        useSetting();
+        return '(min-width: 1px)';
+      },
+      getStrategy: (element) => {
+        useSetting();
+        return element.getAttribute('data-client') as 'media';
+      },
+      onError: (error) => {
+        useSetting();
+        errors.push(error);
+      },
+      resolve: async () => ({ init() {} }),
+    });
+
+    let effectRuns = 0;
+    const stopEffect = effect(() => {
+      effectRuns += 1;
+      onCleanup(runtime.scan(document));
+    });
+
+    setSetting(1);
+    stopEffect();
+    runtime.destroy();
+
+    expect(effectRuns).toBe(1);
+    expect(nestedCleanups).toBe(0);
+    expect(errors).toHaveLength(1); // the unknown "sometimes" strategy
+  });
+
   test('destroy disposes every island once, even when one cleanup throws', async () => {
     setBody(
       '<div data-island="a"></div>' +

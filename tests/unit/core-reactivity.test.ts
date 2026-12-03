@@ -1001,6 +1001,97 @@ describe('core reactivity', () => {
     expect(calls).toEqual(['child cleanup', 'parent cleanup']);
   });
 
+  test('a cleanup that disposes an enclosing root still unwinds in LIFO order', () => {
+    const calls: string[] = [];
+    const [title, setTitle] = signal('Inbox');
+    let closeTab!: () => void;
+
+    root((closeWindow) => {
+      onCleanup(() => {
+        calls.push('window cleanup');
+      });
+
+      root((dispose) => {
+        closeTab = dispose;
+
+        onCleanup(() => {
+          calls.push('tab cleanup');
+        });
+
+        root(() => {
+          onCleanup(() => {
+            calls.push('pane cleanup');
+          });
+
+          effect(() => {
+            calls.push(`render ${title()}`);
+            onCleanup(() => {
+              calls.push('render cleanup');
+            });
+          });
+
+          effect(() => {
+            onCleanup(() => {
+              closeWindow(); // the last tab closes its window, mid-teardown
+              setTitle('Sent'); // nothing is left to hear this write
+            });
+          });
+        });
+      });
+    });
+
+    closeTab();
+
+    // The window finishes tearing down the tab, pane included, before its own
+    // cleanup runs.
+    expect(calls).toEqual([
+      'render Inbox',
+      'render cleanup',
+      'pane cleanup',
+      'tab cleanup',
+      'window cleanup',
+    ]);
+  });
+
+  test('calling dispose() again from inside the teardown changes nothing', () => {
+    const calls: string[] = [];
+    let dispose!: () => void;
+
+    root((d) => {
+      dispose = d;
+
+      onCleanup(() => {
+        calls.push('older cleanup');
+        throw new Error('older cleanup failed');
+      });
+
+      onCleanup(() => {
+        calls.push('newer cleanup start');
+        dispose(); // already tearing down: does nothing
+        calls.push('newer cleanup end');
+      });
+
+      effect(() => {
+        onCleanup(() => {
+          calls.push('child cleanup start');
+          dispose();
+          calls.push('child cleanup end');
+        });
+      });
+    });
+
+    // Each cleanup still runs whole, in LIFO order, and the older cleanup's
+    // error still reaches the outer call.
+    expect(dispose).toThrow('older cleanup failed');
+    expect(calls).toEqual([
+      'child cleanup start',
+      'child cleanup end',
+      'newer cleanup start',
+      'newer cleanup end',
+      'older cleanup',
+    ]);
+  });
+
   test('a root created inside an effect does not subscribe it to reads in its callback', () => {
     const [count, setCount] = signal(0);
     let outerRuns = 0;

@@ -553,24 +553,31 @@ export function createIslandRuntime<Props = unknown>(
   // Scheduling is kept out of scan()'s scope deliberately: no closure created
   // inside scan() may capture `root`. V8 context-allocates captured variables,
   // so such a closure would share a context with the returned disposeScan
-  // handle, and a retained handle would pin the whole scanned subtree. The loop
-  // below is not a closure, so `root` stays stack-allocated. Same discipline as
-  // the module-scope factories in src/core/root.ts.
+  // handle, and a retained handle would pin the whole scanned subtree. The
+  // arrow below does capture `root`, but it shares that context with nothing
+  // and is dropped when scheduling returns. Same discipline as the
+  // module-scope factories in src/core/root.ts.
+  //
+  // Scheduling runs untracked and ownerless, like every other call the runtime
+  // makes into user code: a scan() inside an effect must not subscribe it to
+  // reads in getStrategy, getMediaQuery, or a synchronous onError.
   function scheduleIslands(root: ParentNode): Cleanup[] {
-    const cleanups: Cleanup[] = [];
+    return runInNeutralContext(() => {
+      const cleanups: Cleanup[] = [];
 
-    // Purely a property of the root's type, so it is computed once here rather
-    // than re-derived per element on every check.
-    const placement: ScanPlacement = {
-      allowDetached: isPlainDocumentFragment(root),
-      root,
-    };
+      // Purely a property of the root's type, so it is computed once here
+      // rather than re-derived per element on every check.
+      const placement: ScanPlacement = {
+        allowDetached: isPlainDocumentFragment(root),
+        root,
+      };
 
-    for (const element of collectIslands(root, selector)) {
-      cleanups.push(schedule(element, placement));
-    }
+      for (const element of collectIslands(root, selector)) {
+        cleanups.push(schedule(element, placement));
+      }
 
-    return cleanups;
+      return cleanups;
+    });
   }
 
   // Scans a DOM subtree for island elements and schedules each one.

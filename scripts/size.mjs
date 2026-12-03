@@ -167,12 +167,20 @@ export async function measureEntries() {
 // queued IntersectionObserver callback cannot double-report, cost 76 B. The
 // entry measured 2573 B, past the old 2560 B budget, so the raise is required
 // by the fix rather than taken as future headroom.
+//
+// standalone raised 2026-12-03 (6656 -> 6912), approved by the maintainer in
+// review of that change. Running scan()'s option callbacks in a neutral
+// context, and keeping teardown in LIFO order when a cleanup disposes an
+// enclosing scope mid-teardown (with a guard so a stack overflow cannot make
+// it loop forever), took the entry from 6644 B to 6660 B, past the old 6656 B
+// budget, so the raise is required by the fixes rather than taken as future
+// headroom.
 const budgets = new Map([
   ['domjuggler', 8192],
   ['domjuggler/core', 3072],
   ['domjuggler/dom', 6144],
   ['domjuggler/islands', 2816],
-  ['domjuggler/standalone', 6656],
+  ['domjuggler/standalone', 6912],
 ]);
 
 /** @param {{ entry: { name: string }, gzip: number }[]} rows */

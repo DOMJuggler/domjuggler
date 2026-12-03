@@ -136,13 +136,21 @@ export function clearOwner(owner: Owner): void {
   rethrowFirstError(firstError);
 }
 
+// A repeated call while this owner tears down does nothing: the teardown in
+// progress finishes it.
 export function disposeOwner(owner: Owner): void {
-  if (owner.disposed) {
-    return;
+  if (!owner.disposed) {
+    finishOwner(owner);
   }
+}
 
+// Runs whatever teardown is left. A cleanup may dispose an ancestor while this
+// owner is still tearing down; teardown stays LIFO only if the ancestor
+// finishes this owner before running its own cleanups. So disposeChildren()
+// calls this even for a child already tearing down, the owner stays attached
+// to its parent until the end, and every list is drained by popping.
+function finishOwner(owner: Owner): void {
   owner.disposed = true;
-  detachOwner(owner);
 
   let firstError: unknown = NO_ERROR;
 
@@ -151,6 +159,7 @@ export function disposeOwner(owner: Owner): void {
   firstError = runCleanupList(owner.finalizers, firstError);
   firstError = disposeChildren(owner, firstError);
   firstError = runCleanupList(owner.cleanups, firstError);
+  detachOwner(owner);
 
   rethrowFirstError(firstError);
 }
@@ -208,23 +217,33 @@ function compactChildren(parent: Owner): void {
   parent.childTombstones = 0;
 }
 
+// Newest first. A child keeps its slot until its own teardown empties it, so
+// if a cleanup disposes an ancestor partway through, the ancestor still finds
+// the child and finishes it first. Afterwards the last slot holds the same
+// value only if it was already empty or the child could not finish (a stack
+// overflow throws before detachOwner()); popping it either way means teardown
+// always ends. Popped slots stay counted in childTombstones until the reset
+// below, which at worst makes compaction run early.
 function disposeChildren(owner: Owner, firstError: unknown): unknown {
-  const children = owner.children.splice(0);
-  owner.childTombstones = 0;
+  const children = owner.children;
 
-  for (let index = children.length - 1; index >= 0; index -= 1) {
-    const child = children[index];
+  while (children.length > 0) {
+    const child = children[children.length - 1];
 
-    if (!child) {
-      continue;
+    if (child) {
+      try {
+        finishOwner(child);
+      } catch (error) {
+        firstError = captureFirstError(firstError, error);
+      }
     }
 
-    try {
-      disposeOwner(child);
-    } catch (error) {
-      firstError = captureFirstError(firstError, error);
+    if (children[children.length - 1] === child) {
+      children.pop();
     }
   }
+
+  owner.childTombstones = 0;
 
   return firstError;
 }
