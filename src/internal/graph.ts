@@ -46,6 +46,11 @@ export interface MemoNode<T> {
   readonly owner: Owner;
   readonly sources: Map<SourceNode, number>;
   readonly subscribers: Set<ComputationNode>;
+  // Set when the computation or the dependency check throws, and cleared by the
+  // next computation that succeeds. Marking moves an `errored` memo to `dirty`,
+  // but this stays: a reader may have caught the error, so that next value is a
+  // change even when it equals the value from before the error.
+  failed: boolean;
   hasValue: boolean;
   state: NodeState;
   value: T | undefined;
@@ -111,6 +116,7 @@ export function createSignal<T>(initial: T): [Accessor<T>, Setter<T>] {
 export function createMemo<T>(fn: () => T): Accessor<T> {
   const owner = createOwner();
   const node: MemoNode<T> = {
+    failed: false,
     fn,
     hasValue: false,
     kind: 'memo',
@@ -329,6 +335,7 @@ function ensureMemo<T>(node: MemoNode<T>): boolean {
       // that fixes the upstream data also marks this memo's subscribers.
       if (!isDisposed(node)) {
         node.state = 'errored';
+        node.failed = true;
       }
 
       throw error;
@@ -381,7 +388,8 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
     node.state = 'running';
 
     const nextValue = runComputation(node, node.owner, compute);
-    changed = !hadValue || !Object.is(previousValue, nextValue);
+    changed = !hadValue || node.failed || !Object.is(previousValue, nextValue);
+    node.failed = false;
 
     node.value = nextValue;
     node.hasValue = true;
@@ -407,6 +415,7 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
     // so a write to them still reaches its subscribers.
     if (node.state !== 'disposed') {
       node.state = 'errored';
+      node.failed = true;
     }
 
     throw error;
@@ -498,10 +507,10 @@ function runEffect(node: EffectNode): void {
     if (node.survive && !isDisposed(node)) {
       // A binding keeps its subscriptions, and its next run is a full one. Its
       // element shows an older run than the source versions this failed run
-      // recorded, so a dependency check could find nothing changed: a memo
-      // that threw may recover to its old value. Staying `dirty` also keeps a
-      // rerun this run queued. An effect has no subscribers to mark, so unlike
-      // a memo it needs no `errored` state.
+      // recorded, so a dependency check cannot tell whether the element is
+      // current. Staying `dirty` also keeps a rerun this run queued. An effect
+      // has no subscribers to mark, so unlike a memo it needs no `errored`
+      // state.
       node.state = 'dirty';
 
       // Then clear the work the failed body created, as for a memo whose

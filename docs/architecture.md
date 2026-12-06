@@ -106,6 +106,9 @@ architectural decision, not a refactor:
 - **Two-colour propagation** (`dirty` for direct subscribers, `check`
   downstream) plus per-source version snapshots gives glitch-free diamonds with
   minimal recompute. A memo bumps its version only when its output changes.
+  Recovering from an error is a change: after a computation or dependency check
+  throws, the next successful computation bumps the version even when it
+  returns the value from before the error, since a reader may have caught it.
 - **A dependency check repeats while it writes.** Validating a `check` node
   recomputes its stale memo sources in read order, and a memo body or cleanup
   may write a signal that a source validated earlier depends on. The node

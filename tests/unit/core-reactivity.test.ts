@@ -1363,6 +1363,79 @@ describe('core reactivity', () => {
     expect(runs).toBe(1);
   });
 
+  test('a reader that caught a memo error reruns when the memo recovers to its old value', () => {
+    const [raw, setRaw] = signal('42');
+    const [label, setLabel] = signal('a');
+    const parsed = memo(() => {
+      const value = Number(raw());
+      if (Number.isNaN(value)) {
+        throw new Error('parse error');
+      }
+      return value;
+    });
+    const seen: string[] = [];
+
+    effect(() => {
+      let value: unknown;
+      try {
+        value = parsed();
+      } catch {
+        value = 'error';
+      }
+      seen.push(`${label()}:${value}`);
+    });
+    // The label write reruns the effect in full, so its own try/catch sees the
+    // error instead of its dependency check.
+    batch(() => {
+      setLabel('b');
+      setRaw('bad');
+    });
+    const fallback = memo(() => {
+      try {
+        return parsed();
+      } catch {
+        return 'fallback';
+      }
+    });
+    expect(fallback()).toBe('fallback');
+
+    setRaw('42');
+    expect(seen).toEqual(['a:42', 'b:error', 'b:42']);
+    expect(fallback()).toBe(42);
+
+    // Once recovered, an equal value is unchanged again.
+    setRaw('42.0');
+    expect(seen).toHaveLength(3);
+  });
+
+  test('a memo whose dependency check failed counts its recovery as a change', () => {
+    const [raw, setRaw] = signal('42');
+    const parsed = memo(() => {
+      const value = Number(raw());
+      if (Number.isNaN(value)) {
+        throw new Error('parse error');
+      }
+      return value;
+    });
+    const doubled = memo(() => parsed() * 2);
+
+    expect(doubled()).toBe(84);
+    setRaw('bad');
+    // Reading `doubled` rethrows the error from its dependency check, so
+    // `doubled` itself never recomputes.
+    const fallback = memo(() => {
+      try {
+        return doubled();
+      } catch {
+        return 'fallback';
+      }
+    });
+    expect(fallback()).toBe('fallback');
+
+    setRaw('42');
+    expect(fallback()).toBe(84);
+  });
+
   test('Promise-returning effect and root callbacks fail and dispose ownership', () => {
     const [count, setCount] = signal(0);
     let effectRuns = 0;
