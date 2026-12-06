@@ -62,9 +62,10 @@ virtual-DOM hydration-mismatch failure mode. See
 ## Lifecycle State Rules
 
 User callbacks can dispose or re-enter the runtime. Code that invokes setup,
-render, cleanup, island option, resolver, or island initialization callbacks
-must therefore re-check its owner, region, or generation before committing
-later work.
+render, cleanup, island option, resolver, or island initialization callbacks,
+or makes a DOM call that runs a custom element's callbacks (a region inserting
+or moving nodes), must therefore re-check its owner, region, or generation
+before committing later work.
 
 Island hydration records its pending generation before `getName` or `resolve`
 can run on the next microtask. Same-element re-entry observes and reuses that
@@ -167,8 +168,12 @@ architectural decision, not a refactor:
   a running memo commits, marks every other subscriber, and only then throws
   `Circular reactive update detected.`, so catching the error leaves no
   subscriber stale.
-- **Binding writes are untracked**, so a write's own reads never become
-  dependencies.
+- **DOM calls that can run custom element callbacks are untracked and
+  ownerless**, like an `on()` handler: binding writes, inserting, moving, and
+  removing region nodes, and `mount()` clearing its container. A write's own
+  reads never become dependencies, and a scope that an element starts in such a
+  callback belongs to the element, never to the binding, region, or effect
+  whose rerun would dispose it.
 - **Root callbacks are untracked**, so a read inside `root()`, or an
   `enhance()`/`mount()` setup, never subscribes the effect or memo that created
   the root; that computation's rerun would dispose and rebuild the root.

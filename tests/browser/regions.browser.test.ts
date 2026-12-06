@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import {
   batch,
   effect,
@@ -17,6 +17,52 @@ function el(tag: string, textContent?: string): HTMLElement {
 
   return node;
 }
+
+// A custom element's lifecycle callbacks run synchronously inside the DOM call
+// that connects or disconnects it, so these let a test run code inside a
+// region's own insertBefore() or move.
+let onLifecycle: ((node: Element) => void) | undefined;
+
+afterEach(() => {
+  onLifecycle = undefined;
+});
+
+class LifecycleElement extends HTMLElement {
+  connectedCallback(): void {
+    onLifecycle?.(this);
+  }
+
+  disconnectedCallback(): void {
+    onLifecycle?.(this);
+  }
+}
+
+customElements.define('regions-lifecycle', LifecycleElement);
+
+function lifecycleElement(id = ''): HTMLElement {
+  const node = document.createElement('regions-lifecycle');
+  node.id = id;
+  return node;
+}
+
+// The usual way to run domjuggler inside a custom element: a scope that lives
+// while the element is connected.
+class ScopedElement extends HTMLElement {
+  source: () => unknown = () => '';
+  stop: (() => void) | undefined;
+
+  connectedCallback(): void {
+    this.stop = enhance(this, () => {
+      text(this, this.source);
+    });
+  }
+
+  disconnectedCallback(): void {
+    this.stop?.();
+  }
+}
+
+customElements.define('regions-scoped', ScopedElement);
 
 describe('when', () => {
   test('renders the active branch and swaps on toggle', () => {
@@ -438,6 +484,41 @@ describe('when', () => {
     setOpen(true);
     expect(fallbackRenders).toBe(0);
   });
+
+  test('a custom element callback run by inserting the branch may dispose its own when() region', () => {
+    // The connectedCallback runs inside the insertBefore() that places the
+    // branch's only node, so nothing after it checks again.
+    const root = el('main');
+    const [open, setOpen] = signal(false);
+    const [count, setCount] = signal(0);
+    let runs = 0;
+    let stop = (): void => undefined;
+
+    document.body.append(root);
+
+    try {
+      stop = when(root, open, () => {
+        effect(() => {
+          count();
+          runs += 1;
+        });
+        return lifecycleElement();
+      });
+      onLifecycle = () => {
+        onLifecycle = undefined;
+        stop();
+      };
+
+      expect(() => setOpen(true)).not.toThrow();
+      expect(root.childNodes).toHaveLength(0);
+
+      // The rolled-back branch is disposed, not left running.
+      setCount(1);
+      expect(runs).toBe(1);
+    } finally {
+      root.remove();
+    }
+  });
 });
 
 interface ListHarness {
@@ -820,6 +901,83 @@ describe('each() moves only rows whose relative order changed', () => {
       expect(
         [...root.querySelectorAll('input')].map((input) => input.dataset.key),
       ).toEqual(['d', 'b', 'c']);
+    } finally {
+      root.remove();
+    }
+  });
+
+  test('a moved custom element keeps the scope it created as it reconnected', () => {
+    // Moving a row disconnects and reconnects its custom elements, unless the
+    // engine has moveBefore() and the element defines connectedMoveCallback.
+    // The scope the element creates as it reconnects is its own: the list's
+    // controlling effect, which disposes what it owns on its next run, must
+    // not take it over.
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['a', 'b', 'c']);
+    const [count, setCount] = signal(0);
+
+    document.body.append(root);
+
+    try {
+      enhance(root, () => {
+        each(
+          root,
+          items,
+          (item) => item,
+          () => {
+            const node = document.createElement('regions-scoped');
+            (node as ScopedElement).source = count;
+            return node;
+          },
+        );
+      });
+
+      setItems(['c', 'b', 'a']); // moves two rows
+      setItems(['c', 'b', 'a', 'd']); // runs the controlling effect again
+      setCount(1);
+
+      expect([...root.children].map((row) => row.textContent)).toEqual([
+        '1',
+        '1',
+        '1',
+        '1',
+      ]);
+    } finally {
+      root.remove();
+    }
+  });
+
+  test("a scope a custom element starts as a region inserts it is the element's own", () => {
+    // Inserting runs the element's connectedCallback outside the branch's
+    // scope, so the scope it starts ends in its own disconnectedCallback,
+    // after it has left the page, just as for a row that each() moved.
+    const root = el('main');
+    const [open, setOpen] = signal(true);
+    const connectedAtEnd: boolean[] = [];
+
+    class TrackedEnd extends HTMLElement {
+      stop: (() => void) | undefined;
+
+      connectedCallback(): void {
+        this.stop = enhance(this, () => {
+          onCleanup(() => {
+            connectedAtEnd.push(this.isConnected);
+          });
+        });
+      }
+
+      disconnectedCallback(): void {
+        this.stop?.();
+      }
+    }
+
+    customElements.define('regions-tracked-end', TrackedEnd);
+    document.body.append(root);
+
+    try {
+      when(root, open, () => document.createElement('regions-tracked-end'));
+      setOpen(false);
+      expect(connectedAtEnd).toEqual([false]);
     } finally {
       root.remove();
     }
@@ -1657,6 +1815,73 @@ describe('each', () => {
 
     setItems(['later']);
     expect(rendered).toEqual(['old', 'new']);
+  });
+
+  test('a custom element callback run by inserting a row may dispose its own each() region', () => {
+    // The connectedCallback runs between the insertions of a row's two nodes,
+    // so the second insertion would target an anchor the disposal removed.
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>(['a']);
+    let stop = (): void => undefined;
+
+    document.body.append(root);
+
+    try {
+      stop = each(
+        root,
+        items,
+        (item) => item,
+        (item) => [lifecycleElement(item()), el('li', item())],
+      );
+      onLifecycle = (node) => {
+        if (node.id === 'b') {
+          onLifecycle = undefined;
+          stop();
+        }
+      };
+
+      expect(() => setItems(['a', 'b'])).not.toThrow();
+      expect(root.childNodes).toHaveLength(0);
+    } finally {
+      root.remove();
+    }
+  });
+
+  test('a custom element callback run by moving a row may dispose its own each() region', () => {
+    // Moving a row runs its custom elements' callbacks inside the move, so the
+    // rows still waiting to move may already be gone.
+    const root = el('ul');
+    const [items, setItems] = signal<readonly string[]>([
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+    ]);
+    let stop = (): void => undefined;
+
+    document.body.append(root);
+
+    try {
+      stop = each(
+        root,
+        items,
+        (item) => item,
+        (item) => lifecycleElement(item()),
+      );
+      onLifecycle = (node) => {
+        if (node.id === 'a') {
+          onLifecycle = undefined;
+          stop();
+        }
+      };
+
+      // Swapping the ends moves both rows, 'a' first.
+      expect(() => setItems(['e', 'b', 'c', 'd', 'a'])).not.toThrow();
+      expect(root.childNodes).toHaveLength(0);
+    } finally {
+      root.remove();
+    }
   });
 
   test('render self-disposal surfaces cleanup errors from earlier row rollback', () => {
@@ -2872,6 +3097,51 @@ describe('regions torn down by their owner', () => {
 
     expect(() => dispose()).not.toThrow();
     expect(observed).not.toContain('b:missing');
+  });
+
+  test('a custom element callback that disposes the owner mid-insert leaves no node behind', () => {
+    // The owner's teardown removes what each scope has recorded, and the node
+    // being inserted is not recorded until insertBefore() returns.
+    const whenRoot = el('main');
+    const eachRoot = el('ul');
+    const [open, setOpen] = signal(false);
+    const [items, setItems] = signal<readonly string[]>(['a']);
+
+    document.body.append(whenRoot, eachRoot);
+
+    try {
+      const disposeWhen = enhance(whenRoot, () => {
+        when(whenRoot, open, () => lifecycleElement());
+      });
+      onLifecycle = () => {
+        onLifecycle = undefined;
+        disposeWhen();
+      };
+
+      expect(() => setOpen(true)).not.toThrow();
+      expect(whenRoot.childNodes).toHaveLength(0);
+
+      const disposeEach = enhance(eachRoot, () => {
+        each(
+          eachRoot,
+          items,
+          (item) => item,
+          (item) => lifecycleElement(item()),
+        );
+      });
+      onLifecycle = (node) => {
+        if (node.id === 'b') {
+          onLifecycle = undefined;
+          disposeEach();
+        }
+      };
+
+      expect(() => setItems(['a', 'b'])).not.toThrow();
+      expect(eachRoot.childNodes).toHaveLength(0);
+    } finally {
+      whenRoot.remove();
+      eachRoot.remove();
+    }
   });
 });
 

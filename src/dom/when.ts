@@ -36,8 +36,9 @@ import {
  * writes are ignored without another error.
  *
  * Calling the returned cleanup from a condition, render, fallback, or outgoing
- * cleanup stops the current swap without a structural DOM error, rolling back
- * any in-progress incoming scope.
+ * cleanup, or from a custom element callback that inserting the incoming branch
+ * runs, stops the current swap without a structural DOM error, rolling back any
+ * in-progress incoming scope.
  *
  * @param parent - The node the region's comment anchors are inserted into. It
  * must be a stable container: an ordinary `DocumentFragment` empties when it is

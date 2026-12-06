@@ -492,7 +492,8 @@ Behavior:
 - only the region between the anchors is touched; surrounding markup is left
   alone
 - calling the returned cleanup from a later condition, render, fallback, or
-  outgoing branch-cleanup callback stops that swap without a structural DOM
+  outgoing branch-cleanup callback, or from a custom element callback that
+  inserting the incoming branch runs, stops that swap without a structural DOM
   error; an in-progress incoming scope is rolled back, the region remains
   disposed, and user cleanup errors still surface
 - an error that escapes the region's controlling effect is terminal for the
@@ -584,7 +585,8 @@ Behavior:
   render returns become region-owned and are removed with that row — see
   [Server-rendered lists](#server-rendered-lists)
 - calling the returned cleanup from a later `list`, `key`, `render`, or outgoing
-  row-cleanup callback stops that reconciliation without a structural DOM error;
+  row-cleanup callback, or from a custom element callback that inserting or
+  moving a row runs, stops that reconciliation without a structural DOM error;
   any rows created by the interrupted attempt are rolled back, the region
   remains disposed, and user cleanup errors from that rollback still surface
 - an error that escapes the region's controlling effect is terminal for the

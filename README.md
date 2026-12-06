@@ -135,7 +135,7 @@ behavior to it without taking it over.
 - **Types do real work.** `on()` infers each event's type from the element and
   event name, `prop()` checks property names and value types, and island props
   stay `unknown` until you validate them.
-- **No toolchain required.** One self-contained file of about 6.6 KB gzipped runs
+- **No toolchain required.** One self-contained file of about 6.7 KB gzipped runs
   from a CDN or your own server; with a bundler, import only the layer you need.
 
 It is not the right tool when:
@@ -159,11 +159,11 @@ Gzipped and minified, counting each entry's full import closure:
 
 | Import | Gzip |
 | --- | --- |
-| `domjuggler` — everything | 8.09 KB |
+| `domjuggler` — everything | 8.12 KB |
 | `domjuggler/core` — reactivity only | 2.93 KB |
-| `domjuggler/dom` | 5.92 KB |
+| `domjuggler/dom` | 5.94 KB |
 | `domjuggler/islands` | 2.52 KB |
-| `domjuggler/standalone` — single file, no bundler | 6.64 KB |
+| `domjuggler/standalone` — single file, no bundler | 6.69 KB |
 
 Each split entry is the sum of its separately gzipped files, while
 `domjuggler/standalone` is the same code gzipped as one file — which is why

@@ -127,6 +127,14 @@ Reactive work a handler starts — an effect, a memo, a binding — has no owner
 for the same reason, so disposing the enclosing scope does not reach it. Give
 it its own `root()`, as [Root Without DOM](#root-without-dom) shows.
 
+Custom element callbacks that domjuggler's own DOM work runs have no owner
+either, even though they run synchronously: a setter or
+`attributeChangedCallback` run by a binding's write, and the `connectedCallback`
+and `disconnectedCallback` run as `when()` or `each()` adds, moves, or removes
+the element, or as `mount()` clears it out. So a scope the element starts there
+is always its own, whatever rendered the element: start it in
+`connectedCallback` and stop it in `disconnectedCallback`.
+
 Island `init()` is synchronous too. The runtime owns the cleanup it returns;
 start cancellable async work inside a synchronous `mount()` / `enhance()` scope
 so disposal can abort it immediately. Module `resolve()` remains asynchronous,

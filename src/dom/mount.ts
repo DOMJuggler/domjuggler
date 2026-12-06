@@ -1,4 +1,5 @@
 import type { Cleanup } from '../core/types.js';
+import { runInNeutralContext } from '../internal/execution-context.js';
 import { assertCurrentOwnerActive } from '../internal/owner.js';
 import { enhance, type SynchronousDomSetup } from './enhance.js';
 
@@ -26,6 +27,10 @@ export function mount<T extends MountRoot, Result>(
   setup: SynchronousDomSetup<T, Result>,
 ): Cleanup {
   assertCurrentOwnerActive();
-  root.replaceChildren();
+  // Removing a custom element runs its disconnectedCallback, which must not
+  // inherit the caller's tracking or owner, like any DOM work the library does.
+  runInNeutralContext(() => {
+    root.replaceChildren();
+  });
   return enhance(root, setup);
 }

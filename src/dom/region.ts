@@ -2,6 +2,7 @@ import { onCleanup } from '../core/cleanup.js';
 import { root } from '../core/root.js';
 import type { Cleanup } from '../core/types.js';
 import { untrack } from '../core/untrack.js';
+import { runInNeutralContext } from '../internal/execution-context.js';
 import { isPlainDocumentFragment } from '../internal/fragment.js';
 import {
   assertCurrentOwnerActive,
@@ -130,10 +131,18 @@ export function createAnchors(
 // state of connected elements (focus, animations, media, iframes) intact.
 // Safari/WebKit does not support it yet, so insertBefore() remains the ordering
 // fallback there.
+//
+// A moved custom element's lifecycle callbacks run synchronously inside the
+// move. They run ownerless, like an on() handler, so a scope the element
+// creates there is not adopted by the list's controlling effect, which
+// disposes its owned work on every rerun. They may also dispose the region, so
+// the move stops once `shouldCommit` turns false, before it touches nodes that
+// are gone; the controlling effect then rolls back the attempt.
 export function moveBefore(
   parent: Node,
   scope: RegionScope,
   reference: Node | null,
+  shouldCommit: () => boolean,
 ): void {
   const statePreservingMove = (
     parent as Node & {
@@ -141,20 +150,26 @@ export function moveBefore(
     }
   ).moveBefore;
 
-  for (const node of scope.nodes) {
-    if (typeof statePreservingMove === 'function') {
-      try {
-        statePreservingMove.call(parent, node, reference);
-        continue;
-      } catch {
-        // External DOM code may have detached or reparented a tracked node,
-        // which violates moveBefore()'s same-root constraint. Fall through to
-        // the tolerant insertion path so keyed ordering can recover.
+  runInNeutralContext(() => {
+    for (const node of scope.nodes) {
+      if (!shouldCommit()) {
+        return;
       }
-    }
 
-    parent.insertBefore(node, reference);
-  }
+      if (typeof statePreservingMove === 'function') {
+        try {
+          statePreservingMove.call(parent, node, reference);
+          continue;
+        } catch {
+          // External DOM code may have detached or reparented a tracked node,
+          // which violates moveBefore()'s same-root constraint. Fall through
+          // to the tolerant insertion path so keyed ordering can recover.
+        }
+      }
+
+      parent.insertBefore(node, reference);
+    }
+  });
 }
 
 // Module-scope factory: the removal cleanup outlives the render call and is
@@ -173,9 +188,10 @@ function removerFor(nodes: readonly Node[]): Cleanup {
 // Renders content inside a fresh child owner of the region owner, inserts the
 // produced nodes before `reference`, and registers node removal as an owner
 // cleanup so disposing the scope (directly or via the region owner) detaches
-// the DOM. If `shouldCommit` becomes false during render, the new scope is
-// disposed before insertion and null is returned. Callers must already be in an
-// untracked context; the render itself never subscribes the controlling effect.
+// the DOM. If `shouldCommit` becomes false during render or insertion, the new
+// scope is disposed, taking any nodes it inserted with it, and null is
+// returned. Callers must already be in an untracked context; the render itself
+// never subscribes the controlling effect.
 export function renderScope(
   regionOwner: Owner | null,
   parent: Node,
@@ -212,12 +228,28 @@ export function renderScope(
       const inserted: Node[] = [];
       onCleanup(removerFor(inserted));
 
-      for (const node of nodes) {
-        parent.insertBefore(node, reference);
-        inserted.push(node);
-      }
+      // A custom element's callbacks run inside insertBefore() and remove().
+      // They run ownerless, like an on() handler, so a scope the element
+      // starts there is its own rather than this scope's. They may also
+      // dispose the region or an enclosing scope, so stop before the next
+      // insertion needs anchors that may be gone. An enclosing disposal tears
+      // this scope down before `node` is recorded, so remove it here too.
+      const committed = runInNeutralContext(() => {
+        for (const node of nodes) {
+          parent.insertBefore(node, reference);
+          inserted.push(node);
 
-      return { dispose, nodes: inserted };
+          if (!shouldCommit()) {
+            dispose();
+            (node as ChildNode).remove();
+            return false;
+          }
+        }
+
+        return true;
+      });
+
+      return committed ? { dispose, nodes: inserted } : null;
     }),
   );
 }

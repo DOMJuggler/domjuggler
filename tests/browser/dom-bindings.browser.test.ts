@@ -467,6 +467,73 @@ describe('DOM bindings', () => {
     stop();
   });
 
+  // A binding's write also runs outside any scope. A custom element's setter
+  // may start a scope of its own there, which neither the binding, disposing
+  // what it owns each time it runs, nor an effect around a static binding may
+  // take over. Each value shape has its own test, as above.
+  test("a custom element's scope started in a setter survives its binding running again", () => {
+    const [label, setLabel] = signal('a');
+    const [count, setCount] = signal(0);
+
+    class LazyLabel extends HTMLElement {
+      stop: (() => void) | undefined;
+      readonly #label = signal('');
+
+      set label(value: string) {
+        this.#label[1](value);
+        // The first write starts the scope, and later writes keep it.
+        this.stop ??= enhance(this, () => {
+          text(this, () => `${this.#label[0]()}:${count()}`);
+        });
+      }
+    }
+
+    customElements.define('bindings-lazy-label', LazyLabel);
+
+    const node = document.createElement('bindings-lazy-label') as LazyLabel;
+    const stop = prop(node, 'label', label);
+
+    setLabel('b'); // the binding runs again and sets the property again
+    setCount(1);
+    expect(node.textContent).toBe('b:1');
+
+    stop();
+    node.stop?.();
+  });
+
+  test("a custom element's scope started in a setter survives the effect around a static binding running again", () => {
+    const [label, setLabel] = signal('a');
+    const [count, setCount] = signal(0);
+
+    class StaticLazyLabel extends HTMLElement {
+      stop: (() => void) | undefined;
+      readonly #label = signal('');
+
+      set label(value: string) {
+        this.#label[1](value);
+        this.stop ??= enhance(this, () => {
+          text(this, () => `${this.#label[0]()}:${count()}`);
+        });
+      }
+    }
+
+    customElements.define('bindings-static-lazy-label', StaticLazyLabel);
+
+    const node = document.createElement(
+      'bindings-static-lazy-label',
+    ) as StaticLazyLabel;
+    const stop = effect(() => {
+      prop(node, 'label', label()); // a static write, made again on every run
+    });
+
+    setLabel('b');
+    setCount(1);
+    expect(node.textContent).toBe('b:1');
+
+    stop();
+    node.stop?.();
+  });
+
   test('a throwing accessor fails the write, and a first-run throw fails the call', () => {
     const [name, setName] = signal<string | null>('Ada');
     const checkedName = () => {
@@ -1386,5 +1453,37 @@ describe('DOM bindings', () => {
     expect(root.textContent).toBe('first');
 
     stop();
+  });
+
+  test('a mount inside an effect clears its container outside that effect', () => {
+    // Clearing runs a removed custom element's disconnectedCallback, whose
+    // reads must not subscribe the effect that called mount().
+    const root = document.createElement('main');
+    const [flag, setFlag] = signal(0);
+    let runs = 0;
+
+    class ReadsOnRemove extends HTMLElement {
+      disconnectedCallback(): void {
+        flag();
+      }
+    }
+
+    customElements.define('bindings-reads-on-remove', ReadsOnRemove);
+    document.body.append(root);
+    root.append(document.createElement('bindings-reads-on-remove'));
+
+    try {
+      const stop = effect(() => {
+        runs += 1;
+        mount(root, () => undefined);
+      });
+
+      setFlag(1);
+      expect(runs).toBe(1);
+
+      stop();
+    } finally {
+      root.remove();
+    }
   });
 });

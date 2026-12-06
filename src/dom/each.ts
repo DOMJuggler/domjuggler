@@ -65,8 +65,9 @@ const DETACHED = -2;
  * ignored without another error.
  *
  * Calling the returned cleanup from a list, key, render, or row-cleanup
- * callback stops reconciliation without a structural DOM error, rolling back
- * rows created earlier in that attempt; user cleanup errors still surface.
+ * callback, or from a custom element callback that inserting or moving a row
+ * runs, stops reconciliation without a structural DOM error, rolling back rows
+ * created earlier in that attempt; user cleanup errors still surface.
  *
  * Row construction runs untracked and may return a Node, a DocumentFragment, a
  * readonly array of nodes, or nothing. It must be synchronous: a
@@ -296,6 +297,9 @@ export function each<Item, Key>(
             getKey,
             createTrackedRow,
             sink,
+            // Moving a row runs its custom elements' callbacks, which may
+            // dispose the region; moves stop once it is gone.
+            () => !state.disposed,
           );
 
           if (state.disposed) {
@@ -438,6 +442,7 @@ function reconcile<Item, Key>(
   keyFn: (item: Item, index: number) => Key,
   createRow: CreateRow<Item, Key>,
   sink: ErrorSink,
+  isLive: () => boolean,
 ): Row<Item, Key>[] {
   const newLength = items.length;
   const newKeys = items.map((item, index) => keyFn(item, index));
@@ -630,7 +635,7 @@ function reconcile<Item, Key>(
       const source = sources[index - i] as number;
 
       if (source === DETACHED || (source >= 0 && !stable[index - i])) {
-        moveBefore(parent, row.scope, reference);
+        moveBefore(parent, row.scope, reference, isLive);
       }
 
       reference = row.scope.nodes[0] ?? reference;
