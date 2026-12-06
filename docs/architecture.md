@@ -156,7 +156,13 @@ architectural decision, not a refactor:
   full rerun rather than a dependency check. A memo whose computation or
   dependency check threw is left `errored`: it recomputes on its next read and,
   unlike `dirty`, still marks its subscribers on the next write that reaches
-  it, which is how a surviving binding hears that the data recovered.
+  it, which is how a surviving binding hears that the data recovered. Inputs
+  the failed run never reached may not wake it: a full rerun tracks only what
+  it read before the throw, and a memo that a failed dependency check skipped
+  stays marked, so marking stops there. The failing computation stays
+  subscribed to the values it failed on, so a write that fixes graph data
+  always reaches the binding; a failure caused by state outside the graph is
+  retried only on a write that still reaches it.
 - **A circular write finishes marking before it throws.** A write that reaches
   a running memo commits, marks every other subscriber, and only then throws
   `Circular reactive update detected.`, so catching the error leaves no

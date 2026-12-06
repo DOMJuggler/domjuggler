@@ -774,6 +774,35 @@ describe('islands defaults and discovery', () => {
     runtime.destroy();
   });
 
+  test('scan configuration errors throw from scan() instead of reaching onError', async () => {
+    setBody('<div data-island="demo"></div>');
+
+    const errors: unknown[] = [];
+    let resolveCalls = 0;
+    const options = {
+      onError: (error: unknown) => {
+        errors.push(error);
+      },
+      resolve: async () => {
+        resolveCalls += 1;
+        return { init() {} };
+      },
+    };
+
+    const badSelector = createIslandRuntime({ ...options, selector: '.' });
+    expect(() => badSelector.scan(document)).toThrow();
+
+    // A Text node is not a ParentNode, so only untyped JavaScript can pass it.
+    const runtime = createIslandRuntime(options);
+    const text = document.createTextNode('not a root') as unknown as ParentNode;
+    expect(() => runtime.scan(text)).toThrow(TypeError);
+
+    await settle();
+
+    expect(errors).toEqual([]);
+    expect(resolveCalls).toBe(0);
+  });
+
   test('explicitly undefined options fall back to their defaults', async () => {
     setBody(`<div data-island="counter" data-props='{"start":3}'></div>`);
 
