@@ -789,6 +789,26 @@ describe('core reactivity', () => {
     expect(guarded()).toBe(2);
   });
 
+  test('an effect whose body throws on a later run stays disposed', () => {
+    const [name, setName] = signal<string | null>('Ada');
+    const seen: string[] = [];
+
+    effect(() => {
+      const current = name();
+
+      if (current === null) {
+        throw new Error('no name');
+      }
+
+      seen.push(current);
+    });
+
+    expect(() => setName(null)).toThrow('no name');
+
+    setName('Grace');
+    expect(seen).toEqual(['Ada']);
+  });
+
   test('untrack suppresses dependency collection without hiding current values', () => {
     const [tracked, setTracked] = signal(0);
     const [ignored, setIgnored] = signal(0);
@@ -1569,6 +1589,93 @@ describe('core reactivity', () => {
     expect(() => {
       read();
     }).toThrow('Circular reactive update detected.');
+  });
+
+  test('a memo writing a signal it depends on throws, and the write still commits', () => {
+    const [value, setValue] = signal(0);
+    const direct = memo(() => {
+      const current = value();
+
+      if (current === 0) {
+        setValue(1);
+      }
+
+      return current;
+    });
+
+    expect(() => direct()).toThrow('Circular reactive update detected.');
+    expect(value()).toBe(1);
+
+    // The same write, reaching the running memo through another memo.
+    const [count, setCount] = signal(0);
+    const middle = memo(() => count());
+    const outer = memo(() => {
+      const current = middle();
+
+      if (current === 0) {
+        setCount(1);
+      }
+
+      return current;
+    });
+
+    expect(() => outer()).toThrow('Circular reactive update detected.');
+    expect(count()).toBe(1);
+  });
+
+  test('after a caught circular write, sibling memos and effects see the new value', () => {
+    const [value, setValue] = signal(0);
+    const middle = memo(() => value());
+    middle(); // subscribes to value before the siblings below
+
+    const sibling = memo(() => value() * 10);
+    const seenThroughMemo: number[] = [];
+    effect(() => {
+      seenThroughMemo.push(sibling());
+    });
+    const seenDirectly: number[] = [];
+    effect(() => {
+      seenDirectly.push(value());
+    });
+
+    let wrote = false;
+    const looping = memo(() => {
+      const current = middle();
+
+      if (!wrote) {
+        wrote = true;
+        setValue(current + 1); // reaches looping through middle first
+      }
+
+      return current;
+    });
+
+    expect(() => looping()).toThrow('Circular reactive update detected.');
+    expect(value()).toBe(1);
+    expect(sibling()).toBe(10);
+    expect(seenThroughMemo).toEqual([0, 10]);
+    expect(seenDirectly).toEqual([0, 1]);
+  });
+
+  test('a circular write still marks memos that subscribed after the running one', () => {
+    const [value, setValue] = signal(0);
+    const later = memo(() => value() * 10);
+
+    let wrote = false;
+    const looping = memo(() => {
+      const current = value();
+      later(); // subscribes to value after looping did
+
+      if (!wrote) {
+        wrote = true;
+        setValue(current + 1);
+      }
+
+      return current;
+    });
+
+    expect(() => looping()).toThrow('Circular reactive update detected.');
+    expect(later()).toBe(10);
   });
 
   test('self-triggering effects stop at the update-depth limit', () => {

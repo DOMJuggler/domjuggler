@@ -690,9 +690,8 @@ the same way.
 The error propagates once, from the write that triggered the update. After that
 the region no longer reacts: later writes are ignored **without another error**,
 and the rows of an `each()` stop receiving `item()` and `index()` updates.
-Dispose the region and create it again to recover. As with any binding, the
-cure is a callback that cannot throw, and for a list, keys de-duplicated before
-the write.
+Dispose the region and create it again to recover. The cure is a callback that
+cannot throw, and for a list, keys de-duplicated before the write.
 
 What the failed update leaves in the DOM depends on where it failed:
 
@@ -719,6 +718,10 @@ All DOM write helpers use this rule:
 - static value: write once, return no-op cleanup
 - accessor value: create an effect, update when dependencies change, return
   effect cleanup
+- an accessor or write that throws on an update: the error surfaces from the
+  write that triggered it, the element keeps its last value, and the binding
+  runs again on the next change; a throw on the first run makes the helper
+  throw instead
 
 ```js
 const label = document.querySelector("#status");

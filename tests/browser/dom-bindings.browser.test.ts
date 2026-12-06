@@ -202,8 +202,8 @@ describe('DOM bindings', () => {
       'ssr',
     ]);
 
-    // A binding that survives the update proves the effect stayed alive: a
-    // throw here would kill it and freeze the element at its last classes.
+    // An unsplit key would throw here too, out of setOpen(), and leave the
+    // element at its last classes.
     setOpen(false);
 
     expect([...panel.classList].sort()).toEqual(['ssr']);
@@ -458,6 +458,112 @@ describe('DOM bindings', () => {
     expect(outerRuns).toBe(1);
 
     stop();
+  });
+
+  test('a throwing accessor fails the write, and a first-run throw fails the call', () => {
+    const [name, setName] = signal<string | null>('Ada');
+    const checkedName = () => {
+      const current = name();
+
+      if (current === null) {
+        throw new Error('no name');
+      }
+
+      return current;
+    };
+    const label = document.createElement('span');
+
+    text(label, checkedName);
+
+    expect(() => setName(null)).toThrow('no name');
+    expect(label.textContent).toBe('Ada');
+
+    // Throwing on its first run, the binding never returns a cleanup, so it
+    // must not stay behind.
+    const late = document.createElement('span');
+    late.textContent = 'server';
+
+    expect(() => text(late, checkedName)).toThrow('no name');
+
+    setName('Grace');
+    expect(late.textContent).toBe('server');
+  });
+
+  test('a binding whose accessor throws on an update recovers with its data', () => {
+    const [count, setCount] = signal(1);
+    const checked = () => {
+      const value = count();
+
+      if (value < 0) {
+        throw new Error(`negative: ${value}`);
+      }
+
+      return value;
+    };
+    const valid = memo(checked);
+    const plusOne = memo(() => valid() + 1);
+    const timesTen = memo(() => valid() * 10);
+    const both = memo(() => `${plusOne()}/${timesTen()}`);
+    const direct = document.createElement('span');
+    const throughMemo = document.createElement('span');
+    const throughDiamond = document.createElement('span');
+
+    text(direct, checked);
+    text(throughMemo, valid);
+    text(throughDiamond, both);
+
+    // Every write while the data is bad throws; the text keeps its last value.
+    expect(() => setCount(-1)).toThrow('negative: -1');
+    expect(() => setCount(-2)).toThrow('negative: -2');
+    expect(direct.textContent).toBe('1');
+    expect(throughMemo.textContent).toBe('1');
+    expect(throughDiamond.textContent).toBe('2/10');
+
+    setCount(5);
+    expect(direct.textContent).toBe('5');
+    expect(throughMemo.textContent).toBe('5');
+    expect(throughDiamond.textContent).toBe('6/50');
+  });
+
+  test('a binding whose write throws applies the next value', () => {
+    const [label, setLabel] = signal('ok');
+    const written: string[] = [];
+    const host = {
+      set label(next: string) {
+        if (next === 'bad') {
+          throw new Error('rejected');
+        }
+
+        written.push(next);
+      },
+    };
+
+    prop(host, 'label', label);
+
+    expect(() => setLabel('bad')).toThrow('rejected');
+
+    setLabel('fine');
+    expect(written).toEqual(['ok', 'fine']);
+  });
+
+  test('a binding whose failed write changes its own signal applies the new value', () => {
+    const [label, setLabel] = signal('ok');
+    const written: string[] = [];
+    const host = {
+      set label(next: string) {
+        if (next === 'bad') {
+          setLabel('fallback'); // queues this binding again before it throws
+          throw new Error('rejected');
+        }
+
+        written.push(next);
+      },
+    };
+
+    prop(host, 'label', label);
+
+    expect(() => setLabel('bad')).toThrow('rejected');
+    expect(written).toEqual(['ok', 'fallback']);
   });
 
   test('binding helpers can be disposed directly outside enhance scopes', () => {

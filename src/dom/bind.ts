@@ -1,6 +1,6 @@
-import { effect } from '../core/effect.js';
 import type { Accessor, Cleanup, MaybeAccessor } from '../core/types.js';
 import { untrack } from '../core/untrack.js';
+import { createEffect } from '../internal/graph.js';
 import { noop } from '../internal/utils.js';
 
 export function bindValue<T>(
@@ -17,11 +17,15 @@ export function bindValue<T>(
 
   const accessor = value as Accessor<T>;
 
-  return effect(() => {
+  // A binding survives an error after its first run: when the accessor or the
+  // write throws, the error still surfaces, the element keeps its last value,
+  // and the binding runs again on the next change. Its write is the only side
+  // effect, which is why bindings get this and effect() bodies do not.
+  return createEffect(() => {
     const resolved = accessor();
 
     untrack(() => {
       write(resolved);
     });
-  });
+  }, true);
 }

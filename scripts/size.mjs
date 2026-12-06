@@ -175,8 +175,16 @@ export async function measureEntries() {
 // it loop forever), took the entry from 6644 B to 6660 B, past the old 6656 B
 // budget, so the raise is required by the fixes rather than taken as future
 // headroom.
+//
+// domjuggler raised 2026-12-06 (8192 -> 8448), approved by the maintainer in
+// review of that change. Finishing a circular write's marking before it
+// throws, and letting DOM bindings survive errors after their first run (with
+// an `errored` memo state, so a surviving binding hears when failed inputs
+// recover), took the entry from 8115 B to 8231 B, past the old 8192 B budget,
+// so the raise is required by the changes rather than taken as future
+// headroom.
 const budgets = new Map([
-  ['domjuggler', 8192],
+  ['domjuggler', 8448],
   ['domjuggler/core', 3072],
   ['domjuggler/dom', 6144],
   ['domjuggler/islands', 2816],

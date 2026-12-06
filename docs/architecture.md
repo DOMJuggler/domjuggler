@@ -138,9 +138,22 @@ architectural decision, not a refactor:
   chain of about 1,000 effect runs still gets only 1,000 runs. Telling that
   apart from a cycle would mean tracking which run queued which.
 - **A failing effect never cuts a flush short.** Whether it throws or the
-  runaway guard stops it, it is disposed and the rest of the queue still runs.
-  Marking stops at a memo that is already marked, so an effect dropped behind
-  such a memo would not hear about later writes.
+  runaway guard stops it, it is disposed (DOM bindings aside, next bullet) and
+  the rest of the queue still runs. Marking stops at a memo that is already
+  marked, so an effect dropped behind such a memo would not hear about later
+  writes.
+- **A DOM binding survives an error after its first run.** When its accessor
+  or write throws, its effect keeps its subscriptions instead of being
+  disposed, and the error still propagates; a first-run error or the runaway
+  guard still disposes it. Work the failed run created is cleared, and a rerun
+  that run queued still happens. A memo whose computation or dependency check
+  threw is left `errored`: it recomputes on its next read and, unlike `dirty`,
+  still marks its subscribers on the next write that reaches it, which is how a
+  surviving binding hears that the data recovered.
+- **A circular write finishes marking before it throws.** A write that reaches
+  a running memo commits, marks every other subscriber, and only then throws
+  `Circular reactive update detected.`, so catching the error leaves no
+  subscriber stale.
 - **Binding writes are untracked**, so a write's own reads never become
   dependencies.
 - **Root callbacks are untracked**, so a read inside `root()`, or an

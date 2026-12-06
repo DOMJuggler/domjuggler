@@ -645,14 +645,15 @@ enhance(root, () => {
 });
 ```
 
-## A Throwing Accessor Disposes Its Binding
+## A Throwing Accessor Skips The Update
 
-A reactive binding runs inside an effect, and an effect whose body throws is
-disposed — it does not run again, so the binding stops updating permanently even
-after the data recovers. That is a teardown you did not ask for. Guard inside the
-accessor (`() => data()?.name ?? ""`) so it never throws. See
+A reactive binding whose accessor throws on an update is not torn down: the
+error surfaces from the write that triggered it, the element keeps its last
+value, and the binding runs again on the next change. Only a binding that throws
+on its first run is disposed, and then the call itself throws. Guard inside the
+accessor (`() => data()?.name ?? ""`) to keep the error out of your writes. See
 [Effects that throw are disposed](./core.md#effects-that-throw-are-disposed) in
-the Core guide for the full explanation.
+the Core guide for how bindings differ from effects and regions.
 
 ## Cleanup Checklist
 

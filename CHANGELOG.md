@@ -16,7 +16,9 @@ Initial release. It includes:
   Effects and roots are synchronous by contract; a Promise-returning callback
   is rejected rather than silently losing tracking and cleanup ownership.
 - DOM bindings that accept either a static value or an accessor and return a
-  cleanup: `text()`, `attr()`, `prop()`, `classList()`, and `style()`.
+  cleanup: `text()`, `attr()`, `prop()`, `classList()`, and `style()`. A
+  binding whose accessor or write throws on an update skips it and recovers
+  when its data does.
 - `on()` for event listeners, registering removal with the current owner scope.
   Each call is its own registration, so scopes that share a handler never
   remove each other's listener.

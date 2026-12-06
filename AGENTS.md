@@ -52,7 +52,8 @@ The core runtime is a hybrid push-pull graph with lazy memos, synchronous
 outer-batch flushing, effect queue deduplication, creation-ordered effect
 flushing (which is what lets a region dispose a branch before its bindings
 rerun), `Object.is` equality for signal writes, explicit `check`/`dirty` states
-for diamond graphs, and owner-tree disposal propagation.
+for diamond graphs, an `errored` memo state that lets DOM bindings survive
+errors after their first run, and owner-tree disposal propagation.
 
 Do not improvise a different reactive model without a deliberate decision and
 matching tests. [docs/architecture.md](./docs/architecture.md) § Internal

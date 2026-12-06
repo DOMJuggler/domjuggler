@@ -155,8 +155,8 @@ failures during flushing or cleanup — several effects or cleanups throwing
 together, or a `batch()` callback and its flush both failing — can be discarded
 without being reported. Which failure propagates depends on where each one
 happens, so do not rely on it being the earliest. Every effect that threw is
-still disposed: when an effect stops updating and no error explains it, look for
-another failure in the same update.
+still disposed, DOM bindings aside (see below): when an effect stops updating
+and no error explains it, look for another failure in the same update.
 
 A signal write commits before dependent effects flush. If an effect throws,
 the setter propagates that error but the new value remains committed.
@@ -173,23 +173,28 @@ can use it up even though it would finish. The end of
 it, and [Architecture](./architecture.md#internal-invariants) gives the exact
 budget.
 
-Every reactive DOM binding (`text`, `attr`, `prop`, `classList`, `style`) runs
-inside an effect, so a binding whose accessor throws stops updating permanently —
-even after the underlying data recovers. A `when()` or `each()` region is driven
-by an effect too, so the same holds for its `condition`, `list`, and `key`
-callbacks — see [Region failures](./dom.md#region-failures). Guard inside the
-computation that can throw:
+DOM bindings (`text`, `attr`, `prop`, `classList`, `style`) are the exception.
+A binding whose accessor or write throws on an update skips that update: the
+setter still throws, the element keeps its last value, and the binding runs
+again on the next change, so it recovers when the data does. One that throws on
+its first run makes the call itself throw and is disposed, since it never
+returned a cleanup. A `when()` or `each()` region does not recover: a throwing
+`condition`, `list`, or `key` callback stops it for good — see
+[Region failures](./dom.md#region-failures).
+
+Guarding the computation that can throw keeps the error out of your writes:
 
 ```js
-// Fragile: one null value disposes the binding for good.
+// setData(null) throws, and the label shows a name again once data recovers.
 text(label, () => data().name);
 
-// Robust: the accessor never throws, so the binding keeps updating.
+// Nothing throws: the label is empty while data is null.
 text(label, () => data()?.name ?? "");
 ```
 
-If that is a memo, guard inside the memo: a `try`/`catch` around reading it does
-not help, because the effect reruns the memo before its own body runs.
+If that computation is a memo, guard inside the memo itself: a `try`/`catch`
+around reading it does not help in a binding, an `effect()`, or another memo,
+because the reader reruns the memo before its own code runs.
 
 ## `batch(fn)`
 

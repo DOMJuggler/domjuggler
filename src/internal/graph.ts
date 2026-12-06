@@ -15,7 +15,17 @@ import {
 } from './owner.js';
 import { assertSynchronousResult } from './utils.js';
 
-type NodeState = 'clean' | 'check' | 'dirty' | 'running' | 'disposed';
+// `errored` marks a memo whose computation, or whose dependency check, threw.
+// Like `dirty` it recomputes on its next read, but unlike `dirty` it has not
+// marked its subscribers, so the next write that reaches it does: a binding
+// that survived the error then hears when the data recovers.
+type NodeState =
+  | 'clean'
+  | 'check'
+  | 'dirty'
+  | 'errored'
+  | 'running'
+  | 'disposed';
 type SourceNode<T = unknown> = SignalNode<T> | MemoNode<T>;
 type ComputationNode = MemoNode<unknown> | EffectNode;
 
@@ -56,6 +66,11 @@ export interface EffectNode {
   readonly sources: Map<SourceNode, number>;
   queued: boolean;
   state: NodeState;
+  // Set for a DOM binding once its first run has succeeded. A later run that
+  // throws then keeps the effect and its subscriptions instead of disposing
+  // it, so it runs again on the next change. A first run that throws still
+  // disposes it: the caller never got a cleanup to stop it with.
+  survive: boolean;
 }
 
 // How often one effect may run in a flush before the runaway guard looks at it
@@ -77,6 +92,10 @@ let queueHead = 0;
 let queueIsHeap = false;
 // Counts signal writes that changed a value. See hasSourceChanged().
 let writeCount = 0;
+// Set when a write's marking walk reaches a running memo: a circular update.
+// writeSignal() throws only after the walk, so every other subscriber is still
+// marked and stays coherent with the committed value if the error is caught.
+let circularWrite = false;
 
 export function createSignal<T>(initial: T): [Accessor<T>, Setter<T>] {
   const node: SignalNode<T> = {
@@ -114,7 +133,7 @@ export function createMemo<T>(fn: () => T): Accessor<T> {
   return () => readMemo(node);
 }
 
-export function createEffect(fn: () => unknown): Cleanup {
+export function createEffect(fn: () => unknown, survive = false): Cleanup {
   const owner = createOwner();
   const node: EffectNode = {
     depth: 0,
@@ -127,6 +146,7 @@ export function createEffect(fn: () => unknown): Cleanup {
     queued: false,
     sources: new Map(),
     state: 'dirty',
+    survive: false,
   };
 
   addOwnerFinalizer(owner, () => {
@@ -136,6 +156,8 @@ export function createEffect(fn: () => unknown): Cleanup {
   });
 
   runEffect(node);
+  // Only later runs survive an error; see EffectNode.survive.
+  node.survive = survive;
 
   return disposerFor(owner);
 }
@@ -212,7 +234,16 @@ function writeSignal<T>(
   node.value = next;
   node.version += 1;
   writeCount += 1;
+  // Reset first: a walk cut short by a stack overflow must not leave the flag
+  // set for the next, unrelated write.
+  circularWrite = false;
   markSubscribersDirty(node);
+
+  if (circularWrite) {
+    circularWrite = false;
+    throw new Error('Circular reactive update detected.');
+  }
+
   flushIfNeeded();
 
   return node.value;
@@ -231,17 +262,22 @@ function readMemo<T>(node: MemoNode<T>): T {
     return node.value as T;
   }
 
-  ensureMemo(node);
-
-  // The computation may have disposed this memo mid-read (it can dispose its
-  // own owner). Subscribing afterwards would attach the reading computation to
-  // a node that can never notify it, and a retained accessor would then keep
-  // that subscriber — and everything it captured — reachable. Read through a
-  // helper because the early return above narrowed `node.state`, and TS cannot
-  // see that ensureMemo() may have moved it. Signal reads keep their
-  // unbranched path.
-  if (!isDisposed(node)) {
-    trackSource(node);
+  try {
+    ensureMemo(node);
+  } finally {
+    // The reader subscribes even when the read throws, so a binding that
+    // survives the error hears when this memo's inputs change.
+    //
+    // The computation may have disposed this memo mid-read (it can dispose its
+    // own owner). Subscribing afterwards would attach the reading computation
+    // to a node that can never notify it, and a retained accessor would then
+    // keep that subscriber — and everything it captured — reachable. Read
+    // through a helper because the early return above narrowed `node.state`,
+    // and TS cannot see that ensureMemo() may have moved it. Signal reads keep
+    // their unbranched path.
+    if (!isDisposed(node)) {
+      trackSource(node);
+    }
   }
 
   return node.value as T;
@@ -261,7 +297,19 @@ function ensureMemo<T>(node: MemoNode<T>): boolean {
   }
 
   if (node.state === 'check') {
-    const changed = hasSourceChanged(node);
+    let changed: boolean;
+
+    try {
+      changed = hasSourceChanged(node);
+    } catch (error) {
+      // An upstream memo threw. Leaving this memo `errored` too means the write
+      // that fixes the upstream data also marks this memo's subscribers.
+      if (!isDisposed(node)) {
+        node.state = 'errored';
+      }
+
+      throw error;
+    }
 
     // Validating sources recomputes upstream memos, and one of those
     // computations may dispose the owner this memo shares with them. Bail out
@@ -327,14 +375,15 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
       node.state = 'clean';
     }
   } catch (error) {
-    cleanupSources(node);
     clearOwnerAfterError(node.owner);
 
     // Same reasoning on the failure path: a self-disposed memo stays disposed,
     // so a later read reports the disposed error instead of recomputing
-    // against an owner that can no longer accept owned work.
+    // against an owner that can no longer accept owned work. Otherwise the
+    // memo keeps the sources it read before throwing and is left `errored`,
+    // so a write to them still reaches its subscribers.
     if (node.state !== 'disposed') {
-      node.state = 'dirty';
+      node.state = 'errored';
     }
 
     try {
@@ -362,6 +411,11 @@ function runEffect(node: EffectNode): void {
   if (node.state === 'running') {
     throw new Error('Circular reactive update detected.');
   }
+
+  // Set just before the body runs, once the previous run's work is cleared. A
+  // failure before that point (a dependency check, a previous cleanup) leaves
+  // the work of the last good run, whose value a surviving binding still shows.
+  let started = false;
 
   try {
     // Dependency checks can recompute upstream memos and therefore throw. Keep
@@ -404,6 +458,7 @@ function runEffect(node: EffectNode): void {
 
     cleanupSources(node);
     node.state = 'running';
+    started = true;
 
     const cleanup = runComputation(node, node.owner, node.fn);
     assertSynchronousResult(cleanup, 'effect()');
@@ -428,8 +483,27 @@ function runEffect(node: EffectNode): void {
 
     flushIfNeeded();
   } catch (error) {
-    cleanupSources(node);
-    disposeOwnerAfterError(node.owner);
+    if (node.survive && !isDisposed(node)) {
+      // A binding keeps its subscriptions and runs again on the next change;
+      // its element still shows the last value it wrote. A write during the
+      // run may have queued it again: keep that state, so the queued rerun
+      // still happens instead of being skipped as clean.
+      if (!node.queued) {
+        node.state = 'clean';
+      }
+
+      // Then clear the work the failed body created, as for a memo whose
+      // computation failed. After the reset, so a cleanup that disposes this
+      // binding leaves it disposed, and one that writes a signal it reads
+      // still queues a rerun.
+      if (started) {
+        clearOwnerAfterError(node.owner);
+      }
+    } else {
+      cleanupSources(node);
+      disposeOwnerAfterError(node.owner);
+    }
+
     try {
       flushIfNeeded();
     } catch {
@@ -519,9 +593,12 @@ function markMemoDirty(node: MemoNode<unknown>): void {
   }
 
   if (node.state === 'running') {
-    throw new Error('Circular reactive update detected.');
+    circularWrite = true;
+    return;
   }
 
+  // An `errored` memo has not marked its subscribers yet, so it marks them
+  // here, as a clean one does.
   if (node.state !== 'dirty') {
     node.state = 'dirty';
     markMemoSubscribersCheck(node);
@@ -544,11 +621,14 @@ function markMemoCheck(node: MemoNode<unknown>): void {
   }
 
   if (node.state === 'running') {
-    throw new Error('Circular reactive update detected.');
+    circularWrite = true;
+    return;
   }
 
-  if (node.state === 'clean') {
-    node.state = 'check';
+  // An `errored` memo recomputes on its next read, so it becomes dirty rather
+  // than check, and it marks its subscribers like a clean one.
+  if (node.state === 'clean' || node.state === 'errored') {
+    node.state = node.state === 'clean' ? 'check' : 'dirty';
     markMemoSubscribersCheck(node);
   }
 }
