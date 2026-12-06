@@ -484,13 +484,13 @@ function runEffect(node: EffectNode): void {
     flushIfNeeded();
   } catch (error) {
     if (node.survive && !isDisposed(node)) {
-      // A binding keeps its subscriptions and runs again on the next change;
-      // its element still shows the last value it wrote. A write during the
-      // run may have queued it again: keep that state, so the queued rerun
-      // still happens instead of being skipped as clean.
-      if (!node.queued) {
-        node.state = 'clean';
-      }
+      // A binding keeps its subscriptions, and its next run is a full one. Its
+      // element shows an older run than the source versions this failed run
+      // recorded, so a dependency check could find nothing changed: a memo
+      // that threw may recover to its old value. Staying `dirty` also keeps a
+      // rerun this run queued. An effect has no subscribers to mark, so unlike
+      // a memo it needs no `errored` state.
+      node.state = 'dirty';
 
       // Then clear the work the failed body created, as for a memo whose
       // computation failed. After the reset, so a cleanup that disposes this

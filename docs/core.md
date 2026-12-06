@@ -320,11 +320,12 @@ created inside the root track as usual. Calling `dispose` closes
 the owner immediately; creating a nested root, effect, memo, or cleanup afterward
 throws rather than leaving detached work behind.
 
-The one exception is a teardown returned by an effect run already in progress.
-If an effect returns a cleanup but its owner closes before that cleanup can be
-registered, it runs immediately — there is no live scope to attach it to, and
-dropping it would leak whatever the body set up. Registering work explicitly
-after disposal still throws.
+The one exception is a teardown returned by a callback already in progress: an
+effect run, or an `enhance()` or `mount()` setup. If it returns a cleanup but
+its owner closes before that cleanup can be registered, the cleanup runs
+immediately — there is no live scope to attach it to, and dropping it would
+leak whatever the callback set up. Registering work explicitly after disposal
+still throws.
 
 ## `onCleanup(cleanup)`
 

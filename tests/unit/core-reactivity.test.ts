@@ -74,6 +74,39 @@ describe('core reactivity', () => {
     expect(runs).toBe(2);
   });
 
+  // Only NaN and -0 tell Object.is apart from ===. Each write is checked on its
+  // own: with ===, NaN's extra rerun and the missed -0 rerun would cancel out.
+  test('signal writes and memo results compare with Object.is', () => {
+    const [value, setValue] = signal(Number.NaN);
+    const [input, setInput] = signal('a');
+    const parsed = memo(() => Number(input()));
+    let valueRuns = 0;
+    let parsedRuns = 0;
+
+    effect(() => {
+      value();
+      valueRuns += 1;
+    });
+    effect(() => {
+      parsed();
+      parsedRuns += 1;
+    });
+
+    setValue(Number.NaN); // NaN is NaN: the effect does not rerun
+    expect(valueRuns).toBe(1);
+    setValue(0);
+    expect(valueRuns).toBe(2);
+    setValue(-0); // 0 and -0 differ: the effect reruns
+    expect(valueRuns).toBe(3);
+
+    setInput('b'); // the memo is still NaN: its reader does not rerun
+    expect(parsedRuns).toBe(1);
+    setInput('0');
+    expect(parsedRuns).toBe(2);
+    setInput('-0'); // the memo goes from 0 to -0: its reader reruns
+    expect(parsedRuns).toBe(3);
+  });
+
   test('function-valued signals use the updater wrapper convention', () => {
     const initial = (): number => 1;
     const next = (): number => 2;

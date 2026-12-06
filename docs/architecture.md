@@ -145,11 +145,13 @@ architectural decision, not a refactor:
 - **A DOM binding survives an error after its first run.** When its accessor
   or write throws, its effect keeps its subscriptions instead of being
   disposed, and the error still propagates; a first-run error or the runaway
-  guard still disposes it. Work the failed run created is cleared, and a rerun
-  that run queued still happens. A memo whose computation or dependency check
-  threw is left `errored`: it recomputes on its next read and, unlike `dirty`,
-  still marks its subscribers on the next write that reaches it, which is how a
-  surviving binding hears that the data recovered.
+  guard still disposes it. Work the failed run created is cleared, and the
+  binding is left `dirty`: a failed run may have recorded newer source versions
+  than the element shows, so its next run, including one that run queued, is a
+  full rerun rather than a dependency check. A memo whose computation or
+  dependency check threw is left `errored`: it recomputes on its next read and,
+  unlike `dirty`, still marks its subscribers on the next write that reaches
+  it, which is how a surviving binding hears that the data recovered.
 - **A circular write finishes marking before it throws.** A write that reaches
   a running memo commits, marks every other subscriber, and only then throws
   `Circular reactive update detected.`, so catching the error leaves no

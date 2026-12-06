@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { effect, memo, onCleanup, signal } from '../../src/core/index.js';
+import {
+  batch,
+  effect,
+  memo,
+  onCleanup,
+  root,
+  signal,
+} from '../../src/core/index.js';
 import {
   attr,
   classList,
@@ -525,6 +532,44 @@ describe('DOM bindings', () => {
     expect(throughDiamond.textContent).toBe('6/50');
   });
 
+  // A failed run has already read the new value of every source it reached,
+  // while the element still shows the run before it. When the memo that threw
+  // recovers to its old value, no source version changes, so only a full rerun
+  // shows the source that changed in between.
+  test('a binding recovers with its data when a memo returns to its pre-error value', () => {
+    const [name, setName] = signal('Ada');
+    const [input, setInput] = signal('12');
+    const amount = memo(() => {
+      const value = Number(input());
+
+      if (Number.isNaN(value)) {
+        throw new Error('not a number');
+      }
+
+      return value;
+    });
+    const label = document.createElement('span');
+
+    text(label, () => `${name()} owes ${amount()}`);
+
+    expect(() => setInput('12x')).toThrow('not a number');
+    expect(() => setName('Grace')).toThrow('not a number');
+    expect(label.textContent).toBe('Ada owes 12');
+
+    setInput('12'); // amount recovers to 12, its value before the error
+    expect(label.textContent).toBe('Grace owes 12');
+
+    // The same, with both writes in one batch.
+    expect(() =>
+      batch(() => {
+        setName('Linus');
+        setInput('oops');
+      }),
+    ).toThrow('not a number');
+    setInput('12');
+    expect(label.textContent).toBe('Linus owes 12');
+  });
+
   test('a binding whose write throws applies the next value', () => {
     const [label, setLabel] = signal('ok');
     const written: string[] = [];
@@ -755,6 +800,36 @@ describe('DOM bindings', () => {
       'inner owner cleanup',
       'outer cleanup',
     ]);
+  });
+
+  // effect() already runs a cleanup returned after its owner closed during the
+  // run. A setup cleanup follows the same rule instead of failing to register
+  // on the disposed scope and being lost.
+  test('a setup cleanup runs once when setup disposes an enclosing scope', () => {
+    const calls: string[] = [];
+
+    root((dispose) => {
+      enhance(document.createElement('main'), () => {
+        dispose(); // closes the enclosing root, and this scope with it
+        return () => {
+          calls.push('enhance setup cleanup');
+        };
+      });
+    });
+
+    const disposeOuter = root((dispose) => {
+      mount(document.createElement('section'), () => {
+        dispose();
+        return () => {
+          calls.push('mount setup cleanup');
+        };
+      });
+
+      return dispose;
+    });
+    disposeOuter(); // already disposed: the cleanup does not run again
+
+    expect(calls).toEqual(['enhance setup cleanup', 'mount setup cleanup']);
   });
 
   // The setup-returned cleanup is an ordinary owned registration, so the scope

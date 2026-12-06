@@ -1,6 +1,10 @@
 import { root as createRoot } from '../core/root.js';
 import type { Cleanup } from '../core/types.js';
-import { addCleanupToCurrentOwner } from '../internal/owner.js';
+import {
+  addCleanupToCurrentOwner,
+  getOwner,
+  runCleanup,
+} from '../internal/owner.js';
 import { assertSynchronousResult } from '../internal/utils.js';
 
 /**
@@ -40,11 +44,12 @@ export type SynchronousDomSetup<T extends ParentNode, Result> = ((
  * Setup must be synchronous, since owner context cannot cross an `await`. Only
  * a returned *function* counts as cleanup; other return values are ignored.
  *
- * A cleanup returned by setup is registered on this scope exactly like a
- * trailing `onCleanup()` call, so every disposal path — the returned handle or
- * an enclosing owner — tears the scope down in the same order: owned children
+ * A cleanup returned by setup is registered on this scope like a trailing
+ * `onCleanup()` call, so every disposal path — the returned handle or an
+ * enclosing owner — tears the scope down in the same order: owned children
  * first, then the setup cleanup, then anything registered during setup. It runs
- * at most once across those paths.
+ * at most once across those paths, and right away if setup already disposed the
+ * scope.
  *
  * @param root - The existing element (or other parent node) to enhance.
  * @param setup - Runs once with `root`.
@@ -64,7 +69,16 @@ export function enhance<T extends ParentNode, Result>(
     // throw here cannot strand the rest of the scope. Wrapping the disposer to
     // run it earlier would reintroduce a second, handle-only ordering.
     if (typeof maybeCleanup === 'function') {
-      addCleanupToCurrentOwner(maybeCleanup as Cleanup);
+      // Setup may have disposed this scope, through an enclosing owner. Then
+      // there is no scope to register on, so the cleanup runs now, as an
+      // effect's returned cleanup does when its owner closed during the run.
+      // Checked after assertSynchronousResult(), whose `.then` read can run
+      // user code too.
+      if (getOwner()?.disposed) {
+        runCleanup(maybeCleanup as Cleanup);
+      } else {
+        addCleanupToCurrentOwner(maybeCleanup as Cleanup);
+      }
     }
 
     // `dispose` comes from a module-scope factory in root.ts, so a retained

@@ -73,6 +73,8 @@ Behavior:
   promise was returned
 - the setup-returned cleanup belongs to the created scope, including when a
   nested scope is disposed through an enclosing owner
+- if setup disposes its own scope, for example by disposing an enclosing one,
+  the cleanup it returns runs right away
 - returns an idempotent cleanup; every disposal path tears the scope down in
   the same order — owned children, then the setup cleanup, then registrations
   made during setup

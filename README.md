@@ -159,11 +159,11 @@ Gzipped and minified, counting each entry's full import closure:
 
 | Import | Gzip |
 | --- | --- |
-| `domjuggler` — everything | 8.04 KB |
-| `domjuggler/core` — reactivity only | 2.89 KB |
-| `domjuggler/dom` | 5.86 KB |
+| `domjuggler` — everything | 8.07 KB |
+| `domjuggler/core` — reactivity only | 2.90 KB |
+| `domjuggler/dom` | 5.88 KB |
 | `domjuggler/islands` | 2.53 KB |
-| `domjuggler/standalone` — single file, no bundler | 6.61 KB |
+| `domjuggler/standalone` — single file, no bundler | 6.62 KB |
 
 Each split entry is the sum of its separately gzipped files, while
 `domjuggler/standalone` is the same code gzipped as one file — which is why
@@ -248,4 +248,4 @@ for the security policy.
 
 ## License
 
-[MIT](./LICENSE) © Julian Ćwirko
+[MIT](https://github.com/domjuggler/domjuggler/blob/main/LICENSE) © Julian Ćwirko
