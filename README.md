@@ -159,11 +159,11 @@ Gzipped and minified, counting each entry's full import closure:
 
 | Import | Gzip |
 | --- | --- |
-| `domjuggler` — everything | 8.12 KB |
+| `domjuggler` — everything | 8.13 KB |
 | `domjuggler/core` — reactivity only | 2.93 KB |
-| `domjuggler/dom` | 5.94 KB |
+| `domjuggler/dom` | 5.96 KB |
 | `domjuggler/islands` | 2.52 KB |
-| `domjuggler/standalone` — single file, no bundler | 6.69 KB |
+| `domjuggler/standalone` — single file, no bundler | 6.70 KB |
 
 Each split entry is the sum of its separately gzipped files, while
 `domjuggler/standalone` is the same code gzipped as one file — which is why

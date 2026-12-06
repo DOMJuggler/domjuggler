@@ -29,7 +29,13 @@ export function style(
   let previousKeys = new Set<string>();
 
   return bindValue(value, (resolved) => {
-    const nextKeys = new Set(Object.keys(resolved));
+    // Coerce every value before touching the element, so a value that cannot
+    // be stringified fails the write without a partial update.
+    const entries = Object.entries(resolved).map(
+      ([name, rawValue]) =>
+        [name, rawValue == null ? '' : String(rawValue)] as const,
+    );
+    const nextKeys = new Set(entries.map(([name]) => name));
 
     for (const name of previousKeys) {
       if (!nextKeys.has(name)) {
@@ -37,8 +43,8 @@ export function style(
       }
     }
 
-    for (const [name, rawValue] of Object.entries(resolved)) {
-      applyStyleValue(node, name, rawValue == null ? '' : String(rawValue));
+    for (const [name, text] of entries) {
+      applyStyleValue(node, name, text);
     }
 
     previousKeys = nextKeys;

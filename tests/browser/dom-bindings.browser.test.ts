@@ -678,6 +678,29 @@ describe('DOM bindings', () => {
     expect(written).toEqual(['ok', 'fallback']);
   });
 
+  test('a style binding whose write throws keeps its last styles', () => {
+    const panel = document.createElement('section');
+    const [styles, setStyles] = signal<Record<string, string>>({
+      backgroundColor: 'blue',
+      color: 'black',
+    });
+    const unprintable = Object.create(null); // String() throws on it
+
+    style(panel, styles);
+
+    expect(() =>
+      setStyles({ borderColor: 'green', color: unprintable }),
+    ).toThrow(TypeError);
+    expect(panel.style.backgroundColor).toBe('blue');
+    expect(panel.style.color).toBe('black');
+    expect(panel.style.borderColor).toBe('');
+
+    setStyles({ color: 'red' });
+    expect(panel.style.backgroundColor).toBe('');
+    expect(panel.style.color).toBe('red');
+    expect(panel.style.borderColor).toBe('');
+  });
+
   test('binding helpers can be disposed directly outside enhance scopes', () => {
     const label = document.createElement('span');
     const [count, setCount] = signal(0);

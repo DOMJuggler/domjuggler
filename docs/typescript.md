@@ -297,10 +297,10 @@ on(input, "keydown", (event) => {
 Arbitrary event names, targets known only as `EventTarget`, and bare `Element`
 references (what `querySelector()` returns without a type argument, matching
 `lib.dom`) intentionally fall back to the base `Event`. Narrow with `instanceof`
-or `querySelector<HTMLElement>(…)` when you want the HTML event map, or type
-your custom event explicitly when you need its payload. As with the platform API,
-`event.target` and `event.currentTarget` retain their standard broad DOM types,
-so reading the already-typed element in scope is often simplest:
+or `querySelector<HTMLElement>(…)` when you want the HTML event map. As with the
+platform API, `event.target` and `event.currentTarget` retain their standard
+broad DOM types, so reading the already-typed element in scope is often
+simplest:
 
 ```ts verify
 import { on } from "domjuggler/dom";
@@ -310,6 +310,24 @@ on(field, "input", () => {
   console.log(field.value);
 });
 ```
+
+A custom event gets the base `Event` too, so cast it to read its payload.
+TypeScript rejects a handler whose parameter is typed `CustomEvent`, as it does
+with `addEventListener()`:
+
+```ts verify
+import { on } from "domjuggler/dom";
+
+const panel = document.createElement("section");
+on(panel, "panel:open", (event) => {
+  const { detail } = event as CustomEvent<{ id: number }>;
+  console.log(detail.id);
+});
+```
+
+To type a custom event once for every listener, declare it in the target's
+event map, such as `HTMLElementEventMap`; `on()` then infers it like a native
+event.
 
 ## Typed Regions: when() And each()
 
