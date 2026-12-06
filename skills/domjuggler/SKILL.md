@@ -290,8 +290,8 @@ export function init(element, props) {
 
 On Vite, keep the import specifier relative, as above, so each island gets its
 own chunk. A static host can use an absolute `/islands/…` path instead, and an
-explicit map, `{ counter: () => import("./islands/counter.js") }`, works
-everywhere.
+explicit map, `new Map([["counter", () => import("./islands/counter.js")]])`,
+works everywhere.
 
 ### Work without a container
 

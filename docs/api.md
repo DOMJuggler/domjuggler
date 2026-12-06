@@ -833,7 +833,9 @@ runtime.scan(); // counter starts right away, mobile-menu when the query matches
 ```
 
 - `getStrategy` must return `"load"`, `"idle"`, `"visible"`, or `"media"`. Any
-  other value is reported to `onError`, and that island does not start.
+  other value is reported to `onError`, and that island does not start. In
+  TypeScript, an attribute value is typed `string`, so cast it with
+  `as IslandActivationStrategy`. The runtime still checks it.
 - `onError` gets the failures of scanned islands. It must not throw: nothing
   catches what it throws.
 - The runtime calls these callbacks untracked and outside any scope, even when
