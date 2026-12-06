@@ -62,6 +62,7 @@ from it to keep a handle; see [Work without a container](#work-without-a-contain
 | `repeat(items, key, template)` (lit) | `each(parent, list, key, render)` | tsc |
 | `client:visible` (Astro) | `data-island="name" data-client="visible"` on the host, plus `createIslandRuntime({ resolve })` and `runtime.scan(document)` | nothing: no island activates |
 | attribute directives (`x-data`, `hx-*`, `onclick="…"`) | behavior lives in module scripts; attributes are never evaluated as code | nothing: no behavior |
+| removing an element stops its behavior (Alpine, Stimulus, custom elements' `disconnectedCallback`) | removal stops nothing: call the cleanup of the scope that covers the DOM before removing or replacing it | nothing: the removed DOM stays in memory and keeps updating |
 | JSX, template strings, `innerHTML` | `document.createElement()` or a cloned `<template>`, and `text()` for text | nothing: an injection risk, and it throws where Trusted Types are enforced |
 | async effects, resources | callbacks are synchronous; do async work in event handlers with an `AbortController` | tsc, and a `TypeError` at runtime |
 
@@ -98,8 +99,11 @@ runtime or silently too.
    get its cleanup, and register teardown with `onCleanup()`, because a
    function returned in place of `dispose` is not run as cleanup. Before
    replacing DOM a scope covers, such as a fragment swapped in from the server
-   or a route change, call that scope's cleanup. Cleanup stops work; it does
-   not restore DOM.
+   or a route change, call that scope's cleanup. Skipping it throws nothing:
+   while page-level state it was bound to lives, the removed DOM stays in
+   memory and keeps updating, one more copy per swap. See
+   [Re-enhance Replaced HTML](https://github.com/domjuggler/domjuggler/blob/main/docs/recipes.md#re-enhance-replaced-html).
+   Cleanup stops work; it does not restore DOM.
 6. **Event handlers run without an owner.** A handler runs after setup has
    returned, so an effect, memo, or binding it creates is not disposed with
    the scope, even when the handler was registered inside `enhance()`. Create

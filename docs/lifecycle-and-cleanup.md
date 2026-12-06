@@ -565,6 +565,12 @@ cleanup();
 root.remove();
 ```
 
+Skipping the cleanup throws no error. The removed DOM stays in memory as long
+as page-level state it was bound to, and every write still updates it. Each
+swap adds another copy;
+[Re-enhance Replaced HTML](./recipes.md#re-enhance-replaced-html) shows the
+swap pattern.
+
 For a runnable route-level version of this pattern, see
 [hybrid-navigation](../examples/hybrid-navigation/README.md): it disposes the
 previous mount before rendering the next route and aborts route-scoped async
