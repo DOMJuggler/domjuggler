@@ -113,8 +113,10 @@ architectural decision, not a refactor:
   each other's inputs never get there: they fail after 1,000 passes with
   `Reactive update depth exceeded.`
 - **Flush happens only at `batchDepth === 0 && executionDepth === 0`** —
-  synchronous outside computations, queued and deduplicated inside them. Event
-  handlers are not auto-batched.
+  synchronous outside computations, queued and deduplicated inside them. A
+  top-level memo read raises `executionDepth` for its whole dependency check,
+  then flushes once: effects queued by a memo that writes a signal during the
+  check never run in the middle of it. Event handlers are not auto-batched.
 - **Pending effects run in creation order**, by an id assigned before an
   effect's first run. The queue stays a plain array while effects arrive in
   that order and becomes a min-heap after the first out-of-order arrival, so

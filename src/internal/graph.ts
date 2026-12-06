@@ -262,9 +262,20 @@ function readMemo<T>(node: MemoNode<T>): T {
     return node.value as T;
   }
 
+  // A memo the dependency check recomputes may write a signal. Flushing the
+  // effects that write queues mid-check would let them read and recompute the
+  // chain this check is still validating, which it then recomputes again. So
+  // the read counts as one computation, and a top-level read flushes once at
+  // the end, as a batch would.
+  let failed = true;
+  executionDepth += 1;
+
   try {
     ensureMemo(node);
+    failed = false;
   } finally {
+    executionDepth -= 1;
+
     // The reader subscribes even when the read throws, so a binding that
     // survives the error hears when this memo's inputs change.
     //
@@ -278,7 +289,19 @@ function readMemo<T>(node: MemoNode<T>): T {
     if (!isDisposed(node)) {
       trackSource(node);
     }
+
+    if (failed) {
+      try {
+        flushIfNeeded();
+      } catch {
+        // Preserve the read's own error over a secondary effect error.
+      }
+    }
   }
+
+  // Unguarded, so a downstream effect error propagates after the memo value
+  // has committed.
+  flushIfNeeded();
 
   return node.value as T;
 }
@@ -386,19 +409,8 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
       node.state = 'errored';
     }
 
-    try {
-      flushIfNeeded();
-    } catch {
-      // Preserve the original computation error over a secondary effect error.
-    }
     throw error;
   }
-
-  // This can flush only for a top-level read (executionDepth === 0), where
-  // there is no active computation for readMemo() to subscribe afterward.
-  // Keep it unguarded so a downstream effect error propagates after the memo
-  // value has committed.
-  flushIfNeeded();
 
   return changed;
 }

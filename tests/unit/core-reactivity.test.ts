@@ -1290,6 +1290,79 @@ describe('core reactivity', () => {
     expect(queuedRuns).toBe(1);
   });
 
+  test('a top-level read finishes its dependency check before flushing the effects a memo write queued', () => {
+    const [source, setSource] = signal(0);
+    const [flag, setFlag] = signal(0);
+    const runs = { middle: 0, last: 0 };
+    const cleanups = { middle: 0, last: 0 };
+
+    // Writes a signal while it computes, which queues the effect below.
+    const first = memo(() => {
+      const value = source();
+      setFlag(value);
+      return value;
+    });
+    const middle = memo(() => {
+      runs.middle += 1;
+      onCleanup(() => {
+        cleanups.middle += 1;
+      });
+      return first() + 1;
+    });
+    const last = memo(() => {
+      runs.last += 1;
+      onCleanup(() => {
+        cleanups.last += 1;
+      });
+      return middle() + 1;
+    });
+    const seen: number[] = [];
+
+    // Not subscribed to the chain yet, so `last` is still `check` when the
+    // top-level read below starts.
+    effect(() => {
+      if (flag() > 0) {
+        seen.push(last());
+      }
+    });
+
+    expect(last()).toBe(2);
+    setSource(1);
+
+    expect(last()).toBe(3);
+    expect(seen).toEqual([3]);
+    // Each memo ran once for the first read and once for the update.
+    expect(runs).toEqual({ middle: 2, last: 2 });
+    expect(cleanups).toEqual({ middle: 1, last: 1 });
+  });
+
+  test('an effect error during a top-level read leaves an unchanged memo clean', () => {
+    const [source, setSource] = signal(0);
+    const [flag, setFlag] = signal(0);
+    let runs = 0;
+    const upstream = memo(() => {
+      setFlag(source());
+      return 'same';
+    });
+    const value = memo(() => {
+      runs += 1;
+      return `${upstream()}!`;
+    });
+
+    expect(value()).toBe('same!');
+    effect(() => {
+      if (flag() === 1) {
+        throw new Error('downstream');
+      }
+    });
+
+    setSource(1);
+    // Checking `value` recomputes `upstream`, whose write wakes the effect.
+    expect(() => value()).toThrow('downstream');
+    expect(value()).toBe('same!');
+    expect(runs).toBe(1);
+  });
+
   test('Promise-returning effect and root callbacks fail and dispose ownership', () => {
     const [count, setCount] = signal(0);
     let effectRuns = 0;
