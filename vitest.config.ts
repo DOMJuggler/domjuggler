@@ -188,6 +188,14 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
         },
       },
       {
+        // Vite keys its pre-bundled dependencies on the plugin list and aliases,
+        // and when the key changes it rebuilds them and logs "Re-optimizing
+        // dependencies because vite config has changed". So each target keeps
+        // its own cache folder, and forwardConsole is pinned: Vite turns it on,
+        // adding a plugin, only when it detects an AI coding agent, which would
+        // give agent and human runs different keys.
+        cacheDir: `node_modules/.vite/browser-${buildTarget ?? 'src'}`,
+        server: { forwardConsole: false },
         plugins:
           buildTarget === undefined ? [] : [builtTargetOnly(buildTarget)],
         resolve: {

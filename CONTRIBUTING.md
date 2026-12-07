@@ -44,7 +44,8 @@ they test `dist/`.
 
 Browser tests must import the library only through `src/index.js` or
 `src/{core,dom,islands}/index.js`. `test:dist` reruns them against the build by
-swapping those imports.
+swapping those imports: `test:dist:standalone` covers the single-file build and
+`test:dist:split` the split entries.
 
 `npm run size`, `npm run bench`, and `npm run test:coverage` are reports that
 never gate. Size budgets do gate, so raise one only as a reviewed decision.
