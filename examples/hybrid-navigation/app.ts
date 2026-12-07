@@ -111,6 +111,11 @@ function appendProfile(root: Element, report: (message: string) => void): void {
         return;
       }
 
+      // Any other failure that lands after the route was left is stale too.
+      if (controller.signal.aborted) {
+        return;
+      }
+
       setMessage(
         error instanceof Error ? error.message : 'Profile request failed.',
       );

@@ -101,6 +101,16 @@ describe('DOM bindings', () => {
     expect(button.hasAttribute('disabled')).toBe(false);
 
     setDisabled(true);
+    setDisabled(undefined);
+    expect(button.hasAttribute('disabled')).toBe(false);
+
+    // Only false, null, and undefined remove: other falsy values are written.
+    setDisabled(0);
+    expect(button.getAttribute('disabled')).toBe('0');
+    setDisabled('');
+    expect(button.getAttribute('disabled')).toBe('');
+
+    setDisabled(true);
     expect(button.hasAttribute('disabled')).toBe(true);
 
     cleanup();
@@ -1145,29 +1155,29 @@ describe('DOM bindings', () => {
     expect(clicks).toBe(0);
   });
 
-  test('event cleanup accepts the boolean capture shorthand', () => {
+  test('the boolean capture shorthand registers a capture listener its cleanup removes', () => {
     const parent = document.createElement('div');
     const button = document.createElement('button');
-    let capturedClicks = 0;
+    const phases: number[] = [];
 
     parent.append(button);
 
     const cleanup = on(
       parent,
       'click',
-      () => {
-        capturedClicks += 1;
+      (event) => {
+        phases.push(event.eventPhase);
       },
       true,
     );
 
-    button.click();
-    expect(capturedClicks).toBe(1);
+    button.click(); // a capture listener on the parent runs before the target
+    expect(phases).toEqual([Event.CAPTURING_PHASE]);
 
     cleanup();
     button.click();
 
-    expect(capturedClicks).toBe(1);
+    expect(phases).toEqual([Event.CAPTURING_PHASE]);
   });
 
   test('scopes that share a handler keep separate listeners', () => {
@@ -1306,8 +1316,10 @@ describe('DOM bindings', () => {
     let effectRuns = 0;
     let memoRuns = 0;
     let leakedCleanups = 0;
+    const listenerCalls = { focus: 0, memoPing: 0, ping: 0 };
 
     const stopFocus = on(input, 'focus', () => {
+      listenerCalls.focus += 1;
       fromFocus();
       onCleanup(() => {
         leakedCleanups += 1;
@@ -1315,6 +1327,7 @@ describe('DOM bindings', () => {
     });
     const stopCustom = on(input, 'ping', {
       handleEvent() {
+        listenerCalls.ping += 1;
         fromCustom();
         onCleanup(() => {
           leakedCleanups += 1;
@@ -1322,6 +1335,7 @@ describe('DOM bindings', () => {
       },
     });
     const stopMemoPing = on(input, 'memo-ping', () => {
+      listenerCalls.memoPing += 1;
       fromMemoEvent();
       onCleanup(() => {
         leakedCleanups += 1;
@@ -1345,6 +1359,9 @@ describe('DOM bindings', () => {
       expect(derived()).toBe(0);
       expect(effectRuns).toBe(1);
       expect(memoRuns).toBe(1);
+      // Every listener ran inside the effect or memo, so the checks below
+      // test real reads and registrations, not missing ones.
+      expect(listenerCalls).toEqual({ focus: 1, memoPing: 1, ping: 1 });
 
       // Signal reads inside synchronous listeners must not subscribe the
       // effect or memo that dispatched the event.

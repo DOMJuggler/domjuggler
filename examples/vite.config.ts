@@ -4,10 +4,11 @@ import { defineConfig } from 'vite';
 const fromHere = (path: string): string =>
   fileURLToPath(new URL(path, import.meta.url));
 
-// Dev-only config. Examples import the public package specifiers
-// (`domjuggler`, `domjuggler/core`, ...) and these aliases resolve them to the
-// library source, so the examples both run with live reload and exercise the
-// real public API surface.
+// Serves (`examples:dev`) and builds (`examples:build`) the example pages.
+// Examples import the public package specifiers (`domjuggler`,
+// `domjuggler/core`, ...) and these aliases resolve them to the library source,
+// so the examples both run with live reload and exercise the real public API
+// surface.
 export default defineConfig({
   root: fromHere('.'),
   // Relative asset URLs plus relative page links keep the built examples

@@ -233,6 +233,11 @@ Removal rules:
 - everything else is converted to string and set
 - `""` sets an empty attribute
 
+That includes `true`, which is written as `"true"` on purpose. A boolean
+attribute like `disabled` is on whatever its value is, and attributes that read
+their value need the text: `aria-hidden=""` hides nothing, and `draggable=""`
+does not make an element draggable.
+
 `attr()` removes the attribute when the resolved value is `false`, `null`, or
 `undefined`, which is what you want for boolean attributes like `disabled`. ARIA
 states are different: `aria-hidden`, `aria-expanded`, `aria-checked`, and friends

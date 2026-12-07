@@ -13,7 +13,7 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   minify: true,
   clean: true, // only cleans dist/standalone
   sourcemap: false,
-  dts: false, // JS-only drop-in; types are reused, see note
+  dts: false, // JS only; package.json maps its types to dist/index.d.ts
 });
 
 export default config;

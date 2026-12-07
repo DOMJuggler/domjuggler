@@ -107,6 +107,22 @@ describe('core reactivity', () => {
     expect(parsedRuns).toBe(3);
   });
 
+  test('a memo that keeps returning undefined does not rerun its readers', () => {
+    const [names, setNames] = signal(['Ada', 'Grace']);
+    const admin = memo(() => names().find((name) => name === 'Root'));
+    const seen: Array<string | undefined> = [];
+
+    effect(() => {
+      seen.push(admin());
+    });
+
+    setNames(['Linus']); // still no match: its reader does not rerun
+    expect(seen).toEqual([undefined]);
+
+    setNames(['Root']);
+    expect(seen).toEqual([undefined, 'Root']);
+  });
+
   test('function-valued signals use the updater wrapper convention', () => {
     const initial = (): number => 1;
     const next = (): number => 2;
@@ -861,6 +877,40 @@ describe('core reactivity', () => {
     ]);
   });
 
+  test('untrack restores tracking after it returns or throws', () => {
+    const [ignored, setIgnored] = signal(0);
+    const [afterReturn, setAfterReturn] = signal(0);
+    const [afterThrow, setAfterThrow] = signal(0);
+    let runs = 0;
+
+    const stop = effect(() => {
+      runs += 1;
+      untrack(() => ignored());
+      afterReturn();
+
+      try {
+        untrack(() => {
+          throw new Error('untracked failure');
+        });
+      } catch {
+        // Swallowed: only the tracking state after the throw matters here.
+      }
+
+      afterThrow();
+    });
+
+    setIgnored(1); // read inside untrack: the effect does not rerun
+    expect(runs).toBe(1);
+
+    setAfterReturn(1); // read after untrack returned: the effect reruns
+    expect(runs).toBe(2);
+
+    setAfterThrow(1); // read after untrack threw: the effect reruns
+    expect(runs).toBe(3);
+
+    stop();
+  });
+
   test('effect cleanups run before reruns and on disposal', () => {
     const [count, setCount] = signal(0);
     const calls: string[] = [];
@@ -915,6 +965,38 @@ describe('core reactivity', () => {
     dispose();
 
     expect(calls).toEqual(['run 0', 'cleanup 0', 'run 1', 'cleanup 1']);
+  });
+
+  test('an effect rerun disposes the effects and roots its previous run created', () => {
+    const [mode, setMode] = signal(0);
+    const [count, setCount] = signal(0);
+    const innerRuns: number[] = [];
+    const rootCleanups: number[] = [];
+
+    const stop = effect(() => {
+      const run = mode();
+
+      effect(() => {
+        innerRuns.push(count());
+      });
+
+      root(() => {
+        onCleanup(() => {
+          rootCleanups.push(run);
+        });
+      });
+    });
+
+    setMode(1); // the outer effect reruns: run 0's effect and root are disposed
+    setMode(2);
+    expect(rootCleanups).toEqual([0, 1]);
+
+    innerRuns.length = 0;
+    setCount(1); // only the effect from the latest run is still alive
+    expect(innerRuns).toEqual([1]);
+
+    stop();
+    expect(rootCleanups).toEqual([0, 1, 2]);
   });
 
   test('root disposal tears down owned effects', () => {

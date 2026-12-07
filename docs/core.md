@@ -192,9 +192,10 @@ text(label, () => data().name);
 text(label, () => data()?.name ?? "");
 ```
 
-If that computation is a memo, guard inside the memo itself: a `try`/`catch`
-around reading it does not help in a binding, an `effect()`, or another memo,
-because the reader reruns the memo before its own code runs.
+If that computation is a memo, guard inside the memo itself. A `try`/`catch`
+around reading it may catch the error on the first run, but not later: when the
+memo's inputs change, the reader (a binding, an `effect()`, or another memo)
+reruns the memo before its own code runs, so the error skips the `catch`.
 
 ## `batch(fn)`
 
