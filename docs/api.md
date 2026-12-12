@@ -938,6 +938,9 @@ runtime.dispose(chart); // hydrate() returns no cleanup: dispose() stops it
 ```
 
 - After a failure, calling `hydrate()` again retries.
+- An island disposed before it starts never starts, and its promise resolves
+  rather than rejects, unless its module was already loading: then a failed
+  load still rejects it, and a load that never settles leaves it pending.
 - It skips the check that the element is in the page, so an island can start
   before you insert its element.
 - If a `scan()` found the element first, the island stays that scan's: its

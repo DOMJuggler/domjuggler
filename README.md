@@ -159,11 +159,11 @@ Gzipped and minified, counting each entry's full import closure:
 
 | Import | Gzip |
 | --- | --- |
-| `domjuggler` — everything | 8.13 KB |
-| `domjuggler/core` — reactivity only | 2.93 KB |
-| `domjuggler/dom` | 5.96 KB |
-| `domjuggler/islands` | 2.52 KB |
-| `domjuggler/standalone` — single file, no bundler | 6.70 KB |
+| `domjuggler` — everything | 8.16 KB |
+| `domjuggler/core` — reactivity only | 2.97 KB |
+| `domjuggler/dom` | 5.98 KB |
+| `domjuggler/islands` | 2.53 KB |
+| `domjuggler/standalone` — single file, no bundler | 6.71 KB |
 
 Each split entry is the sum of its separately gzipped files, while
 `domjuggler/standalone` is the same code gzipped as one file — which is why
@@ -198,7 +198,9 @@ budgets gate CI — smallness is a product claim, not an accident.
 - `domjuggler/dom`
 - `domjuggler/islands`
 - `domjuggler/standalone` (the same public surface as `domjuggler`, built as a
-  single self-contained file for no-bundler use)
+  single self-contained file for no-bundler use). It has its own copy of the
+  reactive graph, so never mix it with the other entries on one page: their
+  signals and effects would not see each other.
 
 The browser cannot resolve the bare `"domjuggler"` specifier on its own. Without
 a bundler, use a CDN, copy `dist/standalone/domjuggler.js` into your site, or set

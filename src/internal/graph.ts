@@ -52,6 +52,12 @@ export interface MemoNode<T> {
   // change even when it equals the value from before the error.
   failed: boolean;
   hasValue: boolean;
+  // True while recomputeMemo() runs the previous run's cleanups. They belong to
+  // that run, so an untracked read from them gets its value, as after disposal,
+  // instead of starting a second computation that the first would then
+  // duplicate. A computation that reads it meanwhile needs the next value, so
+  // that read is circular.
+  clearing: boolean;
   state: NodeState;
   value: T | undefined;
   version: number;
@@ -116,6 +122,7 @@ export function createSignal<T>(initial: T): [Accessor<T>, Setter<T>] {
 export function createMemo<T>(fn: () => T): Accessor<T> {
   const owner = createOwner();
   const node: MemoNode<T> = {
+    clearing: false,
     failed: false,
     fn,
     hasValue: false,
@@ -260,7 +267,10 @@ function isDisposed(node: ComputationNode): boolean {
 }
 
 function readMemo<T>(node: MemoNode<T>): T {
-  if (node.state === 'disposed') {
+  // A disposed memo serves its cached value, and so does a clearing one read
+  // untracked (see MemoNode.clearing). Only the disposed one can lack a value:
+  // the cleanups a clearing memo runs come from a run that succeeded.
+  if (node.state === 'disposed' || (node.clearing && !getActiveComputation())) {
     if (!node.hasValue) {
       throw new Error('Cannot read a disposed memo.');
     }
@@ -317,7 +327,11 @@ function ensureMemo<T>(node: MemoNode<T>): boolean {
     return false;
   }
 
-  if (node.state === 'running') {
+  // readMemo() answers an untracked read of a clearing memo itself, so a
+  // computation's read or a dependency check gets here: a memo or effect that
+  // depends on this one, run from its cleanups, needs the value those cleanups
+  // are still clearing the way for.
+  if (node.state === 'running' || node.clearing) {
     throw new Error('Circular reactive update detected.');
   }
 
@@ -374,7 +388,13 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
   }
 
   try {
-    clearOwner(node.owner);
+    node.clearing = true;
+
+    try {
+      clearOwner(node.owner);
+    } finally {
+      node.clearing = false;
+    }
 
     // Those cleanups are user code and may dispose the owner this memo belongs
     // to. Stop before claiming 'running' or computing: the owner no longer

@@ -1,6 +1,7 @@
 import type { Accessor, Cleanup, MaybeAccessor } from '../core/types.js';
 import { runInNeutralContext } from '../internal/execution-context.js';
 import { createEffect } from '../internal/graph.js';
+import { getOwner } from '../internal/owner.js';
 import { noop } from '../internal/utils.js';
 
 export function bindValue<T>(
@@ -23,11 +24,18 @@ export function bindValue<T>(
   const accessor = value as Accessor<T>;
 
   // A binding survives an error after its first run: when the accessor or the
-  // write throws, the error still surfaces, the element keeps its last value,
-  // and the binding runs again on the next change. Its write is the only side
-  // effect, which is why bindings get this and effect() bodies do not.
+  // write throws, the error still surfaces, nothing more is written (though a
+  // setter may have changed the element before it threw), and the binding runs
+  // again on the next change. Its write is the only side effect, which is why
+  // bindings get this and effect() bodies do not.
   return createEffect(() => {
     const resolved = accessor();
+
+    // The accessor is user code and may have disposed this binding's scope,
+    // whose cleanups have then run. Writing now would undo what they restored.
+    if (getOwner()?.disposed) {
+      return;
+    }
 
     runInNeutralContext(() => {
       write(resolved);

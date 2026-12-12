@@ -445,11 +445,14 @@ function reconcile<Item, Key>(
   isLive: () => boolean,
 ): Row<Item, Key>[] {
   const newLength = items.length;
-  const newKeys = items.map((item, index) => keyFn(item, index));
+  const newKeys: Key[] = [];
   const uniqueKeys = new Set<Key>();
 
-  for (let index = 0; index < newKeys.length; index += 1) {
-    const rowKey = newKeys[index] as Key;
+  // An index loop, not items.map(), which skips the holes of a sparse array
+  // and would leave those rows keyless. A hole is an `undefined` item, as in
+  // the rest of reconciliation.
+  for (let index = 0; index < newLength; index += 1) {
+    const rowKey = keyFn(items[index] as Item, index);
 
     if (uniqueKeys.has(rowKey)) {
       throw new Error(
@@ -458,6 +461,7 @@ function reconcile<Item, Key>(
     }
 
     uniqueKeys.add(rowKey);
+    newKeys.push(rowKey);
   }
 
   const result: (Row<Item, Key> | undefined)[] = Array.from(

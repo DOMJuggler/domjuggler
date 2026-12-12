@@ -45,7 +45,8 @@ Treat these names as dangerous (the list is not complete):
 - Event handlers: `onclick` and the other `on*` names. Never bind them to
   untrusted input.
 - HTML: `innerHTML`, `outerHTML`, `srcdoc`.
-- Scripts: a `<script>` element's `src` or its text.
+- Scripts: a `<script>` element's `src` or its text, which `text()` writes
+  too.
 - Anything else that turns a string into DOM.
 
 On a page that enforces Trusted Types, binding a plain string to a protected
@@ -53,7 +54,8 @@ property such as `innerHTML` throws an error. The error comes from inside
 domjuggler, because domjuggler makes the write for you. That is Trusted Types
 blocking your value, not a domjuggler bug.
 
-Trusted Types does not protect URL attributes, so you still need to check URLs
+Trusted Types protects script URLs, such as a `<script>` element's `src`, but
+not other URL attributes such as `href`, so you still need to check URLs
 yourself.
 
 ### Island names and props come from the page

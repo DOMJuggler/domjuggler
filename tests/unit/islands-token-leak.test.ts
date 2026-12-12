@@ -2,12 +2,13 @@ import { describe, expect, test } from 'vitest';
 import { createIslandRuntime } from '../../src/islands/index.js';
 import { gc, isCollected } from './gc.js';
 
-// Heap-retention guard for the islands runtime: a failed or no-op hydration must
-// not pin its element in the runtime's internal `tokens` map. Like the other
-// retention probes it runs in Node with --expose-gc (wired into the unit
+// Heap-retention guards for the islands runtime: a failed or no-op hydration
+// must not pin its element in the runtime's internal `tokens` map, nor a
+// disposed one whose module never resolves in `pending`. Like the other
+// retention probes they run in Node with --expose-gc (wired into the unit
 // project's fork in vitest.config.ts), where collection is
 // deterministic — the browser harness retains test objects too aggressively for
-// a reliable WeakRef check. The failure path only reads getAttribute, so a fake
+// a reliable WeakRef check. These paths only read getAttribute, so a fake
 // element is enough; no DOM environment is needed.
 
 describe('islands token retention', () => {
@@ -41,6 +42,39 @@ describe('islands token retention', () => {
 
       // Touch the runtime after the check so it cannot be collected early, which
       // would make `tokens` retention unobservable.
+      expect(typeof runtime.destroy).toBe('function');
+    },
+  );
+
+  test.skipIf(typeof gc !== 'function')(
+    'a disposed hydration whose module never resolves retains no reference to its element',
+    async () => {
+      // Nothing outside the runtime holds this promise, and it never settles,
+      // so the hydration task stays pending for as long as the test runs.
+      const runtime = createIslandRuntime({
+        onError: () => {},
+        resolve: () => new Promise<never>(() => {}),
+      });
+
+      const ref = await (async () => {
+        const element = {
+          getAttribute: () => 'demo',
+        } as unknown as Element;
+
+        void runtime.hydrate(element);
+
+        // Let the task reach resolve() before the generation is disposed.
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+        runtime.dispose(element);
+
+        return new WeakRef(element);
+      })();
+
+      expect(await isCollected(ref)).toBe(true);
+
+      // As above: the runtime must outlive the check.
       expect(typeof runtime.destroy).toBe('function');
     },
   );

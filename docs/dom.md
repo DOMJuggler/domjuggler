@@ -728,9 +728,9 @@ All DOM write helpers use this rule:
 - accessor value: create an effect, update when dependencies change, return
   effect cleanup
 - an accessor or write that throws on an update: the error surfaces from the
-  write that triggered it, the element keeps its last value, and the binding
-  runs again on the next change; a throw on the first run makes the helper
-  throw instead
+  write that triggered it, the element keeps its last value (a write that
+  throws partway keeps what it changed), and the binding runs again on the next
+  change; a throw on the first run makes the helper throw instead
 
 ```js
 const label = document.querySelector("#status");

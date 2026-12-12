@@ -360,18 +360,18 @@ async function replaceResults() {
   // Sanitize HTML you did not author before it touches the live DOM.
   const fragment = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
 
+  // Release the previous batch before its elements leave the DOM: the runtime
+  // holds hydrated elements until a scan cleanup, dispose(), or destroy()
+  // lets go, so removing them alone would strand their islands. Release it
+  // first, too: if an outgoing cleanup throws, nothing new has started yet.
+  cleanupResults();
+
   // Scan the fragment, not the container. Appending it empties it, so this is
   // the only moment the inserted subtree is addressable on its own — and a
   // plain DocumentFragment is the one detached root a scanned island may
   // hydrate from before insertion.
-  const cleanupInserted = runtime.scan(fragment);
-
-  // Release the previous batch before its elements leave the DOM: the runtime
-  // holds hydrated elements until a scan cleanup, dispose(), or destroy()
-  // lets go, so removing them alone would strand their islands.
-  cleanupResults();
+  cleanupResults = runtime.scan(fragment);
   results.replaceChildren(fragment);
-  cleanupResults = cleanupInserted;
 }
 ```
 

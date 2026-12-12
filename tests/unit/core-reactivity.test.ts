@@ -595,6 +595,65 @@ describe('core reactivity', () => {
     expect(read()).toBe(0);
   });
 
+  test("a memo's cleanup that reads the memo gets its own run's value and starts no second run", () => {
+    const [id, setId] = signal(0);
+    const [tick, setTick] = signal(0);
+    const runs: number[] = [];
+    const seenByCleanup: number[] = [];
+    const childRuns: string[] = [];
+    let current!: () => number;
+
+    current = memo(() => {
+      const value = id();
+      runs.push(value);
+
+      onCleanup(() => {
+        seenByCleanup.push(current());
+      });
+
+      effect(() => {
+        childRuns.push(`${value}:${tick()}`);
+      });
+
+      return value;
+    });
+
+    expect(current()).toBe(0);
+    setId(1);
+    expect(current()).toBe(1);
+
+    // One computation per change, and the cleanup saw the run it belongs to.
+    expect(runs).toEqual([0, 1]);
+    expect(seenByCleanup).toEqual([0]);
+
+    // Only the current run's child effect is live.
+    childRuns.length = 0;
+    setTick(1);
+    expect(childRuns).toEqual(['1:1']);
+  });
+
+  test('a memo whose cleanup throws fails that recompute and recovers on the next read', () => {
+    const [value, setValue] = signal(0);
+
+    const read = memo(() => {
+      const current = value();
+
+      onCleanup(() => {
+        if (current === 0) {
+          throw new Error('cleanup failed');
+        }
+      });
+
+      return current;
+    });
+
+    expect(read()).toBe(0);
+    setValue(1);
+
+    expect(() => read()).toThrow('cleanup failed');
+    expect(read()).toBe(1);
+  });
+
   test('an effect whose own cleanup disposes its owner stops quietly', () => {
     const [tick, setTick] = signal(0);
     let runs = 0;
@@ -1850,6 +1909,90 @@ describe('core reactivity', () => {
     expect(() => {
       read();
     }).toThrow('Circular reactive update detected.');
+  });
+
+  test("reading a dependent memo from a memo's cleanup is circular", () => {
+    const [value, setValue] = signal(0);
+    let derived!: () => number;
+
+    const source = memo(() => {
+      const current = value();
+
+      onCleanup(() => {
+        derived();
+      });
+
+      return current;
+    });
+
+    derived = memo(() => source() * 10);
+
+    expect(derived()).toBe(0);
+    setValue(1);
+
+    // derived needs the value source is about to compute, so the cleanups
+    // that run first cannot have it.
+    expect(() => derived()).toThrow('Circular reactive update detected.');
+  });
+
+  test("a memo first computed from a memo's cleanup cannot read that memo, and nothing stays stale", () => {
+    const [n, setN] = signal(0);
+    let twice!: () => number;
+
+    const source = memo(() => {
+      const value = n();
+
+      if (value === 0) {
+        onCleanup(() => {
+          twice();
+        });
+      }
+
+      return value;
+    });
+
+    twice = memo(() => source() * 2);
+
+    expect(source()).toBe(0);
+    setN(1);
+    expect(() => source()).toThrow('Circular reactive update detected.');
+
+    expect([source(), twice()]).toEqual([1, 2]);
+    setN(2);
+    expect([source(), twice()]).toEqual([2, 4]);
+  });
+
+  test("a memo recomputed from a memo's cleanup for another change cannot read that memo, and nothing stays stale", () => {
+    const [count, setCount] = signal(0);
+    const [extra, setExtra] = signal(0);
+    let total!: () => number;
+
+    const source = memo(() => {
+      const value = count();
+
+      if (value === 0) {
+        onCleanup(() => {
+          total();
+        });
+      }
+
+      return value;
+    });
+
+    total = memo(() => source() + extra());
+
+    expect(total()).toBe(0);
+
+    // extra leaves total dirty on its own, so the cleanup recomputes it.
+    batch(() => {
+      setExtra(10);
+      setCount(1);
+    });
+    expect(() => source()).toThrow('Circular reactive update detected.');
+
+    expect([source(), total()]).toEqual([1, 11]);
+    setCount(2);
+    expect([source(), total()]).toEqual([2, 12]);
   });
 
   test('a memo writing a signal it depends on throws, and the write still commits', () => {

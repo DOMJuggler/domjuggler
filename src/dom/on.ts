@@ -68,14 +68,10 @@ export function on(
 
   // Removal arguments live in a mutable shell the cleanup empties on first run.
   // Captured directly, a retained handle would pin the target element and the
-  // listener — plus everything it closed over — after removal.
-  const cleanup = removeListenerFor({
-    capture:
-      typeof options === 'boolean' ? options : (options?.capture ?? false),
-    listener,
-    target,
-    type,
-  });
+  // listener — plus everything it closed over — after removal. No capture flag
+  // is kept: addEventListener() is the only reader of `options`, so a getter or
+  // a target that changes them cannot leave the listener behind.
+  const cleanup = removeListenerFor({ listener, target, type });
 
   try {
     onCleanup(cleanup);
@@ -95,7 +91,6 @@ export function on(
 }
 
 interface ListenerState {
-  capture: boolean;
   listener: EventListener | null;
   target: EventTarget | null;
   type: string;
@@ -125,13 +120,16 @@ function listenerFor(
 // state shell, which it clears as it removes the listener.
 function removeListenerFor(state: ListenerState): Cleanup {
   return () => {
-    const { capture, listener, target, type } = state;
+    const { listener, target, type } = state;
 
     state.listener = null;
     state.target = null;
 
+    // The listener belongs to this call alone, so removing it in both phases
+    // removes exactly its one registration, whichever phase that was.
     if (target && listener) {
-      target.removeEventListener(type, listener, capture);
+      target.removeEventListener(type, listener, true);
+      target.removeEventListener(type, listener);
     }
   };
 }

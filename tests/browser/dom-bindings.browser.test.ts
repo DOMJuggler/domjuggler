@@ -791,6 +791,37 @@ describe('DOM bindings', () => {
     expect(reads).toBe(before);
   });
 
+  test('a binding whose accessor disposes its scope writes nothing after the teardown', () => {
+    const [status, setStatus] = signal('open');
+    const label = document.createElement('span');
+    let dispose = (): void => {};
+
+    dispose = enhance(label, () => {
+      text(label, () => {
+        const next = status();
+
+        if (next === 'closing') {
+          dispose();
+        }
+
+        return next;
+      });
+
+      onCleanup(() => {
+        label.textContent = 'Closed';
+      });
+    });
+
+    expect(label.textContent).toBe('open');
+
+    // The scope's cleanup restores the label; the binding must not undo it.
+    setStatus('closing');
+    expect(label.textContent).toBe('Closed');
+
+    setStatus('open');
+    expect(label.textContent).toBe('Closed');
+  });
+
   test('binding cleanups are safe after owner scope cleanup', () => {
     const root = document.createElement('main');
     const label = document.createElement('span');
@@ -1134,25 +1165,50 @@ describe('DOM bindings', () => {
     expect(clicks).toBe(1);
   });
 
-  test('event cleanup snapshots capture when options are mutable', () => {
+  test('event cleanup removes the listener whatever its options do after registration', () => {
     const button = document.createElement('button');
-    const options: AddEventListenerOptions = { capture: false };
     let clicks = 0;
+    const count = (): void => {
+      clicks += 1;
+    };
 
-    const cleanup = on(
-      button,
-      'click',
-      () => {
-        clicks += 1;
+    // Changed by the caller after registration.
+    const mutable: AddEventListenerOptions = { capture: false };
+    const stopMutable = on(button, 'click', count, mutable);
+    mutable.capture = true;
+
+    // A getter that answers differently on a second read.
+    let flips = 0;
+    const stopFlipping = on(button, 'click', count, {
+      get capture() {
+        flips += 1;
+        return flips === 1;
       },
-      options,
-    );
+    });
 
-    options.capture = true;
-    cleanup();
+    // A getter that throws on a second read.
+    let reads = 0;
+    const stopThrowing = on(button, 'click', count, {
+      get capture() {
+        reads += 1;
+
+        if (reads > 1) {
+          throw new Error('capture was read twice');
+        }
+
+        return false;
+      },
+    });
+
+    button.click();
+    expect(clicks).toBe(3);
+
+    stopMutable();
+    stopFlipping();
+    stopThrowing();
     button.click();
 
-    expect(clicks).toBe(0);
+    expect(clicks).toBe(3);
   });
 
   test('the boolean capture shorthand registers a capture listener its cleanup removes', () => {

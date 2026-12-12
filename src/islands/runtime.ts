@@ -189,7 +189,10 @@ export function createIslandRuntime<Props = unknown>(
 
   const selector = options.selector ?? '[data-island]';
   const active = new Map<Element, Cleanup>(); // Cleanup functions for hydrated islands
-  const pending = new Map<Element, HydrationTask>(); // Latest in-flight hydration per element
+  // Latest in-flight hydration per element. Weak, since only get, set, and
+  // delete use it: a request that never settles must not keep its host alive
+  // after the generation is disposed.
+  const pending = new WeakMap<Element, HydrationTask>();
   const scheduled = new Map<Element, ScheduledActivation>(); // Deferred activations
   const tokens = new Map<Element, number>(); // Monotonic tokens to detect stale operations
   let nextToken = 0;
@@ -260,9 +263,9 @@ export function createIslandRuntime<Props = unknown>(
   }
 
   // Invalidates one island generation, cancels its schedule, and runs its active
-  // cleanup. In-flight module resolution stays tracked until it settles. Other
-  // bookkeeping is cleared before teardown so a throwing cleanup cannot leave
-  // the generation half-tracked.
+  // cleanup. In-flight module resolution stays tracked until it settles, but
+  // only weakly (see `pending`). Other bookkeeping is cleared before teardown
+  // so a throwing cleanup cannot leave the generation half-tracked.
   function disposeElement(element: Element, token?: number): void {
     if (token !== undefined && tokens.get(element) !== token) {
       return;

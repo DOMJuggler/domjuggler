@@ -62,10 +62,10 @@ virtual-DOM hydration-mismatch failure mode. See
 ## Lifecycle State Rules
 
 User callbacks can dispose or re-enter the runtime. Code that invokes setup,
-render, cleanup, island option, resolver, or island initialization callbacks,
-or makes a DOM call that runs a custom element's callbacks (a region inserting
-or moving nodes), must therefore re-check its owner, region, or generation
-before committing later work.
+render, binding accessor, cleanup, island option, resolver, or island
+initialization callbacks, or makes a DOM call that runs a custom element's
+callbacks (a region inserting or moving nodes), must therefore re-check its
+owner, region, or generation before committing later work.
 
 Island hydration records its pending generation before `getName` or `resolve`
 can run on the next microtask. Same-element re-entry observes and reuses that
@@ -99,6 +99,13 @@ architectural decision, not a refactor:
   does.** Permanent disposal runs finalizers, recursively disposes child
   owners, then runs user cleanups — so a memo child is finalized before an
   enclosing cleanup can read its cache.
+- **A memo's teardown never starts it again.** Its previous run's cleanups run
+  before it recomputes, and an untracked read of the memo from them gets that
+  run's value, as after disposal. A computation that reads it from there, or a
+  dependency check that reaches it (a memo that depends on it, read from those
+  cleanups), throws `Circular reactive update detected.`: both need the value
+  those cleanups are clearing the way for. Serving them the old value would
+  leave them stale.
 - **Teardown is LIFO, best-effort, first-error-wins**, using an explicit caught
   flag so a thrown `undefined` is never swallowed. It stays LIFO when a cleanup
   disposes an enclosing owner mid-teardown: an owner leaves its parent only
@@ -206,12 +213,13 @@ own. Two boundaries to keep in mind:
 - If an island resolver uses dynamic `import()`, that module load is governed
   by CSP `script-src`, not Trusted Types.
 - The guarantee covers what the library does on its own. `attr()` and `prop()`
-  are fully generic and write whatever you bind: bind a raw string to a
-  TT-covered sink property and enforcement throws from inside the binding
-  write — that is the policy failing closed, not a domjuggler bug. Trusted
-  Types also does not cover URL attributes (`javascript:` URLs), so untrusted
-  URLs still need validation. See [SECURITY.md](../SECURITY.md) for the
-  caller-side rules.
+  are fully generic and write whatever you bind, and `text()` on a `<script>`
+  element writes its script text. Bind a raw string to a TT-covered sink that
+  way and enforcement throws from inside the binding write — that is the
+  policy failing closed, not a domjuggler bug. Trusted Types covers script
+  URLs, such as a `<script>` element's `src` (`TrustedScriptURL`), but not URL
+  attributes in general, such as a link's `href`, so untrusted URLs still need
+  validation. See [SECURITY.md](../SECURITY.md) for the caller-side rules.
 
 ## Testing Shape
 

@@ -176,11 +176,12 @@ budget.
 DOM bindings (`text`, `attr`, `prop`, `classList`, `style`) are the exception.
 A binding whose accessor or write throws on an update skips that update: the
 setter still throws, the element keeps its last value, and the binding runs
-again on the next change, so it recovers when the data does. One that throws on
-its first run makes the call itself throw and is disposed, since it never
-returned a cleanup. A `when()` or `each()` region does not recover: a throwing
-`condition`, `list`, or `key` callback stops it for good — see
-[Region failures](./dom.md#region-failures).
+again on the next change, so it recovers when the data does. A write that throws
+partway, as a custom element's property setter can, keeps what it changed
+before the throw. A binding that throws on its first run makes the call itself
+throw and is disposed, since it never returned a cleanup. A `when()` or
+`each()` region does not recover: a throwing `condition`, `list`, or `key`
+callback stops it for good — see [Region failures](./dom.md#region-failures).
 
 Guarding the computation that can throw keeps the error out of your writes:
 
@@ -348,6 +349,11 @@ Cleanup callbacks run without dependency tracking and without a current owner.
 A signal read during teardown therefore cannot subscribe the effect or memo
 that happened to trigger it, and an `onCleanup()` call made from inside another
 cleanup follows the ownerless rule above and does nothing.
+
+A memo's cleanups run before it recomputes. Reading the memo inside one returns
+the value of the run being cleaned up; it does not start another computation.
+Reading a memo that depends on it there throws
+`Circular reactive update detected.`, because that memo needs the new value.
 
 ## Guarantees
 

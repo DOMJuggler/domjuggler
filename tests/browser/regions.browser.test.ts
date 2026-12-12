@@ -1478,6 +1478,47 @@ describe('each', () => {
     expect(list.root.childNodes).toHaveLength(0);
   });
 
+  test('keys every index of a sparse array, holes included', () => {
+    const root = el('ul');
+    const placeholders: (string | undefined)[] = Array(2);
+    const [items, setItems] =
+      signal<readonly (string | undefined)[]>(placeholders);
+    const keys: number[] = [];
+
+    enhance(root, () => {
+      each(
+        root,
+        items,
+        (_item, index) => index,
+        (item, _index, key) => {
+          keys.push(key);
+          const li = el('li');
+          text(li, () => item() ?? 'loading');
+          return li;
+        },
+      );
+    });
+
+    expect(keys).toEqual([0, 1]);
+    expect([...root.children].map((li) => li.textContent)).toEqual([
+      'loading',
+      'loading',
+    ]);
+
+    // A later sparse list keys its holes the same way.
+    const loaded: (string | undefined)[] = Array(3);
+    loaded[0] = 'a';
+    loaded[2] = 'c';
+    setItems(loaded);
+
+    expect(keys).toEqual([0, 1, 2]);
+    expect([...root.children].map((li) => li.textContent)).toEqual([
+      'a',
+      'loading',
+      'c',
+    ]);
+  });
+
   test('same-key replacement updates the item accessor without re-rendering', () => {
     const root = el('ul');
     const [items, setItems] = signal<readonly { id: number; label: string }[]>([
