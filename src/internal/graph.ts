@@ -607,7 +607,14 @@ function trackSource(source: SourceNode): void {
   }
 
   source.subscribers.add(activeComputation);
-  activeComputation.sources.set(source, source.version);
+
+  // Keep the version from the run's first read. A later read can follow a
+  // write the run made itself, and recording that read's version would hide
+  // the change from the check the write queued: the run began from the old
+  // value, so it must run again.
+  if (!activeComputation.sources.has(source)) {
+    activeComputation.sources.set(source, source.version);
+  }
 }
 
 function cleanupSources(node: ComputationNode): void {

@@ -224,6 +224,75 @@ describe('when', () => {
     ).toEqual(['header', 'footer']);
   });
 
+  test('swaps out a form whose controls are named remove and parentNode', () => {
+    // Each control shadows the form's own property of that name.
+    const root = el('main');
+    const header = el('header');
+    const form = el('form');
+    const removeControl = el('button', 'Remove');
+    const parentControl = el('input');
+    const [show, setShow] = signal(true);
+
+    removeControl.setAttribute('name', 'remove');
+    parentControl.setAttribute('name', 'parentNode');
+    form.append(removeControl, parentControl);
+    root.append(header);
+
+    const stop = enhance(root, () => {
+      when(
+        root,
+        show,
+        () => [form, document.createTextNode('tail')],
+        () => el('p', 'fallback'),
+      );
+    });
+
+    setShow(false);
+    expect([...root.childNodes].map((node) => node.nodeName)).toEqual([
+      'HEADER',
+      '#comment',
+      'P',
+      '#comment',
+    ]);
+
+    stop();
+    expect([...root.childNodes].map((node) => node.nodeName)).toEqual([
+      'HEADER',
+    ]);
+  });
+
+  test('swaps out a branch inside a form whose control is named removeChild', () => {
+    // The control shadows the parent form's own removeChild() method.
+    const form = el('form');
+    const control = el('input');
+    const [show, setShow] = signal(true);
+
+    control.setAttribute('name', 'removeChild');
+    form.append(control);
+
+    const stop = enhance(form, () => {
+      when(
+        form,
+        show,
+        () => [el('div'), document.createTextNode('tail')],
+        () => el('p', 'fallback'),
+      );
+    });
+
+    setShow(false);
+    expect([...form.childNodes].map((node) => node.nodeName)).toEqual([
+      'INPUT',
+      '#comment',
+      'P',
+      '#comment',
+    ]);
+
+    stop();
+    expect([...form.childNodes].map((node) => node.nodeName)).toEqual([
+      'INPUT',
+    ]);
+  });
+
   test('swapping disposes the previous branch scope', () => {
     const root = el('main');
     const [open, setOpen] = signal(true);
@@ -1018,6 +1087,72 @@ describe('each', () => {
 
     expect(list.order()).toEqual(['a', 'c']);
     expect(list.disposed).toEqual(['b']);
+  });
+
+  test('removes a row that is a form whose controls are named remove and parentNode', () => {
+    // Each control shadows the form's own property of that name.
+    const root = el('main');
+    const header = el('header');
+    const [items, setItems] = signal(['a', 'b']);
+
+    root.append(header);
+
+    const stop = enhance(root, () => {
+      each(
+        root,
+        items,
+        (item) => item,
+        (item) => {
+          const form = el('form');
+          const removeControl = el('button', item());
+          const parentControl = el('input');
+
+          removeControl.setAttribute('name', 'remove');
+          parentControl.setAttribute('name', 'parentNode');
+          form.append(removeControl, parentControl);
+          return form;
+        },
+      );
+    });
+
+    setItems(['b']);
+    expect(
+      [...root.querySelectorAll('form')].map((form) => form.textContent),
+    ).toEqual(['b']);
+
+    stop();
+    expect([...root.childNodes].map((node) => node.nodeName)).toEqual([
+      'HEADER',
+    ]);
+  });
+
+  test('removes a row inside a form whose control is named removeChild', () => {
+    // The control shadows the parent form's own removeChild() method.
+    const form = el('form');
+    const control = el('input');
+    const [items, setItems] = signal(['a', 'b']);
+
+    control.setAttribute('name', 'removeChild');
+    form.append(control);
+
+    const stop = enhance(form, () => {
+      each(
+        form,
+        items,
+        (item) => item,
+        (item) => el('p', item()),
+      );
+    });
+
+    setItems(['b']);
+    expect(
+      [...form.querySelectorAll('p')].map((row) => row.textContent),
+    ).toEqual(['b']);
+
+    stop();
+    expect([...form.childNodes].map((node) => node.nodeName)).toEqual([
+      'INPUT',
+    ]);
   });
 
   test('reverse reorders without re-creating rows', () => {

@@ -2147,6 +2147,46 @@ describe('core reactivity', () => {
     stop();
   });
 
+  test('an effect that reads a memo again after writing its source still reruns while the memo output changes', () => {
+    const [count, setCount] = signal(0);
+    const capped = memo(() => Math.min(count(), 2));
+    const seen: number[] = [];
+
+    const stop = effect(() => {
+      seen.push(capped());
+      setCount((current) => (current < 3 ? current + 1 : current));
+      // This read already sees the new value, but the run used the old one
+      // above, so it must run again.
+      capped();
+    });
+
+    expect(count()).toBe(3);
+    expect(seen).toEqual([0, 1, 2]);
+
+    stop();
+  });
+
+  test('an effect that reads a memo again after writing its source still skips rerunning when the memo output stays equal', () => {
+    const [count, setCount] = signal(0);
+    const isEven = memo(() => count() % 2 === 0);
+    let runs = 0;
+
+    const stop = effect(() => {
+      runs += 1;
+
+      if (isEven()) {
+        setCount((current) => current + 2);
+      }
+
+      isEven();
+    });
+
+    expect(count()).toBe(2);
+    expect(runs).toBe(1);
+
+    stop();
+  });
+
   // Checking a memo or effect recomputes its memo sources in read order. One of
   // those recomputes can write a source that was already found unchanged: a
   // cleanup can write a signal read earlier (direct), or a body can write the
@@ -2586,9 +2626,7 @@ describe('core reactivity', () => {
   });
 
   // A proxy for linear draining, not a measurement: it bans the two calls a
-  // front-draining queue would plausibly use, shift() and splice(0, 1). A
-  // blanket splice() ban is not possible, because owner teardown legitimately
-  // calls splice(0) on every effect rerun within the same flush.
+  // front-draining queue would plausibly use, shift() and splice(0, 1).
   test('wide flushes do not remove queue entries from the front', () => {
     const [source, setSource] = signal(0);
     const disposers = Array.from({ length: 32 }, () =>

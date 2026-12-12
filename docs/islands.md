@@ -487,8 +487,11 @@ Two related rules:
 
 - Sanitizing fetched HTML does not make its islands safe on its own:
   sanitizers keep `data-*` attributes, so an injected `data-island` survives
-  DOMPurify. Strip `data-island`/`data-props` from untrusted HTML before
-  calling `scan()` on it, or use the allowlist resolver.
+  DOMPurify. Strip `data-island`/`data-props` before calling `scan()` on HTML
+  that should start no islands, such as user content. When the HTML is meant
+  to start islands, the allowlist limits which modules load, but whoever can
+  write into that HTML still chooses the host element and its props: allow
+  only islands that are safe to start there.
 - `data-props` is parsed with `JSON.parse` — it executes nothing, but it is
   still attacker-supplied data and may be any JSON value, not necessarily an
   object. Treat `props` as `unknown` and validate it in your island's `init()`.

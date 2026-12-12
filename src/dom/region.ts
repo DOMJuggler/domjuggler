@@ -82,7 +82,6 @@ export function toNodeArray(content: DomContent): Node[] {
 export interface RegionAnchors {
   readonly end: Comment;
   readonly removeAnchors: Cleanup;
-  readonly start: Comment;
 }
 
 // Inserts paired comment anchors into `parent`. Region content lives between
@@ -118,11 +117,7 @@ export function createAnchors(
 
   return {
     end,
-    removeAnchors: () => {
-      start.remove();
-      end.remove();
-    },
-    start,
+    removeAnchors: removerFor([start, end]),
   };
 }
 
@@ -172,6 +167,18 @@ export function moveBefore(
   });
 }
 
+// A named form control can shadow remove, parentNode or removeChild.
+// Use the element prototype only when the node's own method is shadowed.
+// Text and comment nodes keep their native remove().
+function detach(node: Node): void {
+  const child = node as ChildNode;
+  if (typeof child.remove === 'function') {
+    child.remove();
+  } else {
+    Element.prototype.remove.call(child);
+  }
+}
+
 // Module-scope factory: the removal cleanup outlives the render call and is
 // held by the scope's owner for as long as the row/branch is mounted. Building
 // it inline would put it in the same context as `render`, so a live scope would
@@ -180,7 +187,7 @@ export function moveBefore(
 function removerFor(nodes: readonly Node[]): Cleanup {
   return () => {
     for (const node of nodes) {
-      (node as ChildNode).remove();
+      detach(node);
     }
   };
 }
@@ -228,12 +235,13 @@ export function renderScope(
       const inserted: Node[] = [];
       onCleanup(removerFor(inserted));
 
-      // A custom element's callbacks run inside insertBefore() and remove().
-      // They run ownerless, like an on() handler, so a scope the element
-      // starts there is its own rather than this scope's. They may also
-      // dispose the region or an enclosing scope, so stop before the next
-      // insertion needs anchors that may be gone. An enclosing disposal tears
-      // this scope down before `node` is recorded, so remove it here too.
+      // A custom element's callbacks run inside insertBefore() and
+      // remove(). They run ownerless, like an on() handler, so a scope
+      // the element starts there is its own rather than this scope's. They
+      // may also dispose the region or an enclosing scope, so stop before the
+      // next insertion needs anchors that may be gone. An enclosing disposal
+      // tears this scope down before `node` is recorded, so remove it here
+      // too.
       const committed = runInNeutralContext(() => {
         for (const node of nodes) {
           parent.insertBefore(node, reference);
@@ -241,7 +249,7 @@ export function renderScope(
 
           if (!shouldCommit()) {
             dispose();
-            (node as ChildNode).remove();
+            detach(node);
             return false;
           }
         }
@@ -257,6 +265,4 @@ export function renderScope(
 // Captures the owner active at region-creation time. Branch/item scopes are
 // parented here (not to the controlling effect) so they survive effect reruns
 // and are torn down when the surrounding scope disposes.
-export function captureRegionOwner(): Owner | null {
-  return assertCurrentOwnerActive();
-}
+export { assertCurrentOwnerActive as captureRegionOwner };

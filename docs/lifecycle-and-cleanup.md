@@ -53,13 +53,18 @@ Owner and dependency-tracking context exists only while a callback is on the
 synchronous call stack. It is restored as soon as that callback returns; a
 JavaScript promise does not carry the context across `await`.
 
-For that reason, `effect()`, `root()`, `enhance()`, `mount()`, `when()`, and
-`each()` reject Promise-returning callbacks. Direct async callbacks are rejected
-by TypeScript, and the runtime throws a `TypeError` when JavaScript or a
-`() => void` type hides the promise. Work created synchronously before the
-promise is returned is disposed before the error propagates. The guard cannot
-cancel an async function that has already started, so do not use it as async
-cancellation.
+For that reason, `effect()` and `root()` callbacks, `enhance()` and `mount()`
+setups, and `when()`/`each()` builders reject Promise-returning callbacks.
+Direct async callbacks are rejected by TypeScript, and the runtime throws a
+`TypeError` when JavaScript or a `() => void` type hides the promise. Work
+created synchronously before the promise is returned is disposed before the
+error propagates. The guard cannot cancel an async function that has already
+started, so do not use it as async cancellation.
+
+The runtime does not check a `when()` condition or an `each()` list or key for
+a promise. One there counts as a true condition, an empty list, or a key that
+is new on every update. Keep those functions synchronous too, and let async
+work write a signal they read.
 
 Without this boundary:
 

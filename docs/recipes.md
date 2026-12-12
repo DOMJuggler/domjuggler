@@ -333,7 +333,8 @@ const runtime = createIslandRuntime({
   // Fetched HTML is untrusted, so resolve through an allowlist: no string
   // from the page ever becomes an import path. Sanitizing alone does not
   // cover this — DOMPurify keeps data-* attributes, so an injected
-  // data-island would survive it.
+  // data-island would survive it. These results are meant to start islands,
+  // so list only islands that are safe to start from them.
   resolve: (name) => {
     const load = islands.get(name);
 

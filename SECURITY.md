@@ -84,8 +84,11 @@ const runtime = createIslandRuntime({
 ```
 
 Sanitizers keep `data-*` attributes, so DOMPurify does not remove an injected
-`data-island`. Remove `data-island` and `data-props` from untrusted HTML
-yourself before you `scan()` it.
+`data-island`. If the HTML should start no islands, as with user content,
+remove `data-island` and `data-props` from it yourself before you `scan()` it.
+If it should start some, the list decides which modules load, but whoever can
+write into that HTML still chooses the element and the props. So list only
+islands that are safe to start there.
 
 `data-props` is read with `JSON.parse`, so it cannot run code. But its values
 can still come from an attacker, so check them inside `init()`.
