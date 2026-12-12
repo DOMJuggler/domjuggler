@@ -1180,6 +1180,31 @@ describe('DOM bindings', () => {
     expect(phases).toEqual([Event.CAPTURING_PHASE]);
   });
 
+  test('an options object with capture registers a capture listener its cleanup removes', () => {
+    const parent = document.createElement('div');
+    const button = document.createElement('button');
+    const phases: number[] = [];
+
+    parent.append(button);
+
+    const cleanup = on(
+      parent,
+      'click',
+      (event) => {
+        phases.push(event.eventPhase);
+      },
+      { capture: true },
+    );
+
+    button.click();
+    expect(phases).toEqual([Event.CAPTURING_PHASE]);
+
+    cleanup();
+    button.click();
+
+    expect(phases).toEqual([Event.CAPTURING_PHASE]);
+  });
+
   test('scopes that share a handler keep separate listeners', () => {
     const first = document.createElement('section');
     const second = document.createElement('section');

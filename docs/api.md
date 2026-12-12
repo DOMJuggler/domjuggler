@@ -794,7 +794,10 @@ Every option but `resolve` is optional. Without them, the runtime reads the
 `data-island`, `data-props`, `data-client`, and `data-media` attributes.
 
 ```html
-<div data-island="counter" data-props='{"start": 5}'></div>
+<div data-island="counter" data-props='{"start": 5}'>
+  <button>+1</button>
+  <span>5</span>
+</div>
 <div
   data-island="mobile-menu"
   data-client="media"
@@ -856,7 +859,10 @@ to start as its `data-client` says. Returns a cleanup that stops the islands
 this call found.
 
 ```html
-<div data-island="counter"></div>
+<div data-island="counter">
+  <button>+1</button>
+  <span>0</span>
+</div>
 <div data-island="search" data-client="idle"></div>
 <div data-island="comments" data-client="visible"></div>
 <div
@@ -886,6 +892,7 @@ const template = document.querySelector("#result");
 results.append(template.content.cloneNode(true));
 const stopResults = runtime.scan(results); // the runtime starts the rating
 
+// Later, when these islands are no longer needed:
 stopResults(); // the runtime stops only the islands this scan found
 stopResults(); // already stopped: nothing happens
 stop(); // the runtime stops the rest, started or still waiting
@@ -984,7 +991,10 @@ Stops every island the runtime has found or started: pending starts are
 cancelled, and running islands' cleanups run.
 
 ```html
-<div data-island="counter"></div>
+<div data-island="counter">
+  <button>+1</button>
+  <span>0</span>
+</div>
 <div data-island="comments" data-client="visible"></div>
 ```
 
