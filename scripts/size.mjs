@@ -183,10 +183,17 @@ export async function measureEntries() {
 // recover), took the entry from 8115 B to 8231 B, past the old 8192 B budget,
 // so the raise is required by the changes rather than taken as future
 // headroom.
+//
+// dom raised 2026-12-13 (6144 -> 6400), approved by the maintainer in review
+// of that change. Judging a memo that a nested read recomputed during its own
+// dependency check by that new run's sources, instead of computing it again or
+// marking it failed behind its readers' backs, took the entry from 6141 B to
+// 6163 B, past the old 6144 B budget, so the raise is required by the fix
+// rather than taken as future headroom.
 const budgets = new Map([
   ['domjuggler', 8448],
   ['domjuggler/core', 3072],
-  ['domjuggler/dom', 6144],
+  ['domjuggler/dom', 6400],
   ['domjuggler/islands', 2816],
   ['domjuggler/standalone', 6912],
 ]);

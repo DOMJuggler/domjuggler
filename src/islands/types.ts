@@ -32,11 +32,13 @@ export interface IslandModule<Props = unknown> {
 
 /**
  * Module shape a `resolve` implementation may return — either a named `init`
- * export or a default export that is the init function.
+ * export or a default export that is the init function. A module with both
+ * runs its named `init`, so an `init` beside a default export must be an init
+ * function too.
  */
 export type IslandModuleLike<Props = unknown> =
   | IslandModule<Props>
-  | { default: IslandInit<Props> };
+  | { default: IslandInit<Props>; init?: IslandInit<Props> | undefined };
 
 // Every optional member also admits an explicit `undefined`, which the runtime
 // treats as omitted, so callers compiling with `exactOptionalPropertyTypes` can

@@ -2254,6 +2254,261 @@ describe('core reactivity', () => {
     stopIndirect();
   });
 
+  // A memo body that a check recomputes can write a source of the memo being
+  // checked, then read a memo that depends on it. That read recomputes the
+  // checked memo mid-check, through the branch the write selected. `field`
+  // starts a fresh editable signal whenever its input changes, as a form field
+  // does, and `value` reads that signal. Read `field` at the top level: an
+  // effect reading `value` would validate the chain in another order.
+  function nestedReadDuringCheck(afterRead: 'nothing' | 'write' | 'throw') {
+    const [editing, setEditing] = signal(false);
+    const [revision, setRevision] = signal(0);
+    const [draft, setDraft] = signal('draft');
+    let fieldRuns = 0;
+    // Assigned below; read only once setRevision(1) runs.
+    let value = (): string => '';
+
+    const published = memo(() => {
+      const current = revision();
+
+      if (current === 1) {
+        setEditing(true);
+        untrack(value);
+
+        if (afterRead === 'write') {
+          setDraft('newer draft');
+        } else if (afterRead === 'throw') {
+          throw new Error('old branch failed');
+        }
+      }
+
+      return String(current);
+    });
+    const field = memo(() => {
+      fieldRuns += 1;
+      return signal(editing() ? draft() : published());
+    });
+    value = memo(() => field()[0]());
+
+    return { field, fieldRuns: () => fieldRuns, setRevision, value };
+  }
+
+  test('a memo that a nested read recomputed during its check keeps that value for its readers', () => {
+    const graph = nestedReadDuringCheck('nothing');
+
+    expect(graph.value()).toBe('0');
+
+    graph.setRevision(1);
+    const [read, write] = graph.field();
+    write('edited');
+
+    // A second computation would hand out a signal `value` never subscribed to.
+    expect(read()).toBe('edited');
+    expect(graph.value()).toBe('edited');
+    expect(graph.fieldRuns()).toBe(2);
+  });
+
+  test('a memo that a nested read recomputed during its check still recomputes after a later write', () => {
+    const graph = nestedReadDuringCheck('write');
+
+    expect(graph.value()).toBe('0');
+
+    graph.setRevision(1);
+    const [read, write] = graph.field();
+
+    // The draft write after the nested read marks `field` again.
+    expect(read()).toBe('newer draft');
+    expect(graph.fieldRuns()).toBe(3);
+
+    write('edited');
+
+    expect(graph.value()).toBe('edited');
+  });
+
+  test('a memo that a nested read recomputed during its check keeps that value when the old branch then throws', () => {
+    const graph = nestedReadDuringCheck('throw');
+
+    expect(graph.value()).toBe('0');
+
+    graph.setRevision(1);
+
+    // The error still reaches the read that ran the check.
+    expect(() => graph.field()).toThrow('old branch failed');
+
+    const [read, write] = graph.field();
+    write('edited');
+
+    expect(read()).toBe('edited');
+    expect(graph.value()).toBe('edited');
+    expect(graph.fieldRuns()).toBe(2);
+  });
+
+  test('a memo that a nested read recomputed during its check keeps that value when another memo chooses its branch', () => {
+    const [editing, setEditing] = signal(false);
+    const [revision, setRevision] = signal(0);
+    let fieldRuns = 0;
+    // Assigned below; read only once setRevision(1) runs.
+    let value = (): string => '';
+
+    const published = memo(() => {
+      const current = revision();
+
+      if (current === 1) {
+        setEditing(true);
+        untrack(value);
+      }
+
+      return String(current);
+    });
+    // The nested read recomputes this memo first, so the new field run reads
+    // it at a newer version than the check recorded.
+    const initial = memo(() => (editing() ? 'draft' : published()));
+    const field = memo(() => {
+      fieldRuns += 1;
+      return signal(initial());
+    });
+    value = memo(() => field()[0]());
+
+    expect(value()).toBe('0');
+
+    setRevision(1);
+    const [read, write] = field();
+    write('edited');
+
+    expect(read()).toBe('edited');
+    expect(value()).toBe('edited');
+    expect(fieldRuns).toBe(2);
+  });
+
+  // The nested read fails this time, and the old branch catches its error.
+  function failedNestedRead(failOnce: boolean) {
+    const [editing, setEditing] = signal(false);
+    const [revision, setRevision] = signal(0);
+    const [draft, setDraft] = signal(failOnce ? '42' : 'not json');
+    let attempts = 0;
+    // Assigned below; read only once setRevision(1) runs.
+    let field = (): number => 0;
+
+    const published = memo(() => {
+      const current = revision();
+
+      if (current === 1) {
+        setEditing(true);
+
+        try {
+          untrack(field);
+        } catch {
+          // The old branch carries on without the field.
+        }
+      }
+
+      return current;
+    });
+    field = memo(() => {
+      if (!editing()) {
+        return published();
+      }
+
+      const input = draft();
+      attempts += 1;
+
+      if (failOnce && attempts === 1) {
+        throw new Error('one-time failure');
+      }
+
+      return JSON.parse(input) as number;
+    });
+
+    return { field, setDraft, setRevision };
+  }
+
+  test('a memo whose nested run failed during its check is not served stale', () => {
+    const graph = failedNestedRead(false);
+
+    expect(graph.field()).toBe(0);
+
+    graph.setRevision(1);
+
+    expect(() => graph.field()).toThrow(SyntaxError);
+    expect(() => graph.field()).toThrow(SyntaxError);
+
+    graph.setDraft('99');
+
+    expect(graph.field()).toBe(99);
+  });
+
+  test('a memo whose nested run failed once during its check computes again on that read', () => {
+    const graph = failedNestedRead(true);
+
+    expect(graph.field()).toBe(0);
+
+    graph.setRevision(1);
+
+    expect(graph.field()).toBe(42);
+  });
+
+  // The same switch with a derived draft. Mid-check, the code edits the field
+  // the nested read returned, then changes the raw draft.
+  function derivedDraftDuringCheck(nextRaw: string) {
+    const [editing, setEditing] = signal(false);
+    const [revision, setRevision] = signal(0);
+    const [raw, setRaw] = signal('draft');
+    const draft = memo(() => raw().trim());
+    let fieldRuns = 0;
+
+    const published = memo(() => {
+      const current = revision();
+
+      if (current === 1) {
+        setEditing(true);
+        untrack(field)[1]('typed');
+        setRaw(nextRaw);
+      }
+
+      return String(current);
+    });
+    const field = memo(() => {
+      fieldRuns += 1;
+      return signal(editing() ? draft() : published());
+    });
+    const value = memo(() => field()[0]());
+
+    return { field, fieldRuns: () => fieldRuns, setRevision, value };
+  }
+
+  test('a memo that a nested read recomputed during its check keeps that value when a derived input recomputes equal', () => {
+    const graph = derivedDraftDuringCheck('draft ');
+
+    expect(graph.value()).toBe('0');
+
+    graph.setRevision(1);
+    const [read, write] = graph.field();
+
+    // The trimmed draft did not change, so the edit made mid-check stays.
+    expect(read()).toBe('typed');
+    expect(graph.fieldRuns()).toBe(2);
+
+    write('edited');
+
+    expect(graph.value()).toBe('edited');
+  });
+
+  test('a memo that a nested read recomputed during its check still recomputes when a derived input changes', () => {
+    const graph = derivedDraftDuringCheck('new draft');
+
+    expect(graph.value()).toBe('0');
+
+    graph.setRevision(1);
+    const [read, write] = graph.field();
+
+    expect(read()).toBe('new draft');
+    expect(graph.fieldRuns()).toBe(3);
+
+    write('edited');
+
+    expect(graph.value()).toBe('edited');
+  });
+
   test("memos that keep writing each other's sources fail instead of hanging", () => {
     const [a, setA] = signal(0);
     const [b, setB] = signal(0);
@@ -2282,6 +2537,46 @@ describe('core reactivity', () => {
     setEnabled(true);
 
     expect(() => both()).toThrow('Reactive update depth exceeded.');
+  });
+
+  test('branches that keep recomputing a memo during its own check fail instead of hanging', () => {
+    const [side, setSide] = signal(true);
+    const [a, setA] = signal(0);
+    const [b, setB] = signal(0);
+    // Caps the switches, so a check that never counts them ends with a failed
+    // assertion here rather than a test run that never finishes.
+    let switches = 0;
+    // Assigned below; read only once setA(1) runs.
+    let field = (): number => 0;
+
+    // Each branch, validated as the field's source, switches the field to the
+    // other branch, reads it, then changes that branch's input.
+    const branch = (
+      read: () => number,
+      otherSide: boolean,
+      writeOther: (next: number) => void,
+    ) =>
+      memo(() => {
+        const current = read();
+
+        if (current && ++switches < 5_000) {
+          setSide(otherSide);
+          untrack(field);
+          writeOther(current + 1);
+        }
+
+        return current;
+      });
+    const left = branch(a, false, setB);
+    const right = branch(b, true, setA);
+    field = memo(() => (side() ? left() : right()));
+
+    expect(field()).toBe(0);
+
+    setA(1);
+
+    expect(() => field()).toThrow('Reactive update depth exceeded.');
+    expect(switches).toBeLessThan(5_000);
   });
 
   test('an update-depth failure disposes a later-looping effect permanently', () => {

@@ -185,6 +185,9 @@ export function init(element, props) {}
 export default function init(element, props) {}
 ```
 
+A module that has both runs its named `init`, so TypeScript checks an `init`
+next to a default export as an init function too.
+
 For a host that remains placed, a resolved value without one of these `init`
 shapes is a hydration failure: scheduled hydration reports it through `onError`,
 and a direct `hydrate(element)` call rejects to its caller. If the host was

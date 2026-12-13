@@ -1,5 +1,5 @@
 import type { Cleanup } from '../core/types.js';
-import { scheduleTask } from '../internal/scheduler.js';
+import { noop } from '../internal/utils.js';
 import type { IslandActivationStrategy } from './types.js';
 
 // Must list every member of IslandActivationStrategy; the satisfies clause
@@ -54,7 +54,7 @@ export function scheduleHydration({
   // is not harmless: it joins the generation the cancelling caller adopted and
   // attaches a second error reporter to it, so one failure reaches onError
   // twice. Gate every strategy behind one flag so load() runs at most once and
-  // never after cancellation. `scheduleTask` already guards itself the same way.
+  // never after cancellation.
   let cancelled = false;
 
   const activate = (): void => {
@@ -102,7 +102,8 @@ export function scheduleHydration({
       // Scheduling (rather than calling load() synchronously) keeps activation
       // cancelable and lets the caller register bookkeeping before it fires.
       if (!('IntersectionObserver' in globalThis)) {
-        return cancelWith(scheduleTask(activate));
+        queueMicrotask(activate);
+        return cancelWith(noop);
       }
 
       const observer = new IntersectionObserver(
@@ -136,7 +137,8 @@ export function scheduleHydration({
 
       // Already matches — schedule a load.
       if (media.matches) {
-        return cancelWith(scheduleTask(activate));
+        queueMicrotask(activate);
+        return cancelWith(noop);
       }
 
       // Listen for the query to start matching.
@@ -157,7 +159,8 @@ export function scheduleHydration({
     // 'load' schedules on the microtask queue for near-immediate
     // hydration while still allowing cancellation.
     case 'load':
-      return cancelWith(scheduleTask(activate));
+      queueMicrotask(activate);
+      return cancelWith(noop);
 
     default:
       throw new TypeError('Unknown island activation strategy.');

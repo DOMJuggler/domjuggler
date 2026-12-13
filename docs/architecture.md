@@ -125,7 +125,17 @@ architectural decision, not a refactor:
   may write a signal that a source validated earlier depends on. The node
   becomes clean only after a pass that wrote nothing. Memos that keep writing
   each other's inputs never get there: they fail after 1,000 passes with
-  `Reactive update depth exceeded.`
+  `Reactive update depth exceeded.` That code can also write a source of a
+  memo being checked and then read it, directly or through a memo that depends
+  on it, which recomputes it mid-check. The check then validates the sources
+  of that new run in a new pass, counted toward the same 1,000, so sources it
+  dropped cannot make it compute again and hand its readers a value they never
+  subscribed to. An error from a dropped source still reaches the read that
+  ran the check. A result that is still clean survives it; if a later write
+  invalidated it first, the next read computes the memo again, which can
+  replace state the nested run created, and its readers follow the new result.
+  If the nested run itself failed and that code caught the error, the check
+  computes the memo again, as any read of a failed memo does.
 - **Flush happens only at `batchDepth === 0 && executionDepth === 0`** —
   synchronous outside computations, queued and deduplicated inside them. A
   top-level memo read raises `executionDepth` for its whole dependency check,

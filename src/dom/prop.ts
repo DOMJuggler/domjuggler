@@ -1,28 +1,28 @@
 import type {
   Accessor,
-  AnyCallable,
   Cleanup,
   MaybeAccessor,
+  NonCallable,
 } from '../core/types.js';
 import { bindValue } from './bind.js';
 
 // The runtime reads every directly passed function as an accessor, so the
 // callable members of a property's type require the `() => handler` form — the
-// same rule a signal setter follows, with the same limit: a bare function that
-// also fits as an accessor still type-checks. Non-callable members of the same
-// union (an event-handler property's `null`, say) stay directly assignable. The
-// `0 extends 1 & V` arm keeps `any`-typed property maps permissive.
+// rule a signal setter follows (NonCallable), which also keeps a function from
+// passing as an object value with a required property. The limit is the same
+// too: a bare function that also fits as an accessor still type-checks.
+// Non-callable members of the same union (an event-handler property's `null`,
+// say) stay directly assignable. The `0 extends 1 & V` arm keeps `any`-typed
+// property maps permissive.
 //
-// Keep this one conditional rather than a union such as
+// Keep this a conditional rather than the bare union
 // `Accessor<V> | NonCallable<V>`. A conditional is resolved as a whole once
 // `node` and `name` are inferred; a union's accessor member stays generic at
 // that point, so a literal-returning accessor (`() => 'button'`) widens to
 // `string` and no longer matches a literal-typed property.
 type PropBinding<V> = 0 extends 1 & V
   ? MaybeAccessor<V>
-  : [Extract<V, AnyCallable>] extends [never]
-    ? MaybeAccessor<V>
-    : Accessor<V> | Exclude<V, AnyCallable>;
+  : Accessor<V> | NonCallable<V>;
 
 /**
  * Sets a JavaScript property (not an HTML attribute) on a DOM node — `value`,

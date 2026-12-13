@@ -10,6 +10,7 @@ import {
   clearOwner,
   createOwner,
   disposeOwner,
+  disposerFor,
   type Owner,
   runCleanup,
 } from './owner.js';
@@ -58,6 +59,11 @@ export interface MemoNode<T> {
   // duplicate. A computation that reads it meanwhile needs the next value, so
   // that read is circular.
   clearing: boolean;
+  // Counts computations, equal results included: a run replaces `sources`
+  // even when its value stays the same. hasSourceChanged() compares it around
+  // each memo source it validates, to notice that user code recomputed this
+  // memo mid-check.
+  run: number;
   state: NodeState;
   value: T | undefined;
   version: number;
@@ -74,6 +80,9 @@ export interface EffectNode {
   readonly id: number;
   readonly kind: 'effect';
   readonly owner: Owner;
+  // Never set: an effect does not run during its own dependency check, which
+  // is all MemoNode.run is for.
+  readonly run?: undefined;
   readonly sources: Map<SourceNode, number>;
   queued: boolean;
   state: NodeState;
@@ -128,6 +137,7 @@ export function createMemo<T>(fn: () => T): Accessor<T> {
     hasValue: false,
     kind: 'memo',
     owner,
+    run: 0,
     sources: new Map(),
     state: 'dirty',
     subscribers: new Set(),
@@ -173,15 +183,6 @@ export function createEffect(fn: () => unknown, survive = false): Cleanup {
   node.survive = survive;
 
   return disposerFor(owner);
-}
-
-// See root.ts: keeping this at module scope stops the returned stop handle from
-// sharing a retained context with `node`/`fn`, which would pin the effect body
-// for as long as the handle stays reachable.
-function disposerFor(owner: Owner): Cleanup {
-  return () => {
-    disposeOwner(owner);
-  };
 }
 
 export function runBatch<T>(fn: () => T): T {
@@ -322,9 +323,9 @@ function readMemo<T>(node: MemoNode<T>): T {
   return node.value as T;
 }
 
-function ensureMemo<T>(node: MemoNode<T>): boolean {
+function ensureMemo<T>(node: MemoNode<T>): void {
   if (node.state === 'disposed') {
-    return false;
+    return;
   }
 
   // readMemo() answers an untracked read of a clearing memo itself, so a
@@ -336,18 +337,25 @@ function ensureMemo<T>(node: MemoNode<T>): boolean {
   }
 
   if (node.state === 'clean') {
-    return false;
+    return;
   }
 
   if (node.state === 'check') {
     let changed: boolean;
 
     try {
-      changed = hasSourceChanged(node);
+      // A nested read may also have run this memo and failed, with its error
+      // caught by the code that read it. Then compute it again, as any read
+      // of a failed memo does, rather than call the cached value current.
+      changed = hasSourceChanged(node) || node.failed;
     } catch (error) {
       // An upstream memo threw. Leaving this memo `errored` too means the write
-      // that fixes the upstream data also marks this memo's subscribers.
-      if (!isDisposed(node)) {
+      // that fixes the upstream data also marks this memo's subscribers. A
+      // nested read may have recomputed it first, though (see
+      // hasSourceChanged()): then its value is current and the error belongs
+      // to a source it no longer reads. The cast undoes the narrowing to
+      // 'check', which the check itself can change.
+      if (!isDisposed(node) && (node.state as NodeState) !== 'clean') {
         node.state = 'errored';
         node.failed = true;
       }
@@ -362,23 +370,22 @@ function ensureMemo<T>(node: MemoNode<T>): boolean {
     // recomputing would throw on the nulled `fn` instead of serving the cached
     // value this memo is contractually still allowed to return.
     if (isDisposed(node)) {
-      return false;
+      return;
     }
 
     if (!changed) {
       node.state = 'clean';
-      return false;
+      return;
     }
   }
 
-  return recomputeMemo(node);
+  recomputeMemo(node);
 }
 
-function recomputeMemo<T>(node: MemoNode<T>): boolean {
+function recomputeMemo<T>(node: MemoNode<T>): void {
   const previousValue = node.value;
   const hadValue = node.hasValue;
   const compute = node.fn;
-  let changed: boolean;
 
   // Disposal nulls `fn`, and ensureMemo() never routes a disposed memo here.
   // Fail closed if that invariant ever breaks: reporting "unchanged" would let
@@ -401,14 +408,16 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
     // accepts owned work, so proceeding would throw out of an ordinary read
     // instead of serving the cached value a disposed memo still owes.
     if (isDisposed(node)) {
-      return false;
+      return;
     }
 
     cleanupSources(node);
+    node.run += 1;
     node.state = 'running';
 
     const nextValue = runComputation(node, node.owner, compute);
-    changed = !hadValue || node.failed || !Object.is(previousValue, nextValue);
+    const changed =
+      !hadValue || node.failed || !Object.is(previousValue, nextValue);
     node.failed = false;
 
     node.value = nextValue;
@@ -440,8 +449,6 @@ function recomputeMemo<T>(node: MemoNode<T>): boolean {
 
     throw error;
   }
-
-  return changed;
 }
 
 function runEffect(node: EffectNode): void {
@@ -565,7 +572,18 @@ function hasSourceChanged(node: ComputationNode): boolean {
 
     for (const [source, version] of node.sources) {
       if (source.kind === 'memo') {
+        const run = node.run;
+
         ensureMemo(source);
+
+        // That ran user code, which can write a source of this node and then
+        // read the node, recomputing it mid-check. Its sources are then the
+        // new run's, and the versions read so far say nothing about them. If
+        // this pass wrote anything, the next one checks them, counting toward
+        // the limit below; if not, the new run read them current.
+        if (node.run !== run) {
+          break;
+        }
       }
 
       if (source.version !== version) {

@@ -1,5 +1,5 @@
 import { runWithExecutionContext } from '../internal/execution-context.js';
-import { createOwner, disposeOwner } from '../internal/owner.js';
+import { createOwner, disposerFor } from '../internal/owner.js';
 import { assertSynchronousResult } from '../internal/utils.js';
 import type { Cleanup } from './types.js';
 
@@ -9,16 +9,6 @@ type SynchronousRoot<Result> = ((dispose: Cleanup) => Result) &
     : [Extract<Result, PromiseLike<unknown>>] extends [never]
       ? unknown
       : never);
-
-// Module-scope factory so the returned closure's scope chain holds only
-// `owner`, never the caller's `fn`. Built inline, the two would share one
-// retained context on V8, and a retained dispose handle would pin the whole
-// setup callback and everything it closed over.
-function disposerFor(owner: ReturnType<typeof createOwner>): Cleanup {
-  return () => {
-    disposeOwner(owner);
-  };
-}
 
 /**
  * Creates a reactive ownership root — the top-level boundary that prevents

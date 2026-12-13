@@ -136,6 +136,17 @@ export function clearOwner(owner: Owner): void {
   rethrowFirstError(firstError);
 }
 
+// Module-scope factory for the dispose handles root() and effect() return, so
+// the closure's scope chain holds only `owner`, never the caller's callback.
+// Built inline next to that callback, the two would share one retained
+// context on V8, and a retained handle would pin the whole callback and
+// everything it closed over.
+export function disposerFor(owner: Owner): Cleanup {
+  return () => {
+    disposeOwner(owner);
+  };
+}
+
 // A repeated call while this owner tears down does nothing: the teardown in
 // progress finishes it.
 export function disposeOwner(owner: Owner): void {

@@ -53,8 +53,7 @@ Initial release. It includes:
   PromiseLike result at runtime, observing its rejection rather than letting it
   escape unhandled. Where a value can itself be a function — a signal's value
   or a `prop()` target — the runtime calls any function it is handed, so
-  function values are passed wrapped as `() => fn`, and the types reject a bare
-  one that cannot also be the updater or accessor.
+  function values are passed wrapped as `() => fn`.
 - A guide for AI coding agents, shipped in the package as an
   [Agent Skill](https://agentskills.io) at `skills/domjuggler/SKILL.md`: which
   entry point fits, the habits from similar libraries that compile but fail

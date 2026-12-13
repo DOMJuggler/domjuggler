@@ -681,6 +681,28 @@ describe('islands defaults and discovery', () => {
     runtime.destroy();
   });
 
+  test('runs the named init of a module that also has a default function', async () => {
+    setBody('<div data-island="both-shapes"></div>');
+
+    const initialized: string[] = [];
+    const runtime = createIslandRuntime({
+      resolve: async () => ({
+        default: () => {
+          initialized.push('default');
+        },
+        init: () => {
+          initialized.push('named');
+        },
+      }),
+    });
+
+    await runtime.hydrate(getElement('[data-island]'));
+
+    expect(initialized).toEqual(['named']);
+
+    runtime.destroy();
+  });
+
   test('rejects default object island modules', async () => {
     setBody('<div data-island="default-object"></div>');
 

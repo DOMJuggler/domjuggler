@@ -24,8 +24,10 @@ Values and types can both come from the root entry (it re-exports everything) or
 from the layer entries. Use `import type` for the type-only imports so they are
 erased from the output.
 
-Any reasonably modern `tsconfig.json` works. The only hard requirement is the
-DOM lib — domjuggler is a browser runtime:
+Any reasonably modern `tsconfig.json` works. The hard requirements are the DOM
+lib — domjuggler is a browser runtime — and the ES2015 or later standard
+library, which a `target` or `lib` of ES2015 or later provides. TypeScript 5
+defaults to ES5, so set one of them:
 
 ```json
 {

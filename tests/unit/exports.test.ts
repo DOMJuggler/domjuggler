@@ -75,13 +75,28 @@ describe('public entry points', () => {
       const directDefault: islands.IslandModuleLike = {
         default: () => undefined,
       };
+      const bothShapes: islands.IslandModuleLike = {
+        default: () => undefined,
+        init: () => undefined,
+      };
 
       const nestedDefault: islands.IslandModuleLike = {
         // @ts-expect-error default objects with init are not supported.
         default: { init: () => undefined },
       };
 
-      void [named, directDefault, nestedDefault];
+      // A variable, not a fresh literal, so the check is structural, as for
+      // the namespace an import() resolves to.
+      const helperBesideDefault = {
+        default: (element: Element) => {
+          element.setAttribute('data-ready', '');
+        },
+        init: (database: { connect(): void }) => database.connect(),
+      };
+      // @ts-expect-error the named init runs first, so it must be an init function too.
+      const conflicting: islands.IslandModuleLike = helperBesideDefault;
+
+      void [named, directDefault, bothShapes, nestedDefault, conflicting];
     };
 
     expect(assertTypes).toBeTypeOf('function');
@@ -414,6 +429,8 @@ describe('public entry points', () => {
     interface Widget {
       // biome-ignore lint/complexity/noBannedTypes: the broad Function shape is exactly what this regression guards.
       broad: Function | null;
+      // Every function has a `name`, so this shape is one a function fits.
+      config: { name: string };
       onSelect: ((value: string) => void) | null;
       state: 'idle' | 'ready';
     }
@@ -429,6 +446,8 @@ describe('public entry points', () => {
       dom.prop(widget, 'broad', null);
       dom.prop(widget, 'broad', () => handler);
       dom.prop(button, 'onclick', null);
+      dom.prop(widget, 'config', { name: 'grid' });
+      dom.prop(widget, 'config', () => ({ name: 'list' }));
 
       // Allowed: a literal-returning accessor keeps its literal type. This
       // regressed once, when the binding type was split into a union.
@@ -445,6 +464,9 @@ describe('public entry points', () => {
       dom.prop(button, 'onclick', (event: MouseEvent) => {
         void event;
       });
+
+      // @ts-expect-error a function never passes as an object value with a required property, so it must return the property's type.
+      dom.prop(widget, 'config', () => 1);
     };
 
     expect(assertTypes).toBeTypeOf('function');
@@ -465,6 +487,8 @@ describe('public entry points', () => {
       const [, setHandler] = core.signal<(() => void) | null>(null);
       const [, setFormat] = core.signal<(n: number) => string>(format);
       const [, setBroad] = core.signal<Broad>(null);
+      // Every function has a `name`, so this shape is one a function fits.
+      const [, setUser] = core.signal({ name: 'Ada' });
 
       // Allowed: plain values, updaters, and wrapped function values.
       setCount(1);
@@ -473,6 +497,8 @@ describe('public entry points', () => {
       setHandler(() => handler);
       setFormat(() => format);
       setBroad(() => handler);
+      setUser({ name: 'Grace' });
+      setUser((user) => ({ name: user.name.toUpperCase() }));
 
       // @ts-expect-error a bare callback would run as the updater, not be stored.
       setHandler(handler);
@@ -482,6 +508,9 @@ describe('public entry points', () => {
 
       // @ts-expect-error a bare value on a broad Function signal must be wrapped too.
       setBroad(handler);
+
+      // @ts-expect-error a function never passes as an object value with a required property, so an updater must return the signal's type.
+      setUser((user) => user.name.toUpperCase());
 
       function reset<T extends number>(set: core.Setter<T>, value: T): T {
         // @ts-expect-error a type parameter defers the check, even under a constraint.
