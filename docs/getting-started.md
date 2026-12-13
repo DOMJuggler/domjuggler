@@ -303,10 +303,12 @@ see
 
 `resolve` is the one part of this that depends on your build. Keep the static
 part of the specifier **relative** (`./islands/…`): on Vite that is what lets the
-build find the island sources and emit a chunk for each. The same pattern with an
-**absolute** `/islands/…` path is the static-host form, where you serve those
-files at that URL yourself; using it under Vite is the usual first-run failure —
-it warns, emits no island chunk, and the request 404s.
+build find the island sources and emit a chunk for each. Its extension has to
+match theirs too: islands written in TypeScript need `` `./islands/${name}.ts` ``,
+or the build finds none of them and every import fails at runtime. The same
+pattern with an **absolute** `/islands/…` path is the static-host form, where
+you serve those files at that URL yourself; using it under Vite is the usual
+first-run failure — it warns, emits no island chunk, and the request 404s.
 
 An explicit map avoids the question entirely. It needs no build-tool support for
 variable imports, so it is the portable choice — on plain Rollup, the pattern

@@ -354,9 +354,24 @@ const results = document.querySelector("#results");
 // page scan above activated them; this handle is what releases them when the
 // first replacement removes their DOM.
 let cleanupResults = runtime.scan(results);
+// Counts calls, so a slower, older response cannot replace a newer one.
+let latestRequest = 0;
 
 async function replaceResults() {
-  const html = await fetch("/results").then((response) => response.text());
+  const request = ++latestRequest;
+  const response = await fetch("/results");
+  const html = await response.text();
+
+  // A newer call started while this one waited, and its results win.
+  if (request !== latestRequest) {
+    return;
+  }
+
+  // fetch() resolves on an HTTP error too: keep the working results instead
+  // of replacing them with an error page.
+  if (!response.ok) {
+    throw new Error(`Request failed with ${response.status}`);
+  }
 
   // Sanitize HTML you did not author before it touches the live DOM.
   const fragment = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
@@ -375,6 +390,11 @@ async function replaceResults() {
   results.replaceChildren(fragment);
 }
 ```
+
+The `response.ok` check and the request counter keep an error page or an
+out-of-date response from replacing islands that work.
+[Cancellable Async Work](#cancellable-async-work) shows how to abort the older
+request as well.
 
 Every `scan()` handle is a snapshot of the generations *that call* discovered.
 `cleanupPage()` therefore covers the islands present when the page was scanned,

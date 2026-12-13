@@ -90,7 +90,13 @@ stopped work rather than garbage-collection timing.
 ## Internal Invariants
 
 The rules the implementation relies on. Changing any of them is an
-architectural decision, not a refactor:
+architectural decision, not a refactor.
+
+Some of these rules cover a memo whose own code writes a signal, disposes its
+owner, or reads the memo from its cleanups, and a reader that catches a memo's
+error. For those cases they describe best-effort behavior, not a promise:
+memos are meant to be pure (see [Core Reactivity](./core.md#memofn)), so what
+such a memo's readers see is not guaranteed.
 
 - **Module-singleton state** (`activeComputation` and `activeOwner` in
   `execution-context.ts`; `batchDepth`, `executionDepth`, `effectQueue`, and

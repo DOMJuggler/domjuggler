@@ -75,6 +75,12 @@ These were decided, not overlooked — do not "fix" them without a new decision:
   deterministic complexity properties are locked by tests.
 - **Size budgets do gate.** Smallness is a product claim, so raising a budget
   in `scripts/size.mjs` is a reviewed decision, not a way to silence CI.
+- **No consistency guarantees for side effects inside memos.** Memos are pure
+  by contract (`docs/core.md`). A memo that writes a signal, disposes its
+  owner, or reads itself from its cleanups, and a reader that catches a memo's
+  error, get best-effort behavior. A case where such a memo's reader ends up
+  stale is not a bug to fix with a new graph rule: each rule added for these
+  cases opened the next combination.
 
 ## Agent Workflow and Change Discipline
 

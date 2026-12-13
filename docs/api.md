@@ -88,6 +88,9 @@ doubled(); // logs "computing", returns 10
 - `memo()` returns no cleanup: a memo created outside `enhance()`, `mount()`,
   or `root()` stays subscribed to its signals for as long as they live.
 - Only reads before the first `await` are tracked, so keep it synchronous.
+- Keep it pure: write signals or dispose scopes in an `effect()` or an event
+  handler instead. A memo that does either still runs, but which value its
+  readers see is not promised.
 - When the new result is equal (by `Object.is`), nothing that reads it reruns.
 
 More: [Core reactivity](./core.md#memofn) ·
@@ -781,8 +784,9 @@ export const runtime = createIslandRuntime({
   `resolve(name, element)`. The other options are under
   [Runtime Options](#runtime-options).
 - Keep the start of the import path relative, as in `./islands/${name}.js`, so
-  Vite builds a chunk for each island. An absolute `/islands/…` path is for a
-  static host with no build step.
+  Vite builds a chunk for each island, and end it with your island files'
+  extension: `.ts` for TypeScript, or Vite finds none of them. An absolute
+  `/islands/…` path is for a static host with no build step.
 
 More: [Runtime Bootstrap](./islands.md#runtime-bootstrap) ·
 [Resolver Specifiers](./islands.md#resolver-specifiers) ·

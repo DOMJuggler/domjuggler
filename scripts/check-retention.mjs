@@ -137,9 +137,10 @@ function firstItemRef(list) {
 }
 
 // An island host that scan() discovers as its own root, as in the unit suite.
-// scan() keeps that root out of every closure it builds, only because a helper
-// schedules the islands in a plain loop; a minifier that inlined the helper as
-// a closure would let a retained scan() handle pin the whole scanned subtree.
+// A helper schedules the islands in a plain loop and a module-scope factory
+// builds the handle, so no closure next to the handle captures that root or
+// the runtime. A minifier that inlined either back into scan() could let a
+// retained scan() handle pin the scanned subtree or the whole runtime.
 function createFakeIsland() {
   return {
     getAttribute: (name) => (name === 'data-island' ? 'retention' : null),
@@ -374,6 +375,23 @@ function buildProbes(api) {
         const cleanup = runtime.scan(element);
         runtime.destroy();
         return { handle: [cleanup, runtime], ref: new WeakRef(element) };
+      },
+    ],
+    [
+      'a called scan() handle releases its runtime and its resolver',
+      () => {
+        // Only the resolver captures the payload. The handle alone is kept.
+        const { fn, ref } = capturing('scan-runtime');
+        const runtime = createIslandRuntime({
+          resolve: () => {
+            fn();
+            return resolveIsland();
+          },
+        });
+        const cleanup = runtime.scan(createFakeIsland());
+        cleanup();
+        runtime.destroy();
+        return { handle: cleanup, ref };
       },
     ],
   ];

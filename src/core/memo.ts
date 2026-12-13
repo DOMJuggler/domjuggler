@@ -10,6 +10,7 @@ import type { Accessor } from './types.js';
  * it ever computed has no cached value and throws on read.
  *
  * @param fn - The computation to memoise; its signal/memo reads are tracked.
+ * Keep it pure: write signals or dispose scopes in `effect()` instead.
  * @returns An accessor for the cached result.
  */
 export function memo<T>(fn: () => T): Accessor<T> {

@@ -13,6 +13,20 @@ import type {
   IslandRuntimeOptions,
 } from './types.js';
 
+// Builds a scan() handle at module scope, so it shares no closure context with
+// the runtime: once called it holds an empty list, and a retained handle keeps
+// neither the scanned subtree nor the runtime's options (`resolve` and whatever
+// it captures) reachable. The list is swapped out before user teardown runs, so
+// a second or reentrant call finds it empty, even if one island cleanup throws.
+// Every island is disposed best-effort; the first error still bubbles.
+function scanDisposerFor(cleanups: Cleanup[]): Cleanup {
+  return () => {
+    const pendingCleanups = cleanups;
+    cleanups = [];
+    runAll(pendingCleanups);
+  };
+}
+
 // Extracts the `init` function from a supported module shape.
 // Supports: { init } and { default: init }.
 // Returns null if no valid init function is found.
@@ -163,7 +177,8 @@ function requireActivationStrategy(value: unknown): IslandActivationStrategy {
  *     if (!/^[a-z0-9-]+$/.test(name)) {
  *       throw new Error(`Invalid island name: ${name}`);
  *     }
- *     // Relative static part so Vite can split each island; an absolute
+ *     // Relative static part so Vite can split each island, with the island
+ *     // files' extension (`.ts` for TypeScript islands); an absolute
  *     // `/islands/…` path is the static-host form.
  *     return import(`./islands/${name}.js`);
  *   },
@@ -555,13 +570,13 @@ export function createIslandRuntime<Props = unknown>(
     return generationCleanup(element, token);
   }
 
-  // Scheduling is kept out of scan()'s scope deliberately: no closure created
-  // inside scan() may capture `root`. V8 context-allocates captured variables,
-  // so such a closure would share a context with the returned disposeScan
-  // handle, and a retained handle would pin the whole scanned subtree. The
+  // scan() builds its handle with the module-scope scanDisposerFor(), never
+  // inline: V8 context-allocates captured variables, so a handle created in
+  // here would share a context with the closures around it, and a retained
+  // handle would keep the scanned subtree and this runtime reachable. The
   // arrow below does capture `root`, but it shares that context with nothing
-  // and is dropped when scheduling returns. Same discipline as the
-  // module-scope factories in src/core/root.ts.
+  // and is dropped when scheduling returns. Same discipline as disposerFor()
+  // in src/internal/owner.ts.
   //
   // Scheduling runs untracked and ownerless, like every other call the runtime
   // makes into user code: a scan() inside an effect must not subscribe it to
@@ -588,28 +603,7 @@ export function createIslandRuntime<Props = unknown>(
   // Scans a DOM subtree for island elements and schedules each one.
   // Returns a cleanup that disposes all discovered islands.
   function scan(root: ParentNode = document): Cleanup {
-    let cleanups = scheduleIslands(root);
-    let disposed = false;
-
-    const disposeScan = (): void => {
-      if (disposed) {
-        return;
-      }
-
-      disposed = true;
-
-      // Clear captured element cleanups before running user teardown. A
-      // retained handle therefore cannot pin its discovered subtree, even if
-      // one island cleanup throws.
-      const pendingCleanups = cleanups;
-      cleanups = [];
-
-      // Dispose every discovered island best-effort so one throwing island
-      // cleanup does not strand the rest; the first error still bubbles.
-      runAll(pendingCleanups);
-    };
-
-    return disposeScan;
+    return scanDisposerFor(scheduleIslands(root));
   }
 
   // Tears down every current island generation and invalidates pending work.

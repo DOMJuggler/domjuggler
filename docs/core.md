@@ -91,6 +91,9 @@ Behavior:
 - does not run until read
 - caches the last value
 - tracks upstream signals and memos
+- should stay pure: write signals or dispose scopes in an `effect()` or an
+  event handler instead; a memo that does either still runs, but which value
+  its readers see is not promised
 - avoids waking downstream subscribers when recomputed output is equal by
   `Object.is`
 - after its owner is disposed, answers from its cache so cleanups can still read

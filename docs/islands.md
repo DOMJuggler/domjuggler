@@ -91,10 +91,15 @@ to match how the page is built:
   [`@rollup/plugin-dynamic-import-vars`](https://github.com/rollup/plugins/tree/master/packages/dynamic-import-vars),
   which is the same expansion Vite has built in. Without that plugin Rollup
   leaves the import as a runtime lookup and emits no island chunks, *silently* —
-  no warning marks the missing output.
+  no warning marks the missing output. On Vite the pattern matches file names,
+  extension included, so islands written in TypeScript need
+  `` import(`./islands/${name}.ts`) ``. With `.js`, Vite finds none of them, the
+  build still succeeds, and every import fails at runtime with
+  `Unknown variable dynamic import`.
 - **A literal map of relative specifiers** (below) needs no plugin anywhere,
-  because nothing about it is variable. It splits exactly the islands you list.
-  Prefer it if you are not on Vite.
+  because nothing about it is variable. It splits exactly the islands you list,
+  and on Vite a literal `./islands/counter.js` also finds `counter.ts`. Prefer
+  it if you are not on Vite.
 - **On a static host with no build step**, use an absolute URL —
   `` import(`/islands/${name}.js`) `` — and serve those files yourself. See
   [Browser Without a Bundler](./browser-without-bundler.md).
@@ -484,7 +489,9 @@ hydration failure: scheduled paths report it through `onError`, while direct
 On Vite, `import.meta.glob("./islands/*.js")` builds a lookup object for you,
 with one chunk per island. Its keys are file paths such as
 `"./islands/counter.js"`, not bare names, so look the name up as
-`` modules[`./islands/${name}.js`] `` and throw when nothing matches.
+`` modules[`./islands/${name}.js`] `` and throw when nothing matches. For
+islands written in TypeScript, use `*.ts` and `.ts` keys: `*.js` matches no
+`.ts` file and gives an empty object.
 
 Two related rules:
 

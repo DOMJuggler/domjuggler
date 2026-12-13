@@ -65,6 +65,7 @@ from it to keep a handle; see [Work without a container](#work-without-a-contain
 | removing an element stops its behavior (Alpine, Stimulus, custom elements' `disconnectedCallback`) | removal stops nothing: call the cleanup of the scope that covers the DOM before removing or replacing it | nothing: the removed DOM stays in memory and keeps updating |
 | JSX, template strings, `innerHTML` | `document.createElement()` or a cloned `<template>`, and `text()` for text | nothing: an injection risk, and it throws where Trusted Types are enforced |
 | async effects, resources | callbacks are synchronous; do async work in event handlers with an `AbortController` | tsc, and a `TypeError` at runtime |
+| writing a signal inside `computed()` (Preact, Vue) | keep `memo()` pure: write signals, and dispose scopes, in `effect()` or an event handler | nothing: its readers may show a stale value |
 
 When the project has TypeScript, type-check after editing: the types catch the
 "tsc" rows and none of the others. In plain JavaScript the "tsc" rows fail at
@@ -289,9 +290,12 @@ export function init(element, props) {
 ```
 
 On Vite, keep the import specifier relative, as above, so each island gets its
-own chunk. A static host can use an absolute `/islands/…` path instead, and an
-explicit map, `new Map([["counter", () => import("./islands/counter.js")]])`,
-works everywhere.
+own chunk, and give it the island files' extension:
+`` `./islands/${name}.ts` `` for TypeScript islands, or Vite finds none and
+every import fails at runtime. A static host can use an absolute `/islands/…`
+path instead, and an explicit map,
+`new Map([["counter", () => import("./islands/counter.js")]])`, works
+everywhere.
 
 ### Work without a container
 

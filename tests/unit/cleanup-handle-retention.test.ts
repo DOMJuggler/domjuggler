@@ -399,6 +399,25 @@ function probeEachSupersededItem(): {
   });
 }
 
+// Only the resolver captures the payload, so it stays reachable exactly as
+// long as something keeps the runtime's options. An app may drop a runtime
+// while it still holds scan handles it has already called.
+function probeCalledScanRuntime(): { handle: Cleanup; ref: WeakRef<object> } {
+  const { fn, ref } = capturing('scan-runtime');
+  const runtime = createIslandRuntime({
+    resolve: async () => {
+      fn();
+      return { init: () => undefined };
+    },
+  });
+  const handle = runtime.scan(createFakeIsland());
+
+  handle();
+  runtime.destroy();
+
+  return { handle, ref };
+}
+
 // Every GC probe in the unit project — here, in islands-token-leak.test.ts,
 // and in owner-detach.test.ts — skips when gc is missing, so a lost
 // --expose-gc flag would turn them all into skips on a green run. The unit
@@ -454,6 +473,10 @@ describe('lifecycle retention boundaries', () => {
     [
       'a live each() row releases a superseded same-key item from its own bookkeeping',
       probeEachSupersededItem,
+    ],
+    [
+      'a called scan() handle releases its runtime and the resolver it was given',
+      probeCalledScanRuntime,
     ],
   ];
 

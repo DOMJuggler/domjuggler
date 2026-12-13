@@ -256,6 +256,13 @@ prop(input, "value", email);          // value must resolve to a string
 // prop(input, "nope", true);          // ✗ "nope" is not a property of HTMLInputElement
 ```
 
+The value is checked against that property's type when the key is a literal
+and the element type is not a union. A union, of keys such as
+`"value" | "disabled"` or of element types, accepts a value that fits any of
+its members, so narrow it before the call. And `keyof` proves only that the
+property exists, not that it can be assigned:
+`prop(input, "offsetWidth", 123)` compiles, then throws.
+
 `classList()` takes a `ClassListValue` (a class string, a `readonly string[]`,
 or a `Record<string, boolean | null | undefined>` map) and `style()` takes a
 `StyleValue` (`Record<string, string | number | null | undefined>`):
