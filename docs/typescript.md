@@ -436,10 +436,12 @@ export const init: IslandInit = (element, props) => {
 On the host side, `createIslandRuntime` is generic over `Props`, and the module
 each island resolves to is an `IslandModuleLike<Props>`. The default is
 `unknown`. If you choose a concrete `Props`, `getProps` becomes required so the
-type cannot promise validation that the runtime never performed. TypeScript does
-not infer `Props` from `getProps` alone; provide the explicit type argument, as
-shown below, to connect the validator's result to resolved island modules. You
-can name `IslandModuleLike` directly to type an allowlist map:
+type cannot promise validation that the runtime never performed. TypeScript can
+infer `Props` from `getProps`, but that can depend on whether `getProps` comes
+before `resolve`, and a bare `JSON.parse()` result makes it `any`. Pass the type
+argument, as shown below, so `init()` is always typed; validating in `getProps`
+is still what checks the data. You can name `IslandModuleLike` directly to type
+an allowlist map:
 
 ```ts verify
 import { createIslandRuntime } from "domjuggler/islands";

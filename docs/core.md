@@ -43,11 +43,11 @@ const next = () => "next";
 setHandler(() => next); // stores next; setHandler(next) would run next now
 ```
 
-The setter returns what it stored, so an arrow that ends in that call returns
-the function as well — and an effect body, an `enhance()`/`mount()` setup, or
-an island `init()` treats a returned function as its cleanup. Use braces there
-(`effect(() => { setHandler(() => next); })`), or derive the function with
-`memo()`.
+The setter returns the signal's value after the write, so an arrow that ends in
+that call returns the function as well — and an effect body, an
+`enhance()`/`mount()` setup, or an island `init()` treats a returned function as
+its cleanup. Use braces there (`effect(() => { setHandler(() => next); })`), or
+derive the function with `memo()`.
 
 ### Objects and arrays need a new reference
 
@@ -349,6 +349,9 @@ Cleanup callbacks run without dependency tracking and without a current owner.
 A signal read during teardown therefore cannot subscribe the effect or memo
 that happened to trigger it, and an `onCleanup()` call made from inside another
 cleanup follows the ownerless rule above and does nothing.
+
+Teardown neither waits for an `async` cleanup nor sees its errors, so such a
+cleanup has to handle its own rejections.
 
 A memo's cleanups run before it recomputes. Reading the memo inside one returns
 the value of the run being cleaned up; it does not start another computation.

@@ -2404,6 +2404,45 @@ describe('islands placement guard', () => {
     dispose();
   });
 
+  test('a removed form host whose control is named isConnected never hydrates', async () => {
+    // A form's named controls shadow its own properties, so `isConnected` on
+    // these forms returns their input. The connected twin proves that
+    // activation ran, so the removed host cannot pass by never being tried.
+    setBody(
+      '<form data-island="removed" id="removed"><input name="isConnected"></form>' +
+        '<form data-island="kept"><input name="isConnected"></form>',
+    );
+    const removed = getElement('#removed');
+
+    const requested: string[] = [];
+    const initialised: string[] = [];
+    const errors: unknown[] = [];
+    const runtime = createIslandRuntime({
+      onError: (error) => {
+        errors.push(error);
+      },
+      resolve: async (name) => {
+        requested.push(name);
+        return {
+          init() {
+            initialised.push(name);
+          },
+        };
+      },
+    });
+
+    const dispose = runtime.scan(document);
+    removed.remove();
+    await waitFor(() => initialised.length > 0);
+    await settle();
+
+    expect(requested).toEqual(['kept']);
+    expect(initialised).toEqual(['kept']);
+    expect(errors).toEqual([]);
+
+    dispose();
+  });
+
   test('a child island removed by its parent mount() never hydrates', async () => {
     setBody(
       '<div data-island="parent"><div data-island="child" id="child"></div></div>',

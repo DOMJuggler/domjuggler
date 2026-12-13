@@ -74,7 +74,9 @@ interface ScanPlacement {
 // the page, and one inside an attached shadow root that document.contains()
 // would miss. Containment in the scanning root is accepted only for an ordinary
 // DocumentFragment (see isPlainDocumentFragment), which keeps a scanned
-// fragment hydratable before insertion.
+// fragment hydratable before insertion. `isConnected` is read through
+// Node.prototype: on a form host, a control named `isConnected` shadows the
+// property and would keep a removed host placed.
 //
 // A generation with no placement is caller-owned and unconditionally placed:
 // direct hydrate() names its element, so building it off-DOM and inserting it
@@ -88,7 +90,7 @@ function isStillPlaced(
   }
 
   return (
-    element.isConnected ||
+    (Reflect.get(Node.prototype, 'isConnected', element) as boolean) ||
     (placement.allowDetached && placement.root.contains(element))
   );
 }
