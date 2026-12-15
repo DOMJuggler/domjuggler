@@ -113,22 +113,14 @@ release does not by itself authorize publishing it.
 
 `CHANGELOG.md` is maintained manually, under the standard `Added`, `Changed`,
 `Deprecated`, `Removed`, `Fixed`, and `Security` headings, creating only the
-headings needed. The initial 0.1.0 entry needs none, since there is no earlier
-release to change from. Do not add noise for tests, internal refactors,
-wording-only documentation, or dev-dependency updates unless they change the
-supported package, contributor workflow, or user-visible behavior.
+headings needed. Do not add noise for tests, internal refactors, wording-only
+documentation, or dev-dependency updates unless they change the supported
+package, contributor workflow, or user-visible behavior.
 
-**Before 0.1.0 publishes, `## [0.1.0] - Unreleased` is the only section, and it
-is the one you edit.** Nothing has shipped, so there is no released behavior to
-correct and no version to bump. Fold a user-visible change into the existing
-entry by **condensing its wording** so it describes the surface as it will ship.
-Do not add an `[Unreleased]` section above it, do not bump the version in
-`package.json` for pre-release work, and do not append a running log of how the
-initial release was developed.
-
-This regime holds for as long as it takes; several review cycles are expected.
-At the cut, replace `Unreleased` in the heading with the release date.
-Entry-by-entry keep-a-changelog flow starts only after 0.1.0 is on npm.
+Add each user-visible change under `## [Unreleased]` in the change that makes
+it. At a release, those entries move into a new `## [<version>] - YYYY-MM-DD`
+section and the links at the bottom are updated. 0.1.0 has no entry on purpose:
+it is the first release, and the README and docs describe it.
 
 ## Docs and Examples Rules
 

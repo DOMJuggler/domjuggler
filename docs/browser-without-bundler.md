@@ -6,7 +6,7 @@ load it; pick by how you want to source the code.
 
 | Path | You write | Best for |
 | --- | --- | --- |
-| **CDN (esm.sh)** | `import … from "https://esm.sh/domjuggler@0.1.0"` | prototypes, demos, quickest start (after publish) |
+| **CDN (esm.sh)** | `import … from "https://esm.sh/domjuggler@0.1.0"` | prototypes, demos, quickest start |
 | **Self-hosted single file** | `import … from "./vendor/domjuggler.js"` | production static sites; works offline, no third party at runtime |
 | **Import map** | `import … from "domjuggler"` + a map | self-hosting while keeping bare `"domjuggler"` specifiers |
 
@@ -64,8 +64,8 @@ Notes:
   `/islands`) are there for bundler users. This is one case of the general
   rule — the reactive graph is one-per-page (see
   [One instance per page](./architecture.md#one-instance-per-page)).
-- esm.sh re-bundles from npm, so this resolves only **after** the package is
-  published, and a network request is required at load time.
+- esm.sh re-bundles the published npm package. A network request is required
+  at load time.
 - **Only npm-file CDNs allowed?** Some environments, AI-built pages among
   them, load scripts only from CDNs such as jsDelivr or unpkg, which serve npm
   files as published. Import the single-file build from one of them instead,

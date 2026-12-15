@@ -16,15 +16,13 @@
     <ul>
       <li>
         <a href="static-dropin/">static-dropin</a> — self-hosted single file
-        copied from <code>dist/standalone/domjuggler.js</code>. Works
-        <strong>before publish</strong>; run
-        <code>npm run examples:dropin:sync</code> first to create
+        copied from <code>dist/standalone/domjuggler.js</code>. Works offline;
+        run <code>npm run examples:dropin:sync</code> first to create
         <code>vendor/domjuggler.js</code>.
       </li>
       <li>
         <a href="cdn-esm-sh/">cdn-esm-sh</a> — loaded from the esm.sh CDN by a
-        single specifier. Resolves only <strong>after</strong> the package is
-        published to npm.
+        single specifier. Needs a network connection.
       </li>
     </ul>
 
@@ -32,6 +30,6 @@
     <pre><code>npm run build                # produces dist/standalone/domjuggler.js
 npm run examples:dropin:sync # copies it into static-dropin/vendor/
 npm run examples:static      # serves this folder over HTTP
-# open http://localhost:&lt;port&gt;/static-dropin/  (and /cdn-esm-sh/ after publish)</code></pre>
+# open http://localhost:&lt;port&gt;/static-dropin/  (or /cdn-esm-sh/)</code></pre>
   </body>
 </html>

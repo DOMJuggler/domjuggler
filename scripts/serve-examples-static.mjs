@@ -77,8 +77,8 @@ server.on('error', (error) => {
 server.listen(PORT, () => {
   console.log(`\nServing examples/no-bundler/ at http://localhost:${PORT}/`);
   console.log(
-    `  • http://localhost:${PORT}/static-dropin/  (works pre-publish)`,
+    `  • http://localhost:${PORT}/static-dropin/  (self-hosted file)`,
   );
-  console.log(`  • http://localhost:${PORT}/cdn-esm-sh/     (after publish)\n`);
+  console.log(`  • http://localhost:${PORT}/cdn-esm-sh/     (esm.sh CDN)\n`);
   console.log('Press Ctrl+C to stop.');
 });
