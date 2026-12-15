@@ -831,7 +831,8 @@ const runtime = createIslandRuntime({
   getMediaQuery: (element) => element.getAttribute("data-media"),
   onError: (error, element, name) => console.error(error, element, name),
 
-  // These two have no default:
+  // Without these two, an "idle" island has no time limit, and a "visible"
+  // island starts when it enters the viewport:
   idleTimeout: 2000, // an "idle" island waits at most 2000 ms
   visibleRootMargin: "200px", // a "visible" island starts 200px early
 });
