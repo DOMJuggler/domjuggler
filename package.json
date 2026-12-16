@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/domjuggler/domjuggler/issues"
   },
-  "homepage": "https://github.com/domjuggler/domjuggler#readme",
+  "homepage": "https://www.domjuggler.com",
   "sideEffects": false,
   "devEngines": {
     "runtime": {
