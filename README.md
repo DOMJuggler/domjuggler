@@ -2,6 +2,9 @@
 
 Tiny browser-first reactivity runtime: enhance HTML, hydrate islands, or build an SPA.
 
+**Website:** [www.domjuggler.com](https://www.domjuggler.com) — searchable docs and
+live examples.
+
 Your server already sent the HTML. domjuggler makes it interactive — fine-grained
 reactivity bound directly to the DOM, with no virtual DOM, no compiler, and no
 build step required.
@@ -209,6 +212,8 @@ up an import map — all three are covered in
 
 ## Docs
 
+- [Website](https://www.domjuggler.com/docs/overview) — the same docs with search, plus
+  [live examples](https://www.domjuggler.com/examples)
 - [Docs home](https://github.com/domjuggler/domjuggler/blob/main/docs/README.md) — the full guide index
 - [Getting started](https://github.com/domjuggler/domjuggler/blob/main/docs/getting-started.md)
 - [Agent guide](https://github.com/domjuggler/domjuggler/blob/main/skills/domjuggler/SKILL.md) — for AI coding agents
